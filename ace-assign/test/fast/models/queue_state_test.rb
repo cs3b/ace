@@ -600,11 +600,75 @@ class QueueStateTest < AceAssignTestCase
     refute state.recovery_eligible?
   end
 
-  def test_recovery_ineligible_with_other_pending_work
+  def test_recovery_eligible_with_downstream_pending_work_after_retry
+    # Commissioned regression (8yf.t.xnx): a failed leg with its pending
+    # linked retry and a legitimate downstream normal pending step (e.g.
+    # a publish-approval gate) must stay recovery-eligible — downstream
+    # steps are gated behind the retried work, they do not defeat it.
+    steps = [
+      make_step(number: "010", name: "review", status: :failed),
+      make_step(number: "011", name: "review-notes", status: :done),
+      make_step(number: "012", name: "review-retry", status: :pending, added_by: "retry_of:010"),
+      make_step(number: "020", name: "publish-approval", status: :pending)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert state.recovery_eligible?
+  end
+
+  def test_recovery_eligible_with_multiple_retries_and_downstream_pending_work
+    steps = [
+      make_step(number: "010", name: "review", status: :failed),
+      make_step(number: "011", name: "verify", status: :failed),
+      make_step(number: "012", name: "review-retry", status: :pending, added_by: "retry_of:010"),
+      make_step(number: "013", name: "verify-retry", status: :pending, added_by: "retry_of:011"),
+      make_step(number: "020", name: "publish-approval", status: :pending)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert state.recovery_eligible?
+  end
+
+  def test_recovery_eligible_with_nested_pending_step_below_retry
+    # A pending dotted child below the pending retry sorts strictly after
+    # it in step-sequence order — still downstream, still eligible.
     steps = [
       make_step(number: "020", name: "second", status: :failed),
       make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020"),
-      make_step(number: "050", name: "unrelated", status: :pending)
+      make_step(number: "040.01", name: "retry-child", status: :pending)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert state.recovery_eligible?
+  end
+
+  def test_recovery_ineligible_with_pending_work_before_retry
+    # Commissioned boundary (8yf.t.xnx): pending normal work sorting
+    # before the retry point means the queue is not simply "failed step
+    # retried, downstream waiting" and defeats eligibility.
+    steps = [
+      make_step(number: "010", name: "unrelated", status: :pending),
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    refute state.recovery_eligible?
+  end
+
+  def test_recovery_ineligible_when_any_pending_work_precedes_retry
+    # Any single pending non-retry step at or before the first pending
+    # linked retry defeats eligibility, even when downstream work exists.
+    steps = [
+      make_step(number: "010", name: "first", status: :done),
+      make_step(number: "015", name: "unrelated", status: :pending),
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020"),
+      make_step(number: "050", name: "publish-approval", status: :pending)
     ]
 
     state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)

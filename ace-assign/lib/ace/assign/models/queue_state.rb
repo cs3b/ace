@@ -167,9 +167,14 @@ module Ace
         # recovery selection by the overseer): the assignment reached an
         # unsuccessful terminal state — failed steps, nothing active —
         # and the owner recorded a pending linked retry of a failed step
-        # while no other work stays pending. Eligibility never reinterprets
-        # the aggregate: the failed history stays failed; the pending
-        # linked retry is the owner's explicit re-entry decision.
+        # while every other pending step sorts strictly after the first
+        # pending linked retry in step-sequence order (downstream steps
+        # legitimately gated behind the retried work — they do not defeat
+        # recovery). Eligibility never reinterprets the aggregate: the
+        # failed history stays failed; the pending linked retry is the
+        # owner's explicit re-entry decision. Pending non-retry work
+        # before the retry point means the queue is not simply "failed
+        # step retried, downstream waiting" and defeats eligibility.
         #
         # @return [Boolean]
         def recovery_eligible?
@@ -179,7 +184,9 @@ module Ace
           linked = pending_linked_retries
           return false if linked.empty?
 
-          pending.count == linked.count
+          first_retry_number = linked.map(&:number).min
+          pending.reject { |step| linked.include?(step) }
+                 .none? { |step| step.number <= first_retry_number }
         end
 
         # Check if any active step has recent activity.
