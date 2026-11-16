@@ -209,7 +209,7 @@ module Ace
         # not the live one.
         def checkout_monitor_definition_live?
           file, = ProcessMonitor.instance_method(:build_command).source_location
-          file.to_s.start_with?(File.expand_path("../..", __dir__))
+          file.to_s.start_with?(File.expand_path("../../..", __dir__))
         end
 
         def checkout_monitor_definition_notice

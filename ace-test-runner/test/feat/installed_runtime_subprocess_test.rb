@@ -51,14 +51,14 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
     }
 
     fixture = nil
-    Ace::Support::Cli::Toolchain.stub(:installed?, true) do
-      fixture = Ace::TestRunner::Molecules::FixtureEnvironment.new(
-        policy: Ace::TestRunner::Models::EnvironmentPolicy.new,
-        parent_env: parent_env
-      ).build
-    end
-
     begin
+      Ace::Support::Cli::Toolchain.stub(:installed?, true) do
+        fixture = Ace::TestRunner::Molecules::FixtureEnvironment.new(
+          policy: Ace::TestRunner::Models::EnvironmentPolicy.new,
+          parent_env: parent_env
+        ).build
+      end
+
       env = fixture.env
 
       assert_equal "installed", env["ACE_TOOLCHAIN"]
@@ -86,8 +86,8 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
       assert_empty observed.fetch("poison_keys"), "ambient configuration leaked to the child"
       assert observed.fetch("toolchain_gem_loaded"), "child could not resolve gems from the runtime surface"
     ensure
-      fixture.cleanup
-      FileUtils.rm_rf(observed_dir)
+      fixture&.cleanup
+      FileUtils.rm_rf(observed_dir) if defined?(observed_dir) && observed_dir
     end
   end
 
@@ -155,6 +155,10 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
   # mode on an installed runtime boots the published runner first. Load this
   # checkout's fixture contract explicitly so the spawn below exercises this
   # source tree's surface restoration, not the published copy.
+  # Ordering assumption: these loads re-open shared constants for the rest of
+  # a direct-mode batch, so files relying on their own definition-liveness
+  # guards must not run after this one in the same process; ace-test executes
+  # each feat file as its own subprocess child, keeping the loads scoped here.
   def load_checkout_runner_source
     root = File.expand_path("../..", __dir__)
     load File.join(root, "lib/ace/test_runner/models/environment_policy.rb")

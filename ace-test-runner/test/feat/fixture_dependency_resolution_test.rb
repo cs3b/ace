@@ -118,6 +118,9 @@ class FixtureDependencyResolutionTest < Minitest::Test
   # installed runtime in direct mode the booted published runner wins, so
   # load this checkout's fixture contract explicitly - the override
   # precedence under test is this tree's.
+  # Ordering assumption: these loads re-open shared constants for the rest of
+  # a direct-mode batch; ace-test executes each feat file as its own
+  # subprocess child, keeping the loads scoped to this file.
   def load_checkout_runner_source
     root = File.expand_path("../..", __dir__)
     load File.join(root, "lib/ace/test_runner/models/environment_policy.rb")

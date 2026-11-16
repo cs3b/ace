@@ -87,7 +87,7 @@ module Ace
           unless required.include?("GEM_PATH")
             env["GEM_PATH"] = Gem.path.join(File::PATH_SEPARATOR)
           end
-          env["PATH"] = [Gem.bindir, File.dirname(Gem.ruby), env["PATH"]].compact.join(File::PATH_SEPARATOR)
+          env["PATH"] = [Gem.bindir, File.dirname(Gem.ruby), env["PATH"]].compact.uniq.join(File::PATH_SEPARATOR)
         end
 
         def apply_fixture_homes(env)
