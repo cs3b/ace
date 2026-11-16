@@ -207,8 +207,8 @@ project, event root, file and case. Replies from other users are refused.
 Unknown Replies are retained privately and never become instructions.
 
 For `sync`, the route comes straight from the project's own
-`.ace/hitl/config.yml` (`hitl.adapters.routes`) — no second native-route JSON
-file exists. From inside the project, the owner runs:
+`.ace/hitl/config.yml` (`hitl.adapters.routes`). From inside the project,
+the owner runs:
 
 ```sh
 ace-hitl-hermes sync
