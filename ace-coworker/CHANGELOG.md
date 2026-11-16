@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `AssignmentSnapshot` carries the assignment owner's recovery eligibility (`recovery`) from `ace-assign status` JSON, and the worktree executor inventory projects it per assignment, so the overseer can select explicit managed recoveries without reinterpreting assignment state.
+- `AssignmentSnapshot` carries the assignment owner's recovery eligibility (`recovery`) from `ace-assign status` JSON, and the worktree executor inventory projects it per assignment, so the overseer can select explicit managed recoveries without reinterpreting assignment state. Steps carry `added_by`, and the completion verdict honors the owner's recovered-success linkage, so a recovered leg can report success. Recovery is inert until the installed closure is updated to ace-assign >= 0.73.4 (the probe prefers the installed toolchain binary) — fail-closed by design. Requires ace-assign >= 0.73.4.
 
 ## [0.10.0] - 2026-11-12
 

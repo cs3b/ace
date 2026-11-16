@@ -37,7 +37,7 @@ module Ace
         # failures reading the installed assignment owner's inventory raise Error.
         #
         # @return [Hash] {config: Hash | nil | Atoms::ActiveExecutorRule::UNPARSEABLE,
-        #   assignments: Array<Hash{"id","name","state","progress"}>}
+        #   assignments: Array<Hash{"id","name","state","progress","recovery"}>}
         # @raise [Error] when the assignment inventory cannot be read
         def probe(worktree_path)
           {
