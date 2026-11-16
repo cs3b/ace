@@ -106,9 +106,20 @@ module Ace
                 raise Error, "Handoff refused: #{verdict[:reasons].join("; ")}"
               end
 
+              # Outcome-relevant transport refusal, surfaced in dry-run
+              # too (readiness refusals raise there as well): managed
+              # recovery is a launcher mode, and the window transport has
+              # no commission binding, receipt or seeded session
+              # environment to carry it.
+              selected = Atoms::RuntimeSetting.normalize(runtime || @config["runtime"]) || ENV["ACE_RUNTIME"]
+              native = selected == "herdr" || selected.to_s.empty? && Ace::Runtime::Atoms::Detector.detect == :herdr
+              if verdict.dig(:next, "recovery") == true && !native
+                raise Error, "managed recovery of assignment #{verdict[:next]["assignment"]} requires the herdr launcher transport"
+              end
+
               binding&.ready!(manager_ref: manager_ref, assignment: verdict[:next]["assignment"], allow_unbound: dry_run) if verdict[:next]
               outcome = ready_outcome(task: task, worktree_path: worktree_path, branch: found[:branch],
-                verdict: verdict, dry_run: dry_run, runtime: runtime, progress: progress)
+                verdict: verdict, dry_run: dry_run, runtime: runtime, progress: progress, native: native)
               if binding && outcome[:execution]
                 binding.record_execution(manager_ref: manager_ref,
                   assignment: outcome.fetch(:next).fetch("assignment"), execution: outcome[:execution])
@@ -122,27 +133,22 @@ module Ace
 
         private
 
-        def ready_outcome(task:, worktree_path:, branch:, verdict:, dry_run:, runtime:, progress:)
+        def ready_outcome(task:, worktree_path:, branch:, verdict:, dry_run:, runtime:, progress:, native: nil)
           next_leg = verdict[:next]
           execution = nil
 
           if next_leg
             progress.call("Next leg: role #{next_leg['role']} (assignment #{next_leg['assignment']})")
             unless dry_run
-              selected = Atoms::RuntimeSetting.normalize(runtime || @config["runtime"]) || ENV["ACE_RUNTIME"]
-              if selected == "herdr" || selected.to_s.empty? && Ace::Runtime::Atoms::Detector.detect == :herdr
+              unless native
+                selected = Atoms::RuntimeSetting.normalize(runtime || @config["runtime"]) || ENV["ACE_RUNTIME"]
+                native = selected == "herdr" || selected.to_s.empty? && Ace::Runtime::Atoms::Detector.detect == :herdr
+              end
+              if native
                 launcher = @coworker_launcher || Molecules::CoworkerLauncher.new
                 execution = launcher.call(worktree_path: worktree_path, config_path: next_leg.fetch("start_config"),
                   recovery: verdict[:recovery] == true)
               else
-                # Managed recovery is a launcher mode: the window transport
-                # has no commission binding, receipt or seeded session
-                # environment, so a recovery verdict must never silently
-                # degrade into an ordinary leg window there.
-                if verdict[:recovery] == true
-                  raise Ace::Overseer::Error,
-                    "managed recovery of assignment #{next_leg["assignment"]} requires the herdr launcher transport"
-                end
                 window_options = {worktree_path: worktree_path, preset: @config.dig("window_presets", "handoff")}
                 window_options[:runtime] = runtime if runtime
                 @window_opener.open(**window_options)
