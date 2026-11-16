@@ -58,6 +58,12 @@ module Ace
           steps.select { |s| s.status == :failed }
         end
 
+        # Get all retry steps (linked to an original step)
+        # @return [Array<Step>] Retry steps
+        def retries
+          steps.select(&:retry?)
+        end
+
         # Get next pending step
         # @return [Step, nil] Next step to work on
         def next_pending
@@ -110,8 +116,10 @@ module Ace
         #
         # States (checked in priority order):
         # - :empty     - No steps in queue
-        # - :completed - All steps complete (done or failed)
-        # - :failed    - Has failed step(s) but NOT all complete (stuck)
+        # - :failed    - Has failed step(s); failures are never summarized
+        #                away, not even when every step has already reached
+        #                a terminal status (an unsuccessful terminal state)
+        # - :completed - All steps done (successful completion only)
         # - :running   - Has active step(s) with recent activity (< 1 hour)
         # - :stalled   - Has active step(s) but all are stale (> 1 hour)
         # - :paused    - Has pending but no active step (interrupted)
@@ -119,12 +127,39 @@ module Ace
         # @return [Symbol] Assignment state
         def assignment_state
           return :empty if empty?
-          return :completed if complete?
           return :failed if failed.any?
+          return :completed if complete?
           return :running if active_steps.any? && recently_active?
           return :stalled if active_steps.any?
 
           :paused
+        end
+
+        # Pending steps that are linked retries of failed steps.
+        #
+        # @return [Array<Step>] Pending linked retries in queue order
+        def pending_linked_retries
+          failed_numbers = failed.map(&:number)
+          pending.select { |step| step.retry? && failed_numbers.include?(step.retry_of) }
+        end
+
+        # Managed-recovery eligibility (read-only truth for explicit
+        # recovery selection by the overseer): the assignment reached an
+        # unsuccessful terminal state — failed steps, nothing active —
+        # and the owner recorded a pending linked retry of a failed step
+        # while no other work stays pending. Eligibility never reinterprets
+        # the aggregate: the failed history stays failed; the pending
+        # linked retry is the owner's explicit re-entry decision.
+        #
+        # @return [Boolean]
+        def recovery_eligible?
+          return false if failed.empty?
+          return false if active_steps.any?
+
+          retries = pending_linked_retries
+          return false if retries.empty?
+
+          pending.count == retries.count
         end
 
         # Check if any active step has recent activity.

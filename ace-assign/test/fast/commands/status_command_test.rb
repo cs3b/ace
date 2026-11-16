@@ -206,7 +206,7 @@ class StatusCommandTest < AceAssignTestCase
     end
   end
 
-  def test_status_compact_completed_assignment_hides_failed_retry_history_from_pending_preview
+  def test_status_compact_failed_terminal_aggregate_reports_failed_history_after_linked_retry
     with_temp_cache do |cache_dir|
       steps = [
         {"name" => "analyze", "instructions" => "Analyze requirements"},
@@ -236,10 +236,13 @@ class StatusCommandTest < AceAssignTestCase
       status_output = capture_status_command(cache_base: cache_dir, assignment: result[:assignment].id).first
 
       assert_includes output.first, "retry of 020"
-      assert_includes status_output, "Status: completed"
+      # Regression (8yf.t.3ew): a terminal aggregate with failures is
+      # reported as failed, and the failed history stays visible instead
+      # of being summarized away as completed.
+      assert_includes status_output, "Status: failed"
       refute_includes status_output, "Pending steps:"
-      refute_includes status_output, "020 failed implement"
-      refute_includes status_output, "Failed steps:"
+      assert_includes status_output, "Failed steps:"
+      assert_includes status_output, "020 failed implement"
       assert_includes status_output, "Pending: 0"
       assert_includes status_output, "Failed: 1"
     ensure
@@ -315,12 +318,42 @@ class StatusCommandTest < AceAssignTestCase
 
       assert_equal result[:assignment].id, payload.dig("assignment", "id")
       assert_equal "paused", payload.dig("assignment", "state")
+      refute payload.dig("assignment", "recovery"), "only a failed assignment with a pending linked retry is recovery-eligible"
       assert_equal "0/3 done", payload["progress"]
       assert_equal [], payload["active_steps"]
       assert_equal "010", payload.dig("next_step", "number")
       assert_equal "init", payload.dig("next_step", "name")
       refute payload.key?("attempt"), "local status must not project attempt authority"
       refute payload.key?("base_head"), "local status must not project journal head evidence"
+    ensure
+      Ace::Assign.reset_config!
+    end
+  end
+
+  def test_status_json_marks_failed_assignment_with_linked_retry_recovery_eligible
+    with_temp_cache do |cache_dir|
+      config_path = create_test_config(cache_dir)
+      Ace::Assign.config["cache_dir"] = cache_dir
+
+      executor = build_fast_executor(cache_base: cache_dir)
+      result = executor.start(config_path)
+      executor.start_step
+      executor.advance(create_report(cache_dir, "done"))
+      executor.start_step
+      executor.fail(create_report(cache_dir, "blocked: needs decision"))
+      executor.start_step
+      executor.advance(create_report(cache_dir, "done"))
+
+      before_retry = JSON.parse(capture_status_command(cache_base: cache_dir,
+        format: "json", assignment: result[:assignment].id).first)
+      refute before_retry.dig("assignment", "recovery"), "failed without a linked retry is not recovery-eligible"
+
+      Ace::Assign::CLI::Commands::RetryCmd.new.call(step_ref: "020", assignment: result[:assignment].id)
+
+      payload = JSON.parse(capture_status_command(cache_base: cache_dir,
+        format: "json", assignment: result[:assignment].id).first)
+      assert_equal "failed", payload.dig("assignment", "state")
+      assert payload.dig("assignment", "recovery"), "pending linked retry of the failed step enables managed recovery"
     ensure
       Ace::Assign.reset_config!
     end

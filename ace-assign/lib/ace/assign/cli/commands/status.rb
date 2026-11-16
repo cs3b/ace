@@ -92,7 +92,8 @@ module Ace
               assignment: {
                 id: assignment.id,
                 name: assignment.name,
-                state: state.assignment_state.to_s
+                state: state.assignment_state.to_s,
+                recovery: state.recovery_eligible?
               },
               steps: state.steps.map { |step| step_to_h(step) },
               active_steps: active_steps.map { |step| step_to_h(step, effective_fork_provider: effective_fork_provider_for(step, scoped_fork_metadata_step(state, step, target.scope, scope_root))) },
