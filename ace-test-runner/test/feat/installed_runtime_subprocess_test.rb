@@ -106,8 +106,8 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
     # restored by the suite monitor) builds the inner fixture for its own
     # test children - so the merge-time reconciliation with main replaces the
     # upstream assertion instead of re-introducing it.
-    worker_observed = File.join(Dir.mktmpdir("t286-worker"), "worker.json")
-    inner_observed = File.join(Dir.mktmpdir("t286-inner"), "inner.json")
+    observed_dir = Dir.mktmpdir("t286-inner")
+    inner_observed = File.join(observed_dir, "inner.json")
     poison_env = {
       "LAB_SOCKET" => "/tmp/lab-poison.sock",
       "ACE_RUNTIME_ENDPOINT" => "http://10.9.8.7:9999",
@@ -145,7 +145,7 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
       assert inner.fetch("home").start_with?(Dir.tmpdir), "inner fixture HOME is not fixture-owned"
     ensure
       worker_fixture&.cleanup
-      FileUtils.rm_rf([File.dirname(worker_observed), File.dirname(inner_observed)])
+      FileUtils.rm_rf(observed_dir) if defined?(observed_dir) && observed_dir
     end
   end
 
