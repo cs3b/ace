@@ -81,6 +81,20 @@ For these configuration/documentation/deletion changes, acceptance uses:
 - Gemfile/lock/dirty-work constraints unchanged; ACE_TOOLCHAIN=installed
   governs supervising tools only and does not redefine the project's
   development/test dependency contract.
+
+### FACTUAL CORRECTION (host, 2026-11-16 — annotate, history preserved)
+
+The worker evidence's claim that explicit GEM_*/BUNDLE_* overrides are
+forbidden is UNSUPPORTED: published ace-test-runner 0.28.2 rejects only
+AMBIENT preservation; explicit fixture overrides are applied after
+sanitization and proven working via the published subprocess builder (host
+diagnostics /usr/local/share/lab/diagnostics/20261116-test-environment/).
+Bounds unchanged: that proof does not establish ACE's project dependency
+closure or resolve every baseline failure; bounded acceptance, per-failure
+baseline-equivalence review, and PR/approval/integrator gates stand. The
+resumed worker annotates its own evidence file (verification-8yf1bc.md) in
+its branch accordingly. Sanctioned fixture mechanism: explicit per-fixture
+overrides; generic runner defect commissioned separately as 8yf.t.286.
 5. Role delegation evidenced: per-role assignment + pane session records +
    reports delivered through native HITL (assignment/attempt identities in
    the manager task); panes closed after acceptance.
