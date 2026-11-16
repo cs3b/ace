@@ -10,6 +10,14 @@ require_relative "eyes_readiness"
 module Ace::Overseer::Molecules
   # Start and retire a real executor using the existing commission document.
   # A recorded uncertain start is a blocker, never permission to duplicate it.
+  # Managed recovery (`recovery: true`) lets an honestly-failed assignment
+  # whose blocker was resolved re-enter on the SAME assignment with a
+  # replacement executor: eligibility is verified against the assignment
+  # snapshot's own recovery truth (failed state + pending linked retry
+  # recorded by the assignment owner), a retired prior receipt is cleared,
+  # and the launch goes through the same fully seeded session environment
+  # as any first launch. Failed history is never rewritten and no second
+  # executor is started while any receipt is live.
   class CoworkerLauncher
     def initialize(executor: Ace::Herdr::Molecules::HerdrExecutor.new, env: ENV,
       environment: nil, bindings: Ace::Coworker::Molecules::ExecutionBinding.new,
@@ -43,7 +51,7 @@ module Ace::Overseer::Molecules
       raise Ace::Overseer::Error, "coordinator eyes recipient is unavailable"
     end
 
-    def call(worktree_path:, config_path:)
+    def call(worktree_path:, config_path:, recovery: false)
       ready!
       path = File.expand_path(config_path, worktree_path)
       brief = @brief_factory.call(worktree_path, path)
@@ -52,13 +60,19 @@ module Ace::Overseer::Molecules
             document["task"] == brief.config.task
           raise Ace::Overseer::Error, "executor commission changed during validation"
         end
+        snapshot = brief.assignment_snapshot
+        # Managed recovery: only an assignment the owner marked eligible
+        # (failed state + pending linked retry of a failed step) may
+        # re-enter with a replacement executor on the SAME assignment.
+        # The caller flag alone is never sufficient.
+        recovery_launch = recovery && recovery_eligible_snapshot?(snapshot)
         if document["execution"]
           execution = document.fetch("execution")
           if %w[resuming resumed].include?(execution["state"])
             next finish_resume(execution, brief, worktree_path, save)
           end
           if %w[launching started].include?(execution["state"])
-            unless %w[paused empty].include?(brief.assignment_snapshot&.state.to_s)
+            unless %w[paused empty].include?(snapshot&.state.to_s)
               raise Ace::Overseer::Error, "unconfirmed executor already has assignment activity"
             end
             if recover_unprompted(execution, worktree_path, save)
@@ -66,11 +80,19 @@ module Ace::Overseer::Molecules
             end
             document.delete("execution")
             save.call
+          elsif execution["state"] == "retired"
+            # The recorded reconciliation requirement is satisfied by the
+            # owner's pending linked retry on this same assignment.
+            unless recovery_launch
+              raise Ace::Overseer::Error, "recorded executor is retired; reconcile the assignment before starting another"
+            end
+            document.delete("execution")
+            save.call
           else
             next reuse(execution, brief, worktree_path, save)
           end
         end
-        unless %w[paused empty].include?(brief.assignment_snapshot&.state.to_s)
+        unless %w[paused empty].include?(snapshot&.state.to_s) || recovery_launch
           raise Ace::Overseer::Error, "unbound assignment is not ready for a new executor"
         end
         Dir.glob(File.join(File.dirname(path), "*.yml")).each do |other_path|
@@ -84,6 +106,7 @@ module Ace::Overseer::Molecules
         name = "coworker-#{brief.config.assignment}"
         execution = {"agent" => name, "assignment" => brief.config.assignment,
           "role" => brief.config.role, "state" => "launching"}
+        execution["recovery"] = true if recovery_launch
         @environment.with_environment(root: worktree_path, role: brief.config.role) do |file, directory, profile_args|
           document["execution"] = execution
           execution["credentials_directory"] = directory if directory
@@ -133,6 +156,17 @@ module Ace::Overseer::Molecules
     end
 
     private
+
+    # The snapshot's own recovery truth (state failed + pending linked
+    # retry recorded by the assignment owner) — never the caller flag
+    # alone. Snapshots without recovery data (older payloads, test
+    # doubles) are simply not eligible.
+    def recovery_eligible_snapshot?(snapshot)
+      return false unless snapshot
+      return false unless snapshot.respond_to?(:recovery)
+
+      snapshot.recovery == true && snapshot.state.to_s == "failed"
+    end
 
     def submit_prompt(execution, brief, save)
       # A crash after input reaches Pi must never repeat the commission.
@@ -254,9 +288,6 @@ module Ace::Overseer::Molecules
     end
 
     def reuse(execution, brief, worktree_path, save)
-      if execution["state"] == "retired"
-        raise Ace::Overseer::Error, "recorded executor is retired; reconcile the assignment before starting another"
-      end
       unless execution["state"] == "running"
         raise Ace::Overseer::Error, "executor start is unconfirmed; inspect the recorded assignment before retrying"
       end

@@ -169,13 +169,20 @@ module Ace
               state = Molecules::HandoffProbe.new.probe(root, task_id: task.id)
               leg = state.fetch(:legs).find { |candidate| candidate["state"] != "completed" }
               raise Error, "all prepared roles are complete; reconcile the task instead of starting again" unless leg
-              unless %w[paused empty running].include?(leg["state"])
+              # Explicit managed recovery: an honestly-failed leg whose
+              # blocker was resolved carries a pending linked retry on the
+              # SAME assignment (probe-carried eligibility). The failed
+              # history stays failed; the re-entry reuses the existing
+              # assignment, start config and manager binding instead of
+              # creating a replacement or skipping to the next role.
+              recovery = leg["state"] == "failed" && leg["recovery"] == true
+              unless %w[paused empty running].include?(leg["state"]) || recovery
                 raise Error, "assignment #{leg['assignment']} is #{leg['state']}; investigate before dispatch"
               end
               config = configs.find { |row| row["assignment"] == leg["assignment"] }
               raise Error, "prepared role has no start configuration" unless config
               binding&.ready!(manager_ref: manager_ref, assignment: leg["assignment"])
-              execution = launcher.call(worktree_path: root, config_path: config.fetch("path"))
+              execution = launcher.call(worktree_path: root, config_path: config.fetch("path"), recovery: recovery)
               binding&.record_execution(manager_ref: manager_ref, assignment: leg["assignment"], execution: execution)
               progress.call("Executor #{execution['agent']} bound to assignment #{leg['assignment']}")
               {manager_ref: manager_ref, task_ref: task.id, task_refs: [task.id], worktree_path: root, branch: worktree[:branch],

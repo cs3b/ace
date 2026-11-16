@@ -36,6 +36,7 @@ module Ace
         def probe(worktree_path, task_id:)
           executor = executor_probe(worktree_path).probe(worktree_path)
           states = executor[:assignments].to_h { |a| [a["id"].to_s, a["state"].to_s] }
+          recoveries = executor[:assignments].to_h { |a| [a["id"].to_s, a["recovery"] == true] }
           roles = prepare_roles(worktree_path)
 
           legs = sequence_assignments(worktree_path, task_id).map do |record|
@@ -46,7 +47,8 @@ module Ace
               "execution" => mapping["execution"],
               "assignment" => record["id"],
               "name" => record["name"],
-              "state" => states.fetch(record["id"], "")
+              "state" => states.fetch(record["id"], ""),
+              "recovery" => recoveries.fetch(record["id"], false)
             }
           end
           {legs: legs, executor: executor}
