@@ -66,6 +66,49 @@ class HandoffReadinessTest < AceOverseerTestCase
     assert_includes result[:reasons].join("; "), "failed"
   end
 
+  def test_failed_leg_with_pending_linked_retry_is_explicit_recovery_selection
+    # Regression (8yf.t.3ew, retry-refusal): an honestly-failed leg whose
+    # blocker was resolved carries a pending linked retry on the SAME
+    # assignment; the gate selects it as an explicit recovery instead of
+    # refusing the sequence or silently skipping to the next role.
+    legs = [
+      leg("worker", "w1", "failed").merge("recovery" => true),
+      leg("reviewer", "r1", "paused")
+    ]
+
+    result = Ace::Overseer::Atoms::HandoffReadiness.evaluate(legs: legs)
+
+    assert_equal :ready, result[:status]
+    assert_equal true, result[:recovery]
+    assert_equal "worker", result[:next]["role"]
+    assert_equal "w1", result[:next]["assignment"]
+  end
+
+  def test_failed_leg_without_recorded_retry_stays_refused
+    # The caller cannot force recovery: the probe-carried eligibility
+    # (state failed + pending linked retry recorded by the owner) is
+    # required, otherwise the leg keeps the investigation refusal.
+    legs = [
+      leg("worker", "w1", "failed").merge("recovery" => false),
+      leg("reviewer", "r1", "paused")
+    ]
+
+    result = Ace::Overseer::Atoms::HandoffReadiness.evaluate(legs: legs)
+
+    assert_equal :refused, result[:status]
+    assert_includes result[:reasons].join("; "),
+      "state failed - not startable; investigate or resume, never start a second executor"
+  end
+
+  def test_ordinary_leg_start_reports_no_recovery
+    legs = [leg("worker", "w1", "completed"), leg("reviewer", "r1", "paused")]
+
+    result = Ace::Overseer::Atoms::HandoffReadiness.evaluate(legs: legs)
+
+    assert_equal :ready, result[:status]
+    assert_equal false, result[:recovery]
+  end
+
   def test_unknown_state_is_not_a_free_resource
     legs = [
       leg("worker", "w1", ""),

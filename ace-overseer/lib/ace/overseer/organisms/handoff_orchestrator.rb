@@ -132,7 +132,8 @@ module Ace
               selected = Atoms::RuntimeSetting.normalize(runtime || @config["runtime"]) || ENV["ACE_RUNTIME"]
               if selected == "herdr" || selected.to_s.empty? && Ace::Runtime::Atoms::Detector.detect == :herdr
                 launcher = @coworker_launcher || Molecules::CoworkerLauncher.new
-                execution = launcher.call(worktree_path: worktree_path, config_path: next_leg.fetch("start_config"))
+                execution = launcher.call(worktree_path: worktree_path, config_path: next_leg.fetch("start_config"),
+                  recovery: verdict[:recovery] == true)
               else
                 window_options = {worktree_path: worktree_path, preset: @config.dig("window_presets", "handoff")}
                 window_options[:runtime] = runtime if runtime
@@ -152,7 +153,10 @@ module Ace
               "role" => next_leg["role"],
               "assignment" => next_leg["assignment"],
               # The actually-probed config path, never a rebuilt guess.
-              "start_config" => next_leg["start_config"]
+              "start_config" => next_leg["start_config"],
+              # Explicit managed-recovery routing (pending linked retry on
+              # the same assignment); false for an ordinary leg start.
+              "recovery" => next_leg["recovery"] == true
             },
             dry_run: dry_run
           }.merge(execution ? {execution: execution} : {})

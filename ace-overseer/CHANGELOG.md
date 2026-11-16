@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.3] - 2026-11-16
+
+### Fixed
+
+- Managed recovery re-entry for an honestly-failed delegation leg whose blocker was resolved: a leg in the `failed` state whose assignment carries a pending linked retry is selected as an explicit recovery (verdict flag `recovery`) and routed through the launcher's recovery mode — same assignment, same start config, same manager binding, full seeded session environment, failed history preserved. Failed legs without a recorded retry keep the investigate refusal, and no duplicate executor can start.
+
 ## [0.31.2] - 2026-11-15
 
 ### Fixed

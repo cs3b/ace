@@ -7,11 +7,11 @@ class CoworkerLauncherTest < AceOverseerTestCase
   Session = {"agent" => "pi", "kind" => "id", "value" => "12345678-1234-1234-1234-123456789abc"}.freeze
 
   class Executor
-    attr_reader :starts, :prompts, :closes
+    attr_reader :starts, :prompts, :closes, :envs
     attr_accessor :session, :prompt_failure, :cwd, :interactive_ready, :agent_status, :name, :dead, :terminal_id
 
     def initialize
-      @starts, @prompts, @closes = [], [], []
+      @starts, @prompts, @closes, @envs = [], [], [], []
       @session = Session.dup
       @interactive_ready = true
       @agent_status = "idle"
@@ -31,6 +31,7 @@ class CoworkerLauncherTest < AceOverseerTestCase
       @starts << values
       @dead = false
       raise "environment file missing at launch" unless File.file?(values.fetch(:env_file))
+      @envs << JSON.parse(File.read(values.fetch(:env_file)))
     end
 
     def pane_get(pane)
@@ -141,7 +142,7 @@ class CoworkerLauncherTest < AceOverseerTestCase
     @config = Ace::Coworker::Models::Config.new(role: "worker", task: "8xg.t.abc", assignment: "assignment-1",
       instructions: "wfi://coworker/worker", start_prompt: "Work on the task", overseer: "overseer", source_path: @path)
     File.write(@path, YAML.safe_dump(@config.to_h))
-    @state = Struct.new(:state, :progress).new("paused", "0/1")
+    @state = Struct.new(:state, :progress, :recovery).new("paused", "0/1", false)
     @brief = Ace::Coworker::Models::Brief.new(config: @config, instructions_source: "/packaged/worker.md",
       task_path: "/task.s.md", assignment_snapshot: @state, project_root: @root)
     @executor = Executor.new
@@ -161,8 +162,8 @@ class CoworkerLauncherTest < AceOverseerTestCase
       brief_factory: ->(*) { @brief }, readiness: -> { true }, **kwargs)
   end
 
-  def launch(worker = launcher)
-    worker.call(worktree_path: @root, config_path: @path)
+  def launch(worker = launcher, recovery: false)
+    worker.call(worktree_path: @root, config_path: @path, recovery: recovery)
   end
 
   def refused_launch
@@ -616,6 +617,76 @@ class CoworkerLauncherTest < AceOverseerTestCase
     @state.state = "running"
     assert_raises(Ace::Overseer::Error) { launch }
     assert_empty @executor.starts
+  end
+
+  def test_failed_assignment_with_linked_retry_recovers_same_assignment_with_seeded_environment
+    # Regression (8yf.t.3ew, retry-refusal): the managed recovery starts
+    # ONE replacement executor on the SAME assignment through the fully
+    # seeded session environment (credentials projection + scoped env),
+    # and records the recovery receipt.
+    @state.state = "failed"
+    @state.recovery = true
+    result = launch(recovery: true)
+    assert_equal "running", result.fetch("state")
+    assert_equal "assignment-1", result.fetch("assignment")
+    assert_equal false, result.fetch("reused")
+    assert_equal 1, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+    saved = YAML.safe_load_file(@path).fetch("execution")
+    assert_equal true, saved.fetch("recovery")
+    assert File.directory?(saved.fetch("credentials_directory")),
+      "recovery launch projects the seeded session environment"
+    assert File.file?(File.join(saved.fetch("credentials_directory"), "auth.json"))
+    @executor.envs.each do |environment|
+      assert_equal saved.fetch("credentials_directory"), environment.fetch("PI_CODING_AGENT_DIR")
+    end
+  end
+
+  def test_recovery_flag_alone_never_starts_an_ineligible_assignment
+    @state.state = "failed"
+    @state.recovery = false
+    assert_raises(Ace::Overseer::Error) { launch(recovery: true) }
+    assert_empty @executor.starts
+
+    @state.state = "running"
+    @state.recovery = true
+    assert_raises(Ace::Overseer::Error) { launch(recovery: true) }
+    assert_empty @executor.starts
+  end
+
+  def test_recovery_without_flag_refuses_failed_assignment
+    @state.state = "failed"
+    @state.recovery = true
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_empty @executor.starts
+  end
+
+  def test_retired_executor_with_linked_retry_starts_replacement_on_same_assignment
+    launch
+    launcher.retire(worktree_path: @root, assignment: "assignment-1")
+    assert_equal ["w1:p1"], @executor.closes
+    @state.state = "failed"
+    @state.recovery = true
+    # The replacement arrives in a fresh pane; the old pane stays closed.
+    @executor.terminal_id = "replacement-terminal"
+    @executor.session = Session.merge("value" => "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
+    @executor.define_singleton_method(:pane_get) do |pane|
+      Result.new({"result" => {"pane" => {"pane_id" => pane, "terminal_id" => terminal_id,
+        "agent" => "pi", "agent_session" => session, "cwd" => cwd}}})
+    end
+
+    result = launch(recovery: true)
+
+    assert_equal "running", result.fetch("state")
+    assert_equal "assignment-1", result.fetch("assignment")
+    assert_equal 2, @executor.starts.size
+    assert_equal 2, @executor.prompts.size
+    saved = YAML.safe_load_file(@path).fetch("execution")
+    assert_equal true, saved.fetch("recovery")
+    assert File.directory?(saved.fetch("credentials_directory")),
+      "live replacement keeps its seeded session projection for later cleanup"
+    refute result.key?("credentials_directory"), "returned receipt never leaks credential paths"
+    assert_equal ["w1:p1"], @executor.closes, "retirement happened exactly once"
   end
 
   def test_predecessor_needs_retirement_even_when_its_assignment_completed
