@@ -99,7 +99,7 @@ module Ace
                   next_leg["execution"].is_a?(Hash) &&
                   %w[launching started running resuming resumed].include?(next_leg["execution"]["state"]) &&
                   (!active[:active] || active.dig(:evidence, "assignment") == next_leg["assignment"])
-                verdict = {status: :ready, next: next_leg}
+                verdict = {status: :ready, next: next_leg, recovery: next_leg["recovery"] == true}
               end
               if verdict[:status] == :refused
                 raise Error, "Handoff refused: #{verdict[:reasons].join("; ")}"
@@ -111,7 +111,7 @@ module Ace
               # no commission binding, receipt or seeded session
               # environment to carry it.
               native = native_transport?(runtime)
-              if verdict.dig(:next, "recovery") == true && !native
+              if verdict[:recovery] == true && !native
                 raise Error, "managed recovery of assignment #{verdict[:next]["assignment"]} requires the herdr launcher transport"
               end
 
