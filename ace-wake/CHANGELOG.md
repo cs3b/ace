@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-16
+
+### Changed
+
+- Render every model-visible eyes surface as a bounded plain-text digest (task 8yf.t.imq): wakes carry the semantic delta with next actions instead of a JSON batch dump; `ace_eyes status`, `/eyes status` and tool metadata return a compact overview (≤10 lines / ~2 KB) with omitted counts and a `filter` escape hatch; `process-reports` returns an outcome digest only. Internal event keys, revisions and receipt timings no longer reach the model.
+- Acknowledge events by short id inside the tool (`ace_eyes action ack` with `id`, `/eyes ack ID`): exact resolution to one pending event, `deadline:<name>` and `kind:id` forms, unknown/ambiguous ids refused without side effects. Exact revision matching stays internal; unchanged sessions render restored entries with a hash-free fallback note.
+
+### Fixed
+
+- Repeated unchanged observations never repeat a delivered delta, and a degraded source is always named with its error head in status instead of hiding behind a healthy summary.
+
 ## [0.4.0] - 2026-11-12
 
 ### Changed

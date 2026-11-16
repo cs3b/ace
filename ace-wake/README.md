@@ -44,6 +44,33 @@ after restart. The hourly wake allowance limits delivery while observation
 continues to coalesce pending revisions. Delivery resumes with the next
 window. Provider quota and failure breakers still require explicit recovery.
 
+### Bounded digests, not pending-map dumps
+
+Every model-visible eyes surface renders bounded readable text; internal
+64-hex event keys, revisions and receipt timings never reach the model.
+
+- Unchanged observations wake nobody. A healthy idle `ace_eyes action status`
+  answers with one line (`eyes observing · no changes pending · …`).
+- A wake carries the semantic delta only: one line per change with a readable
+  note and the next action (`report 8xhq2e success (task 148) — run ace_eyes
+  action process-reports …`), an omitted count when the batch or backlog is
+  larger, and fixed guidance. Single changes stay within 1–3 lines; the text
+  is hard-bounded at 10 lines / 2048 characters.
+- `ace_eyes action status` (and `/eyes status [FILTER]`) shows a compact
+  overview: state, pending count, wake budget, source health, then the
+  decision-needed events first. Large backlogs group behind an omitted count
+  with a `filter` hint (kind or id substring). Degraded sources are always
+  named with their error head — failures are never silently hidden.
+- `ace_eyes action process-reports` returns only its outcome digest: counts,
+  per-event outcome lines with bounded messages, and how many completed
+  report revisions were acknowledged internally. Operational failures stay
+  tool errors, never quiet success.
+- Acknowledgement resolves short ids inside the tool: `ace_eyes action ack`
+  with `id` (also `/eyes ack ID`) matches exactly one pending event —
+  `deadline:<name>` for deadlines, `kind:id` when a bare id is ambiguous —
+  and refuses unknown or ambiguous targets without side effects. Exact
+  revision matching remains internal; display never acknowledges.
+
 ## Mount-aware poll fallback
 
 `/lab/state/hitl-address/ace` (the HITL transport folder) is a FUSE/virtiofs

@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  MAX_NOTE_CHARS,
+  MAX_STATUS_CHARS,
+  MAX_STATUS_LINES,
+  boundText,
+  describeEntry,
+  describeEvent,
+  renderProcessing,
+  renderStatus,
+  renderWake,
+} from "../handbook/extensions/ace-wake/wake/eyes-digest.js";
+
+const NO_HASH = /[a-f0-9]{40,}/;
+
+const hitlEvent = (extra = {}) => ({
+  key: "a".repeat(64), revision: "b".repeat(64), id: "8xhq2e", ...extra,
+});
+
+describe("describeEvent", () => {
+  it("describes reports with result and task", () => {
+    assert.deepEqual(describeEvent(hitlEvent({ type: "report", result: "success", task: "148" })),
+      { kind: "report", ref: "8xhq2e", note: "report 8xhq2e success (task 148)" });
+    assert.deepEqual(describeEvent(hitlEvent({ type: "report", status: "open" })),
+      { kind: "report", ref: "8xhq2e", note: "report 8xhq2e open" });
+  });
+
+  it("describes questions as decision-needed", () => {
+    assert.deepEqual(describeEvent(hitlEvent({ type: "question" })),
+      { kind: "question", ref: "8xhq2e", note: "question 8xhq2e awaiting answer" });
+  });
+
+  it("describes local task rows by source id and title, never by hash", () => {
+    const event = { ...hitlEvent({ type: "task", status: "in_progress", title: "Ship the digest", source_id: "8xs" }), id: "c".repeat(64) };
+    assert.deepEqual(describeEvent(event),
+      { kind: "task", ref: "8xs", note: 'task 8xs "Ship the digest" → in_progress' });
+  });
+
+  it("describes overseer tasks, assignments, worktrees and executors", () => {
+    const base = { ...hitlEvent(), id: "c".repeat(64) };
+    assert.equal(describeEvent({ ...base, type: "overseer-task", status: "in-progress", source_id: "8yt" }).note,
+      "overseer-task 8yt → in-progress");
+    assert.equal(describeEvent({ ...base, type: "assignment", status: "running", progress: "1/3 done", source_id: "8yfx6h" }).note,
+      "assignment 8yfx6h running (1/3 done)");
+    assert.equal(describeEvent({ ...base, type: "worktree", path: "/lab/ace/.ace-wt/ace-t.imq", branch: "imq-digest", source_key: "worktree:ab12" }).note,
+      "worktree ace-t.imq (imq-digest) changed");
+    assert.equal(describeEvent({ ...base, type: "executor", path: "/lab/ace/.ace-wt/ace-t.imq", active: true }).ref, "ace-t.imq");
+    assert.equal(describeEvent({ ...base, type: "executor", path: "/lab/ace/.ace-wt/ace-t.imq", active: false }).note,
+      "executor ace-t.imq idle");
+  });
+
+  it("describes project sessions and readiness by project id", () => {
+    const base = { ...hitlEvent(), id: "c".repeat(64) };
+    assert.equal(describeEvent({ ...base, type: "project-session", project: "ace", state: "absent" }).note,
+      "project session ace absent");
+    assert.equal(describeEvent({ ...base, type: "project-session", project: "ace", state: "unavailable", error: "Error: down" }).note,
+      "project session ace unavailable");
+    assert.equal(describeEvent({ ...base, type: "project-ready", project: "ace" }).note,
+      "project ace overseer session ready");
+  });
+
+  it("describes source health, degraded failures included", () => {
+    const base = { ...hitlEvent(), id: "c".repeat(64) };
+    assert.deepEqual(describeEvent({ ...base, type: "source-health", status: "ok", source_key: "source:hitl" }),
+      { kind: "source-health", ref: "hitl", note: "source hitl healthy" });
+    const degraded = describeEvent({ ...base, type: "source-health", status: "degraded",
+      source_key: "source:hitl", error: "RuntimeError: native sync failed mid-flight and withheld the projection" });
+    assert.equal(degraded.ref, "hitl");
+    assert.match(degraded.note, /^source hitl degraded — RuntimeError/);
+  });
+
+  it("falls back to a bounded note without leaking hashes", () => {
+    const described = describeEvent({ ...hitlEvent(), id: "c".repeat(64) });
+    assert.equal(described.kind, "event");
+    assert.equal(described.ref, undefined);
+    assert.equal(described.note, "event changed");
+    assert.doesNotMatch(described.note, NO_HASH);
+  });
+
+  it("clips long notes to the note bound", () => {
+    const described = describeEvent(hitlEvent({ type: "report", result: "x".repeat(400) }));
+    assert.ok(described.note.length <= MAX_NOTE_CHARS);
+    assert.ok(described.note.endsWith("…"));
+  });
+});
+
+describe("describeEntry", () => {
+  it("passes descriptors through unchanged", () => {
+    const entry = { id: "x", revision: "r", kind: "report", ref: "8xhq2e", note: "report 8xhq2e success" };
+    assert.deepEqual(describeEntry(entry), { kind: "report", ref: "8xhq2e", note: "report 8xhq2e success" });
+  });
+
+  it("falls back bounded for restored entries without descriptors", () => {
+    const described = describeEntry({ id: "c".repeat(64), revision: "d".repeat(64) });
+    assert.equal(described.note, "event changed (restored session state)");
+    assert.doesNotMatch(described.note, NO_HASH);
+  });
+});
+
+describe("renderWake", () => {
+  const batch = (entries) => entries.map(([key, value]) => [key, value]);
+
+  it("renders a single change with its next action and guidance", () => {
+    const text = renderWake(batch([["k", { id: "8xhq2e", revision: "r", kind: "report", ref: "8xhq2e", note: "report 8xhq2e success (task 148)" }]]));
+    const lines = text.split("\n");
+    assert.equal(lines.length, 3, "single change stays within 1-3 lines");
+    assert.match(lines[0], /^\[ace-eyes\] 1 pending change:$/);
+    assert.match(lines[1], /^- report 8xhq2e success \(task 148\) — run ace_eyes action process-reports/);
+    assert.match(lines[2], /never repeat external actions on wake alone/);
+    assert.doesNotMatch(text, NO_HASH);
+    assert.ok(text.length <= MAX_STATUS_CHARS);
+  });
+
+  it("keeps deadline tokens ackable", () => {
+    const text = renderWake(batch([["deadline:review", { id: "review", revision: "r", kind: "deadline", ref: "review", note: "deadline:review reached" }]]));
+    assert.match(text, /deadline:review reached/);
+    assert.match(text, /ack id deadline:review/);
+  });
+
+  it("marks batch overflow and pending overflow with counts", () => {
+    const entries = Array.from({ length: 12 }, (_, index) => [`k${index}`, {
+      id: `ev${index}`, revision: "r", kind: "event", ref: `ev${index}`, note: `change ${index}`,
+    }]);
+    const text = renderWake(batch(entries), 7);
+    const lines = text.split("\n");
+    assert.equal(lines.length, MAX_STATUS_LINES);
+    assert.match(lines.at(-1), /never repeat external actions on wake alone/);
+    assert.match(lines.at(-2), /\(\+7 more pending — run ace_eyes action status\)/);
+    assert.match(lines.at(-3), /\(\+6 more in this batch — run ace_eyes action status\)/);
+  });
+
+  it("stays bounded for hostile input", () => {
+    const entry = { id: "x", revision: "r", kind: "event", ref: "x", note: "x".repeat(5000) };
+    const text = renderWake(batch([["k", entry]]));
+    assert.ok(text.length <= MAX_STATUS_CHARS);
+    assert.ok(text.split("\n").length <= MAX_STATUS_LINES);
+  });
+});
+
+describe("renderStatus", () => {
+  const summary = (over = {}) => ({ enabled: true, retired: false, pending: 0, breaker: null,
+    errors: 0, observationUnavailable: false, observations: 12, wakes: 1, wakeLimit: 20, ...over });
+  const sources = { hitl: { status: "ok" }, project_tasks: { status: "ok" }, overseer_tasks: { status: "ok" },
+    worktrees: { status: "ok" }, coworkers: { status: "ok" } };
+  const entry = (note, kind = "event", ref = "ref") => [`${kind}:${ref}`, { kind, ref, note }];
+
+  it("one sentence for a healthy idle observation", () => {
+    const text = renderStatus({ summary: summary(), sources, pending: [] });
+    assert.equal(text.split("\n").length, 1);
+    assert.match(text, /^eyes observing · no changes pending · wakes 1\/20 this hour · sources: 5 ok$/);
+  });
+
+  it("reports off and retired states", () => {
+    assert.equal(renderStatus({ summary: { enabled: false }, sources: {}, pending: [] }), "eyes off");
+    assert.match(renderStatus({ summary: { enabled: true, retired: true }, sources: {}, pending: [] }), /^eyes retired/);
+    assert.match(renderStatus({ summary: summary({ breaker: { reason: "quota-or-budget" } }), sources, pending: [] }),
+      /^eyes breaker: quota-or-budget ·/);
+    assert.match(renderStatus({ summary: summary({ observationUnavailable: true }), sources, pending: [] }),
+      /^eyes observation unavailable ·/);
+  });
+
+  it("lists decision-needed events first and surfaces degraded sources", () => {
+    const pending = [
+      entry("task 8xs → in_progress", "task", "8xs"),
+      entry("question 8xjq7a awaiting answer (task 148)", "question", "8xjq7a"),
+      entry("source hitl degraded — RuntimeError: sync failed", "source-health", "hitl"),
+    ];
+    const text = renderStatus({ summary: summary({ pending: 3 }), sources: { ...sources, hitl: { status: "degraded", error: "RuntimeError: sync failed" } }, pending });
+    const lines = text.split("\n");
+    assert.match(lines[0], /pending 3 · wakes 1\/20 this hour · sources: 4 ok, 1 degraded/);
+    assert.match(lines[1], /^- source hitl degraded — RuntimeError: sync failed$/);
+    assert.match(lines[2], /^- question 8xjq7a awaiting answer \(task 148\)$/);
+    assert.match(lines[3], /^- task 8xs → in_progress$/);
+    assert.doesNotMatch(text, NO_HASH);
+  });
+
+  it("groups large backlogs behind an omitted count with a filter hint", () => {
+    const pending = Array.from({ length: 20 }, (_, index) =>
+      entry(`report ev${index} success`, "report", `ev${index}`));
+    const text = renderStatus({ summary: summary({ pending: 20 }), sources, pending });
+    const lines = text.split("\n");
+    assert.equal(lines.length, MAX_STATUS_LINES);
+    assert.match(lines.at(-1), /\(\+12 omitted — ace_eyes action status filter report\)/);
+  });
+
+  it("supports kind and id filters", () => {
+    const pending = [
+      entry("task 8xs → in_progress", "task", "8xs"),
+      entry("question 8xjq7a awaiting answer", "question", "8xjq7a"),
+    ];
+    const filtered = renderStatus({ summary: summary({ pending: 2 }), sources, pending }, { filter: "question" });
+    assert.match(filtered, /pending 1/);
+    assert.match(filtered, /- question 8xjq7a awaiting answer/);
+    assert.doesNotMatch(filtered, /task 8xs/);
+    const miss = renderStatus({ summary: summary({ pending: 2 }), sources, pending }, { filter: "nope" });
+    assert.match(miss, /no pending event matches "nope"/);
+  });
+});
+
+describe("renderProcessing", () => {
+  const outcome = (event_id, status, message, acknowledge = false) => ({
+    event_id, status, message, acknowledge, accepted: acknowledge, cleanup: acknowledge ? "complete" : "pending",
+  });
+
+  it("summarizes counts, outcome lines and the acknowledgement tail", () => {
+    const processing = {
+      dry_run: false,
+      counts: { success: 2, error: 0, needs_answer: 1, duplicate: 0, unmatched: 0 },
+      outcomes: [
+        outcome("8xhq2e", "success", "report recorded on task 148; worker review started", true),
+        outcome("8xhqr9", "success", "report recorded on task 149", true),
+        outcome("8xjq7a", "needs_answer", "kept for clarification - not treated as success"),
+      ],
+    };
+    const text = renderProcessing(processing, 1);
+    const lines = text.split("\n");
+    assert.equal(lines.length, 5);
+    assert.equal(lines[0], "process-reports: 3 outcomes — 2 success, 1 needs_answer");
+    assert.match(lines[1], /^- 8xhq2e success — report recorded on task 148; worker review started$/);
+    assert.equal(lines.at(-1), "acknowledged 2 completed report revision(s); 1 pending change(s) remain");
+    assert.doesNotMatch(text, NO_HASH);
+    assert.ok(text.length <= MAX_STATUS_CHARS);
+  });
+
+  it("caps long outcome lists and messages", () => {
+    const processing = {
+      dry_run: false,
+      counts: { success: 10, error: 0, needs_answer: 0, duplicate: 0, unmatched: 0 },
+      outcomes: Array.from({ length: 10 }, (_, index) =>
+        outcome(`ev${index}`, "success", "m".repeat(300), true)),
+    };
+    const text = renderProcessing(processing, 0);
+    const lines = text.split("\n");
+    assert.equal(lines.length, MAX_STATUS_LINES);
+    assert.match(lines.at(-2), /\(\+3 more outcomes\)/);
+    assert.ok(text.length <= MAX_STATUS_CHARS);
+  });
+});
+
+describe("boundText", () => {
+  it("returns short text unchanged and truncates with a marker", () => {
+    assert.equal(boundText("hello"), "hello");
+    const long = boundText("y".repeat(MAX_STATUS_CHARS + 100));
+    assert.equal(long.length, MAX_STATUS_CHARS);
+    assert.ok(long.endsWith("[ace-eyes: truncated]"));
+  });
+});

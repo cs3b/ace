@@ -511,7 +511,7 @@ PATH
 PATH
   remote: ace-wake
   specs:
-    ace-wake (0.4.0)
+    ace-wake (0.5.0)
       ace-runtime (~> 0.4, >= 0.4.2)
 
 GEM

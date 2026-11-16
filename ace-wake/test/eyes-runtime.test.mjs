@@ -25,8 +25,9 @@ it("clears stale readiness during acquisition failure and recovers on the schedu
     fs.writeFileSync(file, "{}");
     const tool = tools.get("ace_eyes");
     const status = async () => (await tool.execute("status", {action: "status"})).details;
-    await tool.execute("start", {action: "start", configPath: file}, null, null, host.commandContext);
-    assert.deepEqual((await status()).sources, {tasks: {status: "ok"}});
+    const result = await tool.execute("start", {action: "start", configPath: file}, null, null, host.commandContext);
+    assert.match(result.content[0].text, /^eyes observing · no changes pending · wakes 0\/20 this hour · sources: 1 ok$/);
+    assert.deepEqual((await status()).sources, {tasks: "ok"});
     unavailable = true;
     for (let i = 0; i < 4; i++) { host.clock.advance(30000); await flush(); }
     assert.equal((await status()).observationUnavailable, true);
@@ -37,7 +38,7 @@ it("clears stale readiness during acquisition failure and recovers on the schedu
     unavailable = false;
     host.clock.advance(30000);
     await flush();
-    assert.deepEqual((await status()).sources, {tasks: {status: "ok"}});
+    assert.deepEqual((await status()).sources, {tasks: "ok"});
     assert.equal((await status()).errors, 0);
     assert.equal(host.sends.length, 0);
   } finally {
@@ -89,8 +90,8 @@ it("real config enables eyes coexisting with loops, survives reload, exposes exa
     assert.equal(host.intervals.size,3,"observer and loops re-register after reload");
     assert.equal(host.sends.filter((send)=>/ace_eyes/.test(send.text)).length,2,"unacknowledged revision reconciles on reload");
     const tool=tools.get("ace_eyes");
-    await assert.rejects(tool.execute("id",{action:"ack",key,revision:"c".repeat(64)}));
-    await tool.execute("id",{action:"ack",key,revision});
+    await assert.rejects(tool.execute("id",{action:"ack",id:"unknown-event"}));
+    await tool.execute("id",{action:"ack",id:"report1"});
     await session.settle();host.clock.advance(30000);await flush();
     // The loops coexist and may tick during the advance; the eyes stream
     // itself must stay at its two semantic deliveries.
@@ -124,15 +125,23 @@ it("agent arms eyes through its tool, acknowledges baseline and stays silent unt
     const result=await tool.execute("start",{action:"start",configPath:file},null,null,host.commandContext);
     assert.equal(result.details.enabled,true);
     assert.equal(result.details.errors,0);
+    assert.match(result.content[0].text,/^eyes observing · pending 1 · wakes 0\/20 this hour/);
+    assert.ok(result.content[0].text.length <= 2048);
+    assert.doesNotMatch(result.content[0].text,/[a-f0-9]{40,}/);
     assert.equal(host.intervals.size,1);
     assert.equal(host.sends.length,0,"arming returns baseline without a redundant wake");
-    await tool.execute("ack",{action:"ack",key,revision});
+    await tool.execute("ack",{action:"ack",id:"report1"});
     await session.settle();
     for(let i=0;i<10;i++){host.clock.advance(30000);await flush();}
     assert.equal(host.sends.length,0,"five idle minutes invoke no model");
     current="c".repeat(64);host.clock.advance(30000);await flush();
     assert.equal(host.sends.length,1,"new revision wakes the overseer");
-    await tool.execute("ack",{action:"ack",key,revision:current});
+    const wake=host.sends[0].text;
+    assert.match(wake,/\[ace-eyes\] 1 pending change:/);
+    assert.match(wake,/report1 changed — handle it, then run ace_eyes action ack id report1/);
+    assert.ok(wake.length <= 2048);
+    assert.doesNotMatch(wake,/[a-f0-9]{40,}/,"wakes carry readable notes, never raw revisions");
+    await tool.execute("ack",{action:"ack",id:"report1"});
     await session.reload();await flush();
     assert.equal(host.sends.length,1,"acknowledged revision is not replayed after reload");
   } finally {await session.shutdown();fs.rmSync(dir,{recursive:true,force:true});}
@@ -154,7 +163,7 @@ it("does not queue a stale wake for work handled during an active turn", async()
     host.setIdle(false);await session.agentStart();
     rows=[{key,revision,id:"task1"}];host.clock.advance(30000);await flush();
     assert.equal(host.sends.length,0,"active turns must not accumulate stale follow-ups");
-    await tool.execute("ack",{action:"ack",key,revision});
+    await tool.execute("ack",{action:"ack",id:"task1"});
     host.setIdle(true);await session.settle();host.clock.advance(30000);await flush();
     assert.equal(host.sends.length,0,"handled changes do not start another turn");
     rows=[{key,revision:"c".repeat(64),id:"task1"}];host.clock.advance(30000);await flush();
@@ -186,7 +195,7 @@ it("delivers recovery after the accepted turn settles without repeating held wor
     await session.emit("message_start", {message: {role: "user", content: host.sends[0].text}});
     host.setIdle(false);
     await session.agentStart();
-    await tool.execute("ack", {action: "ack", key: health.key, revision: health.revision});
+    await tool.execute("ack", {action: "ack", id: "health"});
     rows = [held, recovered];
     host.clock.advance(30000);
     await flush();
@@ -196,7 +205,8 @@ it("delivers recovery after the accepted turn settles without repeating held wor
     host.clock.advance(30000);
     await flush();
     assert.equal(host.sends.length, 2);
-    assert.ok(host.sends[1].text.includes(recovered.revision));
+    assert.ok(host.sends[1].text.includes("health changed"), "the new revision is described by note, not hash");
+    assert.ok(!host.sends[1].text.includes(recovered.revision));
     assert.ok(!host.sends[1].text.includes(held.revision));
   } finally {
     await session.shutdown();
@@ -241,7 +251,7 @@ it("rebinding clears source health until the new observation completes", async()
     const file=path.join(dir,"eyes.json");fs.writeFileSync(file,"{}");
     const tool=tools.get("ace_eyes");
     const initial=await tool.execute("start",{action:"start",configPath:file},null,null,host.commandContext);
-    assert.deepEqual(initial.details.sources,{tasks:{status:"ok"}});
+    assert.deepEqual(initial.details.sources,{tasks:"ok"});
     await session.emit("session_tree",{});
     const rebinding=await tool.execute("status",{action:"status"});
     assert.equal(rebinding.details.sources,undefined,"previous session health is not evidence for a new binding");
@@ -249,7 +259,9 @@ it("rebinding clears source health until the new observation completes", async()
     finishObservation({schema:"ace.hitl.observation/v1",events:[],sources:{tasks:{status:"degraded"}}});
     await flush();
     const observed=await tool.execute("status",{action:"status"});
-    assert.deepEqual(observed.details.sources,{tasks:{status:"degraded"}});
+    assert.deepEqual(observed.details.sources,{tasks:"degraded"});
+    assert.match(observed.content[0].text,/sources: 0 ok, 1 degraded/);
+    assert.match(observed.content[0].text,/- source tasks degraded/);
   } finally {await session.shutdown();fs.rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -386,10 +398,10 @@ it("an old in-flight observation cannot overwrite source health after rebind", a
     assert.equal(calls,2,"old binding has an observation in flight");
     await session.emit("session_tree",{});await flush();
     assert.equal(calls,3,"new binding completes its own observation");
-    assert.deepEqual((await tool.execute("status",{action:"status"})).details.sources,freshSources);
+    assert.deepEqual((await tool.execute("status",{action:"status"})).details.sources,{tasks:"ok",assignments:"ok"});
     finishOldObservation({schema:"ace.hitl.observation/v1",events:[],sources:{tasks:{status:"degraded"}}});
     await flush();
-    assert.deepEqual((await tool.execute("status",{action:"status"})).details.sources,freshSources,
+    assert.deepEqual((await tool.execute("status",{action:"status"})).details.sources,{tasks:"ok",assignments:"ok"},
       "late disposed-binding results cannot replace fresh source health");
   } finally {await session.shutdown();fs.rmSync(dir,{recursive:true,force:true});}
 });
@@ -463,7 +475,7 @@ it("runtime delivers a local deadline without spending an exhausted observation 
     const file=path.join(dir,"eyes.json");
     fs.writeFileSync(file,JSON.stringify({intervalSeconds:10,maxObservationsPerHour:1}));
     await host.runCommand("eyes",`start ${file}`);
-    await tools.get("ace_eyes").execute("deadline",{action:"deadline",key:"startup",revision:"session-1",at:60000});
+    await tools.get("ace_eyes").execute("deadline",{action:"deadline",id:"startup",revision:"session-1",at:60000});
     for(let i=0;i<6;i++){host.clock.advance(10000);await flush();}
     assert.equal(observations,1);
     assert.equal(host.sends.length,1);
@@ -515,26 +527,38 @@ it("process-reports acknowledges only completed exact report revisions", async (
   host.pi.registerTool = tool => tools.set(tool.name, tool);
   const other = "c".repeat(64), newer = "d".repeat(64);
   let receiptRevision = revision;
+  const pendingOf = () => {
+    const entry = host.sessionEntries.filter(e => e.customType === "ace-wake-eyes").at(-1).data;
+    return { count: Object.keys(entry.pending).length, revisions: Object.fromEntries(
+      Object.entries(entry.pending).map(([pendingKey, value]) => [pendingKey, value.revision])) };
+  };
   const session = await startSession(host, {eyes: {
     now: host.clock.now, schedule: host.setIntervalFn, cancel: host.clearIntervalFn,
     observe: async () => ({schema: "ace.hitl.observation/v1", events: [
       {key, revision: newer, id: "report1", type: "report"},
       {key: other, revision, id: "question1", type: "question"}], sources: {hitl: {status: "ok"}}}),
-    processReports: async () => ({dry_run: false, outcomes: [
-      {key, revision: receiptRevision, accepted: true, cleanup: "complete", acknowledge: true},
-      {key: other, revision, accepted: false, cleanup: "pending", acknowledge: false}]})
+    processReports: async () => ({dry_run: false, counts: {success: 1, error: 0, needs_answer: 1, duplicate: 0, unmatched: 0}, outcomes: [
+      {key, revision: receiptRevision, accepted: true, cleanup: "complete", acknowledge: true, event_id: "report1", status: "success", message: "report recorded on task 8yf"},
+      {key: other, revision, accepted: false, cleanup: "pending", acknowledge: false, event_id: "question1", status: "needs_answer", message: "kept for clarification - not treated as success"}]})
   }});
   try {
     const file = path.join(dir, "eyes.json"); fs.writeFileSync(file, "{}");
     const tool = tools.get("ace_eyes");
     await tool.execute("start", {action: "start", configPath: file}, null, null, host.commandContext);
     const result = await tool.execute("process", {action: "process-reports"}, null, null, host.commandContext);
-    assert.equal(result.details.pending[key].revision, newer, "older receipt must retain the newer observation");
-    assert.equal(result.details.pending[other].revision, revision, "question must remain pending");
+    assert.match(result.content[0].text, /^process-reports: 2 outcomes — 1 success, 1 needs_answer$/m);
+    assert.match(result.content[0].text, /^- report1 success —/m);
+    assert.match(result.content[0].text, /^acknowledged 1 completed report revision\(s\); 2 pending change\(s\) remain$/m);
+    assert.doesNotMatch(result.content[0].text, /[a-f0-9]{40,}/);
+    assert.deepEqual(result.details.processing, {counts: {success: 1, error: 0, needs_answer: 1, duplicate: 0, unmatched: 0}, acknowledged: 1});
+    assert.equal(pendingOf().revisions[key], newer, "older receipt must retain the newer observation");
+    assert.equal(pendingOf().revisions[other], revision, "question must remain pending");
     receiptRevision = newer;
     const completed = await tool.execute("process-again", {action: "process-reports"}, null, null, host.commandContext);
-    assert.equal(completed.details.pending[key], undefined);
-    assert.equal(completed.details.pending[other].revision, revision);
+    assert.match(completed.content[0].text, /acknowledged 1 completed report revision\(s\); 1 pending change\(s\) remain/);
+    assert.equal(pendingOf().revisions[key], undefined);
+    assert.equal(pendingOf().revisions[other], revision);
+    assert.equal(pendingOf().count, 1);
   } finally { await session.shutdown(); fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
