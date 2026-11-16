@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Managed-recovery eligibility (`QueueState#recovery_eligible?` and the `recovery` field of `ace-assign status --format json`) no longer requires every pending step to be a linked retry: a failed assignment with a pending linked retry stays recovery-eligible when every other pending step sorts strictly after the first pending linked retry in step-sequence order — downstream steps (e.g. a publish-approval gate) are legitimately gated behind the retried work and do not defeat recovery. Pending non-retry work at or before the retry point still defeats eligibility, and failed history, active-step exclusion, and the required pending linked retry are unchanged.
+
 ## [0.73.4] - 2026-11-16
 
 ### Fixed
