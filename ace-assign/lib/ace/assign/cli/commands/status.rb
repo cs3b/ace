@@ -163,7 +163,7 @@ module Ace
               details << "Active: #{step_refs(active_steps)}"
             elsif next_step
               details << "Next: #{next_step.number} #{next_step.name}"
-            elsif state.complete?
+            elsif state.assignment_state == :completed
               details << "Next: complete"
             end
 
@@ -279,7 +279,7 @@ module Ace
               effective_fork_provider = effective_fork_provider_for(view.next_step, scoped_fork_step)
               puts "Fork Provider: #{effective_fork_provider}" if effective_fork_provider
               print_scoped_fork_pid_info(scoped_fork_step)
-            elsif view.scoped_state.complete?
+            elsif view.scoped_state.assignment_state == :completed
               puts
               puts "Assignment completed!"
             end
