@@ -27,8 +27,8 @@ module Ace
 
           identity = {"pid" => process["pid"], "startedAt" => process["started_at"]}
 
-          # A user prompt in the current branch followed by an assistant
-          # completed assistant turn before the eyes entry proves more than
+          # A user prompt in the current branch followed by a completed
+          # assistant turn before the eyes entry proves more than
           # an unrelated Herdr activity transition. An intervening user turn
           # (a wake or queued delivery injected mid-turn, possibly before the
           # first assistant completion) does not invalidate observation by
