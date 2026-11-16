@@ -54,17 +54,26 @@ git:
       # If true, adds worktree info (branch, path, created_at) to task file
       add_worktree_metadata: true
 
-      # Automatically push task changes after commit
-      # If true, pushes commits to remote after task status updates
-      auto_push_task: true
+      # Fork policy: explicit pushes only. Automatic task push/upstream/PR
+      # creation is disabled; delivery happens when a role explicitly pushes
+      # to the `fork` remote
+      # (https://forgejo.tail6c0887.ts.net/lab-builder/ace.git) and opens the
+      # PR by hand (ace-git pr create --head-repo <fork-url>).
+      auto_push_task: false
 
-      # Remote name for pushing task changes
-      push_remote: "origin"
+      # Remote name for explicit push/PR provenance resolution: the worker
+      # fork lab-builder/ace on the Forgejo host.
+      push_remote: "fork"
 
       # Automatically push new branch to remote with upstream tracking
       # If true, runs 'git push -u origin <branch>' after worktree creation
       # Falls back to 'git branch --set-upstream-to' if push fails but remote branch exists
-      auto_setup_upstream: true
+      auto_setup_upstream: false
+
+      # Automatically create draft PR after pushing branch
+      # If true, creates a draft PR through the resolved forge provider
+      # Requires: provider configuration and authentication for the target repository
+      auto_create_pr: false
 
     # Cleanup policies for worktree management
     cleanup:
