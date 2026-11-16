@@ -471,7 +471,10 @@ class QueueStateTest < AceAssignTestCase
     assert_equal :failed, state.assignment_state
   end
 
-  def test_assignment_state_completed_with_failures
+  def test_assignment_state_failed_when_all_steps_terminal
+    # Regression (8yf.t.3ew, completed-aggregate skip): a terminal
+    # aggregate with failures is an unsuccessful terminal state, never a
+    # completed assignment — failures are not summarized away.
     steps = [
       make_step(number: "010", name: "first", status: :done),
       make_step(number: "020", name: "second", status: :failed),
@@ -480,7 +483,19 @@ class QueueStateTest < AceAssignTestCase
 
     state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
 
-    assert_equal :completed, state.assignment_state
+    assert_equal :failed, state.assignment_state
+  end
+
+  def test_assignment_state_failed_with_pending_linked_retry
+    steps = [
+      make_step(number: "010", name: "first", status: :done),
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert_equal :failed, state.assignment_state
   end
 
   def test_assignment_state_stalled
@@ -517,5 +532,178 @@ class QueueStateTest < AceAssignTestCase
     state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
 
     assert_equal :failed, state.assignment_state
+  end
+
+  # === Managed recovery eligibility tests ===
+
+  def test_pending_linked_retries_selects_only_retries_of_failed_steps
+    steps = [
+      make_step(number: "010", name: "first", status: :done),
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "030", name: "third", status: :done),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020"),
+      make_step(number: "050", name: "first-retry", status: :pending, added_by: "retry_of:010")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert_equal ["040"], state.pending_linked_retries.map(&:number)
+  end
+
+  def test_recovery_eligible_when_pending_linked_retry_exists
+    steps = [
+      make_step(number: "010", name: "first", status: :done),
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert state.recovery_eligible?
+  end
+
+  def test_recovery_eligible_with_multiple_pending_linked_retries
+    steps = [
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "030", name: "third", status: :failed),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020"),
+      make_step(number: "050", name: "third-retry", status: :pending, added_by: "retry_of:030")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert state.recovery_eligible?
+  end
+
+  def test_recovery_ineligible_without_pending_retry
+    # The unsuccessful terminal aggregate itself is not recovery-eligible:
+    # recovery needs the owner's explicit linked retry on the assignment.
+    steps = [
+      make_step(number: "010", name: "first", status: :done),
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "030", name: "third", status: :done)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    refute state.recovery_eligible?
+  end
+
+  def test_recovery_ineligible_without_failures
+    steps = [
+      make_step(number: "010", name: "first", status: :done),
+      make_step(number: "020", name: "second", status: :pending)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    refute state.recovery_eligible?
+  end
+
+  def test_recovery_ineligible_with_other_pending_work
+    steps = [
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020"),
+      make_step(number: "050", name: "unrelated", status: :pending)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    refute state.recovery_eligible?
+  end
+
+  def test_recovery_ineligible_with_pending_retry_of_done_step
+    steps = [
+      make_step(number: "010", name: "first", status: :done),
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "040", name: "first-retry", status: :pending, added_by: "retry_of:010")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    refute state.recovery_eligible?
+  end
+
+  def test_recovery_ineligible_while_step_active
+    steps = [
+      make_step(number: "020", name: "second", status: :failed),
+      make_step_with_started_at(number: "040", name: "second-retry", status: :active,
+        started_at: Time.now - 60, added_by: "retry_of:020")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    refute state.recovery_eligible?
+  end
+
+  # === Recovered-success aggregate tests (8yf.t.3ew review fix) ===
+
+  def test_assignment_state_completed_after_done_linked_retry
+    # The lifecycle exit for a recovered leg: the failed original keeps
+    # its failed row, but the aggregate truthfully reports completed
+    # because the failed work has a done linked retry.
+    steps = [
+      make_step(number: "010", name: "first", status: :done),
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "021", name: "second-retry", status: :done, added_by: "retry_of:020")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert_equal :completed, state.assignment_state
+    assert state.recovered?
+    assert_equal :failed, state.steps.find { |s| s.number == "020" }.status
+  end
+
+  def test_assignment_state_failed_when_retry_failed_again
+    steps = [
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "021", name: "second-retry", status: :failed, added_by: "retry_of:020")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert_equal :failed, state.assignment_state
+    refute state.recovered?
+    refute state.recovery_eligible?
+  end
+
+  def test_assignment_state_failed_with_partially_recovered_failures
+    steps = [
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "021", name: "second-retry", status: :done, added_by: "retry_of:020"),
+      make_step(number: "030", name: "third", status: :failed)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert_equal :failed, state.assignment_state
+    refute state.recovered?
+  end
+
+  def test_recovery_ineligible_for_recovered_aggregate
+    # A recovered leg is finished; no further recovery launch may be
+    # selected against it.
+    steps = [
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "021", name: "second-retry", status: :done, added_by: "retry_of:020")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    refute state.recovery_eligible?
+  end
+
+  def test_recovered_failure_requires_retry_of_that_failed_step
+    steps = [
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "010", name: "first", status: :done),
+      make_step(number: "011", name: "first-retry", status: :done, added_by: "retry_of:010")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert_equal :failed, state.assignment_state
+    refute state.recovered?
   end
 end

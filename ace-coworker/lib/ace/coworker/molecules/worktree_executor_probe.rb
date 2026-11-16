@@ -37,7 +37,7 @@ module Ace
         # failures reading the installed assignment owner's inventory raise Error.
         #
         # @return [Hash] {config: Hash | nil | Atoms::ActiveExecutorRule::UNPARSEABLE,
-        #   assignments: Array<Hash{"id","name","state","progress"}>}
+        #   assignments: Array<Hash{"id","name","state","progress","recovery"}>}
         # @raise [Error] when the assignment inventory cannot be read
         def probe(worktree_path)
           {
@@ -104,10 +104,19 @@ module Ace
         def list_assignments(worktree_path)
           @inventory.call(worktree_path).map do |entry|
             {"id" => entry.id.to_s, "name" => entry.name.to_s,
-             "state" => entry.state.to_s, "progress" => entry.progress.to_s}
+             "state" => entry.state.to_s, "progress" => entry.progress.to_s,
+             "recovery" => recovery_eligible?(entry)}
           end
         rescue StandardError => error
           raise Error, "cannot list assignments in '#{worktree_path}': #{error.message}"
+        end
+
+        # Managed-recovery eligibility from the assignment owner's own
+        # queue state. Inventory stand-ins without a queue state (test
+        # fakes, foreign entry objects) are simply not recovery-eligible.
+        def recovery_eligible?(entry)
+          state = entry.respond_to?(:queue_state) ? entry.queue_state : nil
+          state.respond_to?(:recovery_eligible?) ? state.recovery_eligible? : false
         end
       end
     end

@@ -70,16 +70,17 @@ class AssignmentInfoTest < AceAssignTestCase
     assert_equal :failed, info.state
   end
 
-  def test_state_completed_with_failures
-    # All steps complete (done or failed) → :completed
+  def test_state_failed_when_all_steps_terminal
+    # Regression (8yf.t.3ew): a terminal aggregate with failures is an
+    # unsuccessful terminal state (:failed), never :completed
     steps = [
       make_step(number: "010", name: "first", status: :failed)
     ]
     state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
     info = Ace::Assign::Models::AssignmentInfo.new(assignment: @assignment, queue_state: state)
 
-    assert_equal :completed, info.state
-    assert info.completed?
+    assert_equal :failed, info.state
+    refute info.completed?
   end
 
   def test_state_empty

@@ -119,7 +119,95 @@ class HandoffOrchestratorTest < AceOverseerTestCase
       coworker_launcher: launcher)
     result = subject.call(task_ref: "8xg.t.abc", runtime: "herdr")
     assert_equal "existing-terminal", result[:execution]["terminal_id"]
-    assert_equal [{worktree_path: "/wt/task-a", config_path: active_leg["start_config"]}], calls
+    assert_equal [{worktree_path: "/wt/task-a", config_path: active_leg["start_config"], recovery: false}], calls
+  end
+
+  def test_failed_leg_with_pending_linked_retry_routes_recovery_launch
+    failed_leg = leg("worker", "w1", "failed").merge("recovery" => true)
+    probe = FakeProbe.new(legs: [failed_leg, leg("reviewer", "r1", "paused")],
+      assignments: [{"id" => "w1", "state" => "failed", "recovery" => true}])
+    calls = []
+    launcher = Object.new
+    launcher.define_singleton_method(:call) do |**args|
+      calls << args
+      {"agent" => "coworker-w1", "terminal_id" => "recovery-terminal"}
+    end
+    subject = Ace::Overseer::Organisms::HandoffOrchestrator.new(
+      task_loader: FakeTaskManager.new(FakeTask.new(id: "8xg.t.abc", status: "in-progress")),
+      worktree_finder: @finder, probe: probe, config: {}, lifecycle_exclusion: @exclusion,
+      coworker_launcher: launcher)
+    result = subject.call(task_ref: "8xg.t.abc", runtime: "herdr")
+
+    # Regression (8yf.t.3ew, retry-refusal): the honestly-failed leg with
+    # a recorded linked retry re-enters through the launcher's recovery
+    # mode on the SAME assignment and start config.
+    assert_equal "recovery-terminal", result[:execution]["terminal_id"]
+    assert_equal true, result[:next]["recovery"]
+    assert_equal [{worktree_path: "/wt/task-a", config_path: failed_leg["start_config"], recovery: true}], calls
+  end
+
+  def test_commissioned_failed_leg_still_routes_recovery_launch
+    # Review fix (8yf.t.3ew, 8yf7jals): end-to-end — the worktree config
+    # names the failed assignment (commissioned), the coarse active rule
+    # reports it, and the recovery routing still launches through the
+    # launcher's recovery mode.
+    failed_leg = leg("worker", "w1", "failed").merge("recovery" => true)
+    probe = FakeProbe.new(legs: [failed_leg, leg("reviewer", "r1", "paused")],
+      executor_config: {"assignment" => "w1", "role" => "worker", "task" => "8xg.t.abc"},
+      assignments: [{"id" => "w1", "state" => "failed", "recovery" => true}])
+    calls = []
+    launcher = Object.new
+    launcher.define_singleton_method(:call) do |**args|
+      calls << args
+      {"agent" => "coworker-w1", "terminal_id" => "recovery-terminal"}
+    end
+    subject = Ace::Overseer::Organisms::HandoffOrchestrator.new(
+      task_loader: FakeTaskManager.new(FakeTask.new(id: "8xg.t.abc", status: "in-progress")),
+      worktree_finder: @finder, probe: probe, config: {}, lifecycle_exclusion: @exclusion,
+      coworker_launcher: launcher)
+    result = subject.call(task_ref: "8xg.t.abc", runtime: "herdr")
+
+    assert_equal "recovery-terminal", result[:execution]["terminal_id"]
+    assert_equal true, result[:next]["recovery"]
+    assert_equal [{worktree_path: "/wt/task-a", config_path: failed_leg["start_config"], recovery: true}], calls
+  end
+
+  def test_failed_leg_without_retry_refuses_and_never_selects_reviewer
+    # Regression (8yf.t.3ew, completed-aggregate skip): the terminal
+    # failed aggregate surfaces as "failed" (never "completed"), so the
+    # handoff refuses instead of silently handing off to the reviewer.
+    probe = FakeProbe.new(legs: [leg("worker", "w1", "failed"), leg("reviewer", "r1", "paused")],
+      assignments: [{"id" => "w1", "state" => "failed"}])
+
+    error = assert_raises(Ace::Overseer::Error) do
+      orchestrator(probe: probe).call(task_ref: "8xg.t.abc", runtime: "herdr")
+    end
+
+    assert_includes error.message, "state failed - not startable; investigate or resume"
+    assert_empty @opener.calls
+  end
+
+  def test_recovery_verdict_is_refused_on_window_transport
+    # Review fix (8yf.t.3ew, 8yf7jals/8yf7jalx): managed recovery is a
+    # launcher mode — the window transport has no commission binding,
+    # receipt or seeded session environment, so it refuses, and the
+    # refusal is outcome-relevant enough to surface in dry-run too.
+    failed_leg = leg("worker", "w1", "failed").merge("recovery" => true)
+    probe = FakeProbe.new(legs: [failed_leg, leg("reviewer", "r1", "paused")],
+      assignments: [{"id" => "w1", "state" => "failed", "recovery" => true}])
+
+    error = assert_raises(Ace::Overseer::Error) do
+      orchestrator(probe: probe).call(task_ref: "8xg.t.abc")
+    end
+
+    assert_includes error.message, "managed recovery of assignment w1 requires the herdr launcher transport"
+    assert_empty @opener.calls
+
+    dry_error = assert_raises(Ace::Overseer::Error) do
+      orchestrator(probe: probe).call(task_ref: "8xg.t.abc", dry_run: true)
+    end
+    assert_includes dry_error.message, "requires the herdr launcher transport"
+    assert_empty @opener.calls
   end
 
   def test_dry_run_reports_next_leg_without_effects

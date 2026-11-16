@@ -114,9 +114,9 @@ class WorkOnOrchestratorTest < AceOverseerTestCase
       launcher = Object.new
       launcher.define_singleton_method(:ready!) { true }
       launcher.define_singleton_method(:recipient) { "lab-overseer" }
-      launcher.define_singleton_method(:call) do |worktree_path:, config_path:|
+      launcher.define_singleton_method(:call) do |worktree_path:, config_path:, recovery: false|
         config = YAML.safe_load_file(File.join(worktree_path, config_path))
-        calls << config
+        calls << config.merge("recovery" => recovery)
         {"agent" => "worker-#{config['assignment']}", "assignment" => config["assignment"], "state" => "running"}
       end
       manager = FakeTaskManager.new(ref => {id: ref, status: "pending", metadata: {"roles" => %w[worker reviewer integrator]}})
@@ -133,7 +133,136 @@ class WorkOnOrchestratorTest < AceOverseerTestCase
       assert_equal true, first[:assignment_created]
       assert_equal false, second[:assignment_created]
       assert_equal %w[worker worker], calls.map { |config| config.fetch("role") }
+      # Ordinary legs dispatch without the recovery flag.
+      assert_equal [false, false], calls.map { |config| config.fetch("recovery") }
     end
+  end
+
+  def native_delegation_fixture(roles: %w[worker reviewer])
+    root = Dir.mktmpdir("native-recovery")
+    ref = "8xg.t.abc"
+    folder = File.join(root, ".ace-tasks", "#{ref}-fixture")
+    FileUtils.mkdir_p(folder)
+    File.write(File.join(folder, "#{ref}-fixture.s.md"), "---\nid: #{ref}\nstatus: pending\npriority: medium\n---\n# Fixture\n")
+    launcher = Object.new
+    launcher.define_singleton_method(:ready!) { true }
+    launcher.define_singleton_method(:recipient) { "lab-overseer" }
+    launcher_calls = []
+    launcher.define_singleton_method(:call) do |worktree_path:, config_path:, recovery: false|
+      config = YAML.safe_load_file(File.join(worktree_path, config_path))
+      launcher_calls << config.merge("recovery" => recovery)
+      {"agent" => "coworker-#{config['assignment']}", "assignment" => config["assignment"], "state" => "running"}
+    end
+    manager = FakeTaskManager.new(ref => {id: ref, status: "pending", metadata: {"roles" => roles}})
+    work_on = Ace::Overseer::Organisms::WorkOnOrchestrator.new(task_loader: manager,
+      lifecycle_exclusion: @exclusion, coworker_launcher: launcher, config: {"runtime" => "herdr"},
+      worktree_provisioner: FakeWorktreeProvisioner.new(worktree_path: root, branch: "fixture", created: false))
+    sequence = Ace::Coworker::Molecules::RoleSequenceComposer.new(project_root: root).call(task: ref, roles: roles)
+    [root, ref, work_on, launcher_calls, sequence]
+  end
+
+  def flip_worker_steps(root, ref, failed_number, done_numbers: [])
+    worker_dir = Dir.glob(File.join(root, ".ace-local", "assign", "*", "assignment.yaml")).filter_map do |path|
+      data = YAML.safe_load_file(path, permitted_classes: [Time, Date], aliases: true)
+      File.dirname(path) if data.is_a?(Hash) && data["name"] == "#{ref}-worker"
+    end.first
+    raise "worker assignment missing" unless worker_dir
+    writer = Ace::Assign::Molecules::StepWriter.new
+    Dir.glob(File.join(worker_dir, "steps", "*.st.md")).each do |step_path|
+      number = File.basename(step_path, ".st.md").split("-", 2).first
+      if number == failed_number
+        writer.update_frontmatter(step_path, {"status" => "failed", "error" => "blocked: predecessor stalled"})
+      elsif done_numbers.include?(number)
+        writer.update_frontmatter(step_path, {"status" => "done"})
+      end
+    end
+    worker_dir
+  end
+
+  def add_linked_retry(worker_dir, failed_number, number:)
+    # Production retry numbering (NumberGenerator.next_after): a sibling
+    # injection after the last done step, linked by added_by — never a
+    # fabricated child number.
+    original = Dir.glob(File.join(worker_dir, "steps", "#{failed_number}-*.st.md")).first
+    name = File.basename(original, ".st.md").split("-", 2).last
+    Ace::Assign::Molecules::StepWriter.new.create(
+      steps_dir: File.join(worker_dir, "steps"),
+      number: number,
+      name: name,
+      instructions: "Retry of #{failed_number} after the blocker was resolved.",
+      status: :pending,
+      added_by: "retry_of:#{failed_number}")
+  end
+
+  def test_native_delegation_recovers_failed_leg_with_pending_linked_retry
+    root, ref, work_on, launcher_calls, sequence = native_delegation_fixture
+    worker_id = sequence.find { |entry| entry["role"] == "worker" }.fetch("assignment")
+    worker_dir = flip_worker_steps(root, ref, "030", done_numbers: %w[010 020])
+    add_linked_retry(worker_dir, "030", number: "021")
+
+    result = work_on.call(task_ref: ref)
+
+    # Regression (8yf.t.3ew, retry-refusal): the failed worker leg with a
+    # pending linked retry re-enters as an explicit managed recovery on
+    # the SAME assignment — the verifier is not selected and no
+    # replacement assignment is created.
+    assert_equal worker_id, result[:assignment_id]
+    assert_equal 1, launcher_calls.length
+    assert_equal worker_id, launcher_calls.first.fetch("assignment")
+    assert_equal true, launcher_calls.first.fetch("recovery")
+    # Failed history and linked-retry semantics are preserved: dispatch
+    # is a read-only selection over ace-assign-owned files.
+    assert_includes File.read(Dir.glob(File.join(worker_dir, "steps", "030-*.st.md")).first), "status: failed"
+    retry_path = Dir.glob(File.join(worker_dir, "steps", "021-*.st.md")).first
+    assert_includes File.read(retry_path), "status: pending"
+    assert_includes File.read(retry_path), "added_by: retry_of:030"
+  ensure
+    FileUtils.remove_entry(root) if root && File.directory?(root)
+  end
+
+  def test_native_delegation_recovered_leg_exits_to_next_role_after_retry_done
+    # Review fix (8yf.t.3ew, 8yf6u7i1): the full recovery arc has a
+    # normal-lifecycle exit. After the linked retry completes, the
+    # aggregate is a truthful completed verdict (failed row preserved),
+    # and the next dispatch selects the REVIEWER leg on the ordinary
+    # path instead of refusing the sequence forever.
+    root, ref, work_on, launcher_calls, sequence = native_delegation_fixture
+    worker_id = sequence.find { |entry| entry["role"] == "worker" }.fetch("assignment")
+    reviewer_id = sequence.find { |entry| entry["role"] == "reviewer" }.fetch("assignment")
+    worker_dir = flip_worker_steps(root, ref, "030", done_numbers: %w[010 020])
+    add_linked_retry(worker_dir, "030", number: "021")
+
+    first = work_on.call(task_ref: ref)
+    assert_equal worker_id, first[:assignment_id]
+    assert_equal true, launcher_calls.first.fetch("recovery")
+
+    # The recovery executor completes the linked retry; the failed
+    # original keeps its failed row (history preserved).
+    Ace::Assign::Molecules::StepWriter.new.update_frontmatter(
+      Dir.glob(File.join(worker_dir, "steps", "021-*.st.md")).first, {"status" => "done"})
+
+    second = work_on.call(task_ref: ref)
+    assert_equal reviewer_id, second[:assignment_id]
+    assert_equal false, launcher_calls.last.fetch("recovery"), "an ordinary leg start, never a second recovery"
+    assert_equal 2, launcher_calls.length
+    assert_includes File.read(Dir.glob(File.join(worker_dir, "steps", "030-*.st.md")).first), "status: failed"
+  ensure
+    FileUtils.remove_entry(root) if root && File.directory?(root)
+  end
+
+  def test_native_delegation_refuses_failed_aggregate_without_retry_and_never_selects_verifier
+    root, ref, work_on, launcher_calls, = native_delegation_fixture
+    flip_worker_steps(root, ref, "030", done_numbers: %w[010 020])
+
+    # Regression (8yf.t.3ew, completed-aggregate skip): the terminal
+    # failed aggregate is refused as an unsuccessful leg — it is never
+    # summarized as completed, so the verifier leg is not selected and
+    # the dependency deadlock cannot silently form.
+    error = assert_raises(Ace::Overseer::Error) { work_on.call(task_ref: ref) }
+    assert_includes error.message, "is failed; investigate before dispatch"
+    assert_empty launcher_calls, "no executor may start from an unreconciled failed aggregate"
+  ensure
+    FileUtils.remove_entry(root) if root && File.directory?(root)
   end
 
   def test_native_delegation_requires_roles_before_creating_a_worktree

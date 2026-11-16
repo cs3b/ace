@@ -23,7 +23,22 @@ module Ace
             result = WorktreeExecutorProbe.new(project_root: dir,
               inventory: ->(root) { roots << root; [row] }).probe(dir)
             assert_equal [dir], roots
-            assert_equal [{"id" => "abc123", "name" => "work", "state" => "running", "progress" => "1/2"}], result[:assignments]
+            assert_equal [{"id" => "abc123", "name" => "work", "state" => "running", "progress" => "1/2",
+              "recovery" => false}], result[:assignments]
+          end
+        end
+
+        def test_inventory_carries_owner_recovery_eligibility
+          Dir.mktmpdir("coworker-exec") do |dir|
+            eligible = Struct.new(:id, :name, :state, :progress, :queue_state)
+              .new("abc123", "work", :failed, "2/3", Object.new.tap do |state|
+                state.define_singleton_method(:recovery_eligible?) { true }
+              end)
+            plain = Struct.new(:id, :name, :state, :progress).new("def456", "other", :paused, "0/2")
+            result = WorktreeExecutorProbe.new(project_root: dir,
+              inventory: ->(_) { [eligible, plain] }).probe(dir)
+            assert_equal true, result[:assignments].first["recovery"]
+            assert_equal false, result[:assignments].last["recovery"]
           end
         end
 

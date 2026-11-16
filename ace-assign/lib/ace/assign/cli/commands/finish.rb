@@ -58,7 +58,7 @@ module Ace
               fork_root = target.scope&.strip
               if fork_root && result[:state].subtree_complete?(fork_root)
                 puts "Fork subtree #{fork_root} completed."
-              elsif result[:state].complete?
+              elsif result[:state].assignment_state == :completed
                 puts "Assignment completed! All steps done."
               else
                 puts "No active step selected."
