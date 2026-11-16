@@ -94,8 +94,7 @@ module Ace
               # Recover a launched leg through the launcher's existing identity
               # check, rather than treating a retry as a new handoff.
               next_leg = state[:legs].find { |leg| leg["state"] != "completed" }
-              selected = Atoms::RuntimeSetting.normalize(runtime || @config["runtime"]) || ENV["ACE_RUNTIME"]
-              native = selected == "herdr" || selected.to_s.empty? && Ace::Runtime::Atoms::Detector.detect == :herdr
+              native = native_transport?(runtime)
               if native && next_leg && %w[paused empty running].include?(next_leg["state"]) &&
                   next_leg["execution"].is_a?(Hash) &&
                   %w[launching started running resuming resumed].include?(next_leg["execution"]["state"]) &&
