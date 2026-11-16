@@ -21,10 +21,13 @@ const HEX64 = /^[a-f0-9]{64}$/;
 const WAKE_GUIDANCE = "Read the original state owners. Reconcile uncertain effects; " +
   "never repeat external actions on wake alone. Settlement alone is not acknowledgement.";
 
-const clip = (value, max) => {
+export const clip = (value, max) => {
   const text = String(value ?? "").replace(/\s+/g, " ").trim();
   return text.length > max ? `${text.slice(0, Math.max(0, max - 1))}…` : text;
 };
+
+const countable = (value) => value !== undefined && value !== null && value !== "" &&
+  Number.isInteger(Number(value));
 
 /** Enforce the hard character bound, reserving room for the marker. */
 export function boundText(text, max = MAX_STATUS_CHARS) {
@@ -53,6 +56,13 @@ function shortRef(event) {
     case "project-ready":
       if (has(event.project)) return String(event.project).slice(0, 64);
       break;
+    case "pr":
+    case "pr-activity":
+      if (has(event.forge) && countable(event.number)) return `${event.forge}#${event.number}`.slice(0, 64);
+      break;
+    case "issues":
+      if (has(event.forge)) return event.forge.slice(0, 64);
+      break;
     default:
       break;
   }
@@ -60,7 +70,7 @@ function shortRef(event) {
 }
 
 function statusWord(event) {
-  return clip(event.result ?? event.status ?? "changed", 40);
+  return clip(event.result ?? event.status ?? event.state ?? "changed", 40);
 }
 
 function subjectNote(kind, event, ref) {
@@ -80,6 +90,17 @@ function subjectNote(kind, event, ref) {
       const progress = has(event.progress) ? ` (${clip(event.progress, 24)})` : "";
       return `assignment ${ref} ${statusWord(event)}${progress}`;
     }
+    case "pr": {
+      const title = has(event.title) ? ` "${clip(event.title, 48)}"` : "";
+      const draft = event.draft === true ? " (draft)" : "";
+      return `pr ${ref} ${statusWord(event)}${draft}${title}`;
+    }
+    case "pr-activity": {
+      const title = has(event.title) ? ` "${clip(event.title, 48)}"` : "";
+      return `pr activity ${ref} ${clip(event.event_kind ?? "activity", 24)} by ${clip(event.author ?? "?", 24)}${title}`;
+    }
+    case "issues":
+      return `issues ${ref}: ${countable(event.count) ? Number(event.count) : "?"} open`;
     case "worktree": {
       const branch = has(event.branch) ? ` (${clip(event.branch, 48)})` : "";
       return `worktree ${ref}${branch} changed`;
@@ -147,14 +168,31 @@ function nextAction(entry) {
     case "report":
       return "run ace_eyes action process-reports to adopt completed reports and acknowledge them";
     case "question":
-      return `answer via ace-hitl, then run ace_eyes action ack id ${entry.ref}`;
+      return entry.ref ? `answer via ace-hitl, then run ace_eyes action ack id ${entry.ref}`
+        : "answer via ace-hitl, then run ace_eyes action status for details";
     case "deadline":
-      return `handle it, then run ace_eyes action ack id deadline:${entry.ref}`;
+      return entry.ref ? `handle it, then run ace_eyes action ack id deadline:${entry.ref}`
+        : "handle it, then run ace_eyes action status for details";
     default:
       return entry.ref ? `handle it, then run ace_eyes action ack id ${entry.ref}` :
         "handle it, then run ace_eyes action status for details";
   }
 }
+
+/** The entries actually included in renderWake's text: the delivery budget
+ * prefix of the batch. The runtime records exactly these revisions as
+ * "presented to the model" so acknowledgement stays revision-honest. */
+export function wakePresentation(batch, omitted = 0) {
+  const entries = (Array.isArray(batch) ? batch : []).map(([key, value]) =>
+    ({ key: String(key ?? ""), revision: String(value?.revision ?? "") }));
+  return entries.slice(0, wakeDetailBudget(entries.length, omitted));
+}
+
+const wakeDetailBudget = (count, omitted = 0) => {
+  const batchOverflow = count > MAX_DETAIL_LINES;
+  const pendingOverflow = Number(omitted) > 0;
+  return Math.max(0, MAX_STATUS_LINES - 2 - (batchOverflow ? 1 : 0) - (pendingOverflow ? 1 : 0));
+};
 
 /**
  * Wake text for one delivered batch: the semantic delta plus the next action.
@@ -165,9 +203,8 @@ function nextAction(entry) {
  */
 export function renderWake(batch, omitted = 0) {
   const entries = (Array.isArray(batch) ? batch : []).map(([, value]) => describeEntry(value));
-  const batchOverflow = entries.length > MAX_DETAIL_LINES;
+  const detailBudget = wakeDetailBudget(entries.length, omitted);
   const pendingOverflow = Number(omitted) > 0;
-  const detailBudget = Math.max(0, MAX_STATUS_LINES - 2 - (batchOverflow ? 1 : 0) - (pendingOverflow ? 1 : 0));
   const shown = entries.slice(0, detailBudget);
   const lines = [`[ace-eyes] ${entries.length} pending change${entries.length === 1 ? "" : "s"}:`];
   for (const entry of shown) lines.push(`- ${entry.note} — ${nextAction(entry)}`);
@@ -189,23 +226,18 @@ function sourcesHealth(sources) {
 const decisionNeeded = (entry) => entry.kind === "question";
 
 /**
- * Compact current overview for ace_eyes status and /eyes status: at most
- * MAX_STATUS_LINES lines and MAX_STATUS_CHARS. Decision-needed events first;
- * degraded sources are always visible; larger backlogs group behind an
- * omitted count with a filter hint. A healthy idle observation is one line.
- *
- * @param {object} snapshot {summary, sources, pending, deadlines}.
- * @param {{filter?: string}} [options] Optional kind/id substring filter.
- * @returns {string}
+ * Shared layout for the compact status overview and its presentation record.
+ * `presented` carries the pending entries whose notes are actually rendered,
+ * so acknowledgement can be held to the revision the model was shown.
  */
-export function renderStatus(snapshot, { filter } = {}) {
+function statusLayout(snapshot, { filter } = {}) {
   const { summary, sources, pending, deadlines = 0 } = snapshot ?? {};
   const state = !summary?.enabled ? "eyes off" : summary?.retired ? "eyes retired"
     : summary?.breaker ? `eyes breaker: ${summary.breaker.reason ?? "unknown"}`
     : summary?.observationUnavailable ? "eyes observation unavailable" : "eyes observing";
   const health = sourcesHealth(sources);
   const all = (Array.isArray(pending) ? pending : []).map(([key, value]) => ({
-    key, ...describeEntry(value),
+    key, revision: value?.revision, ...describeEntry(value),
   }));
   const wanted = typeof filter === "string" && filter.trim() ? filter.trim().toLowerCase() : undefined;
   const selected = wanted
@@ -233,26 +265,72 @@ export function renderStatus(snapshot, { filter } = {}) {
   if (wanted && selected.length === 0) lines.push(`no pending event matches "${filter.trim()}"`);
   // Degraded sources are always named with their error head, even without a
   // pending health marker — observation failures are never silently hidden.
+  // Beyond the line budget each hidden group gets its own omitted marker.
   const degradedNames = new Set();
-  for (const [name, source] of health.degraded) {
-    if (lines.length >= MAX_STATUS_LINES - 1) break;
+  const degradedRows = health.degraded.map(([name, source]) => {
     degradedNames.add(name);
     const error = source?.error ? ` — ${clip(source.error, 64)}` : "";
-    lines.push(`- source ${name} degraded${error}`);
-  }
+    return `- source ${name} degraded${error}`;
+  });
   const visible = selected.filter((entry) =>
     !(entry.kind === "source-health" && entry.note.includes("degraded") && degradedNames.has(entry.ref)));
-  const omittedLine = visible.length > Math.max(0, MAX_STATUS_LINES - lines.length - 1) ? 1 : 0;
-  const detailBudget = Math.max(0, MAX_STATUS_LINES - lines.length - omittedLine);
-  for (const entry of visible.slice(0, detailBudget)) lines.push(`- ${entry.note}`);
-  if (visible.length > detailBudget) {
-    const omitted = visible.length - detailBudget;
+  const detailTexts = [...degradedRows, ...visible.map((entry) => `- ${entry.note}`)];
+  const capacity = Math.max(0, MAX_STATUS_LINES - lines.length);
+  // Reserve one marker line per hidden group; iterate to a stable layout —
+  // markers shrink the shown budget, which can hide one more group.
+  let markers = 0;
+  let shown = capacity;
+  for (let pass = 0; pass < 3; pass += 1) {
+    shown = Math.max(0, capacity - markers);
+    const hiddenDegraded = degradedRows.length - Math.min(degradedRows.length, shown);
+    const hiddenPending = visible.length - Math.max(0, shown - degradedRows.length);
+    const next = (hiddenDegraded > 0 ? 1 : 0) + (hiddenPending > 0 ? 1 : 0);
+    if (next === markers) break;
+    markers = next;
+  }
+  const finalHiddenDegraded = degradedRows.length - Math.min(degradedRows.length, shown);
+  const shownVisible = Math.max(0, shown - degradedRows.length);
+  const renderedDegradedNames = new Set(health.degraded.slice(0, Math.min(degradedRows.length, shown)).map(([name]) => name));
+  for (const text of detailTexts.slice(0, shown)) lines.push(text);
+  if (finalHiddenDegraded > 0) {
+    lines.push(`(+${finalHiddenDegraded} degraded sources omitted — ace_eyes action status filter source-health)`);
+  }
+  if (visible.length > shownVisible) {
+    const omitted = visible.length - shownVisible;
     const kinds = {};
-    for (const entry of visible.slice(detailBudget)) kinds[entry.kind] = (kinds[entry.kind] ?? 0) + 1;
+    for (const entry of visible.slice(shownVisible)) kinds[entry.kind] = (kinds[entry.kind] ?? 0) + 1;
     const hint = Object.entries(kinds).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "event";
     lines.push(`(+${omitted} omitted — ace_eyes action status filter ${hint})`);
   }
-  return boundText(lines.slice(0, MAX_STATUS_LINES).join("\n"));
+  return {
+    lines,
+    presented: [
+      ...visible.slice(0, shownVisible),
+      // A degraded source's pending entry renders through the live degraded
+      // row (same name and note) — that row presents it just as honestly.
+      ...all.filter((entry) => entry.kind === "source-health" && entry.note.includes("degraded") &&
+        renderedDegradedNames.has(entry.ref)),
+    ].map((entry) => ({ key: entry.key, revision: entry.revision })),
+  };
+}
+
+/**
+ * Compact current overview for ace_eyes status and /eyes status: at most
+ * MAX_STATUS_LINES lines and MAX_STATUS_CHARS. Decision-needed events first;
+ * degraded sources are always visible; larger backlogs group behind an
+ * omitted count with a filter hint. A healthy idle observation is one line.
+ *
+ * @param {object} snapshot {summary, sources, pending, deadlines}.
+ * @param {{filter?: string}} [options] Optional kind/id substring filter.
+ * @returns {string}
+ */
+export function renderStatus(snapshot, options = {}) {
+  return boundText(statusLayout(snapshot, options).lines.slice(0, MAX_STATUS_LINES).join("\n"));
+}
+
+/** The pending entries actually included in renderStatus's text. */
+export function statusPresentation(snapshot, options = {}) {
+  return statusLayout(snapshot, options).presented;
 }
 
 function countsPhrase(counts) {

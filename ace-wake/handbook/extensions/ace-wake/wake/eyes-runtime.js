@@ -3,7 +3,7 @@ import path from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { Eyes, EYES_ENTRY } from "./eyes.js";
-import { renderWake, renderStatus, renderProcessing } from "./eyes-digest.js";
+import { renderWake, renderStatus, renderProcessing, wakePresentation, statusPresentation } from "./eyes-digest.js";
 
 const execute = promisify(execFile);
 export const EYES_BINDING = "ace-wake-eyes-binding";
@@ -131,6 +131,7 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
       deliver: async (batch) => {
         if (!ctx.model) return false;
         const omitted = Math.max(0, Object.keys(eyes.s.pending).length - batch.length);
+        const presented = wakePresentation(batch, omitted);
         const text = renderWake(batch, omitted);
         const previous = attempt;
         attempt = { text, accepted: false };
@@ -139,6 +140,7 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
         // Neither completion nor void is proof of message consumption.
         const submitted = await result;
         if (submitted === false) attempt = previous;
+        else eyes.markPresented(presented);
         return submitted !== false;
       } });
     const configPath = env.ACE_OVERSEER_EYES_CONFIG;
@@ -174,8 +176,20 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
     const message = event.message;
     if (message?.role === "assistant" && message.stopReason === "error") eyes?.quota(message.errorMessage);
   });
+  // Shared by the ace_eyes tool and the /eyes command: both close over this
+  // registerEyes scope (eyes, observedSources). Rendering status records the
+  // presented revisions, keeping ref acknowledgement revision-honest.
+  const statusSnapshot = () => ({
+    summary: eyes.summary(), sources: observedSources,
+    pending: Object.entries(eyes.s.pending), deadlines: Object.keys(eyes.s.deadlines).length,
+  });
+  const statusText = (filter) => {
+    const snapshot = statusSnapshot();
+    eyes.markPresented(statusPresentation(snapshot, { filter }));
+    return renderStatus(snapshot, { filter });
+  };
   pi.registerTool?.({
-    name: "ace_eyes", label: "Eyes observation", description: "Start standing observation with an existing config file, read a compact digest of pending semantic events, or acknowledge one exactly handled event by its short id. Action process-reports invokes the existing report owner and acknowledges only its completed exact revisions; other events require explicit ack. Does not reset quota. Deadlines require an operation id and revision; cancel when no longer active.",
+    name: "ace_eyes", label: "Eyes observation", description: "Start standing observation with an existing config file, read a compact digest of pending semantic events, or acknowledge one exactly handled event by its short id. Acks are held to the revision presented this session by wake or status; a stale id acknowledges its presented revision and keeps any newer unseen revision pending. Action process-reports invokes the existing report owner and acknowledges only its completed exact revisions; other events require explicit ack. Does not reset quota. Deadlines require an operation id and revision; cancel when no longer active.",
     parameters: { type: "object", properties: {
       action: { type: "string", enum: ["start", "status", "process-reports", "ack", "deadline", "cancel"] },
       configPath: { type: "string" },
@@ -189,10 +203,6 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
         if (!ctx) throw new Error("Eyes session not initialized");
         await bind(ctx);
       }
-      const statusText = (filter) => renderStatus({
-        summary: eyes.summary(), sources: observedSources,
-        pending: Object.entries(eyes.s.pending), deadlines: Object.keys(eyes.s.deadlines).length,
-      }, { filter });
       // Tool metadata mirrors bounded scalars only: no per-event keys,
       // revisions, deadlines map or receipt timings reach the model.
       const boundedDetails = (receipt) => ({

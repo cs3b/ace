@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { describeEvent } from "./eyes-digest.js";
+import { clip, describeEvent } from "./eyes-digest.js";
 
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const HEX64 = /^[a-f0-9]{64}$/;
 export const EYES_ENTRY = "ace-wake-eyes";
 export const defaults = { intervalSeconds: 30, maxEvents: 500, maxObservationsPerHour: 120, maxWakesPerHour: 20,
   timeoutMs: 60000, maxErrors: 3, maxPending: 2000, scope: "current", recipient: "self", syncRoutes: [] };
@@ -41,8 +42,19 @@ export class Eyes {
     // same pending revisions; business-effect idempotence remains with .5.4.
     this.inflight = false;
     this.sent = new Map();
+    // Revisions actually rendered to the model this session (wake prefix and
+    // status details). Ref-based acknowledgement is held to them: a stale view
+    // can never discard a newer revision it has not seen. In-memory by design:
+    // after a restart nothing is considered presented until re-rendered.
+    this.presented = new Map();
     this.lastDelivery = new Map();
     this.generation = 0;
+  }
+  /** Record the revisions the model was just shown (wake prefix or status). */
+  markPresented(entries) {
+    for (const { key, revision } of Array.isArray(entries) ? entries : []) {
+      if (typeof key === "string" && key && typeof revision === "string" && revision) this.presented.set(key, revision);
+    }
   }
   persist() { this.save(structuredClone(this.s)); this.status(this.summary()); }
   summary() { return { enabled: this.s.enabled, retired: this.s.retired, pending: Object.keys(this.s.pending).length,
@@ -118,20 +130,38 @@ export class Eyes {
     this.inflight = this.sent.size > 0; this.persist();
   }
   /** Resolve a short id from the digest to exactly one pending event. Exact
-   * keys (deadline:<name>, composite kind:ref) win over bare refs; ambiguity
-   * and unknown ids are refused without side effects. */
+   * keys (deadline:<name>, composite kind:ref) win over bare refs; a restored
+   * entry's non-hash persisted id is accepted as a last resort. Ambiguity and
+   * unknown ids are refused without side effects, and an ambiguous id names
+   * its bounded candidates instead of advising the form that was refused. */
   ackByRef(ref) {
     if (typeof ref !== "string" || !ref.trim()) throw new Error("Ack requires a pending event id from ace_eyes status");
     const wanted = ref.trim();
     const candidates = Object.entries(this.s.pending).filter(([, value]) =>
-      value.ref === wanted || `${value.kind}:${value.ref}` === wanted);
+      value.ref === wanted || `${value.kind}:${value.ref}` === wanted ||
+      (typeof value.id === "string" && value.id && !HEX64.test(value.id) && value.id === wanted));
     if (candidates.length === 0) {
       throw new Error(`No pending event matches ${wanted}; run ace_eyes action status for current pending ids`);
     }
     if (candidates.length > 1) {
-      throw new Error(`Ambiguous id ${wanted} matches ${candidates.length} pending events; use the kind:id form`);
+      const named = candidates.slice(0, 3).map(([, value]) => clip(value.note ?? `${value.kind ?? "event"}:${value.ref ?? ""}`, 60));
+      const more = candidates.length > named.length ? ` (+${candidates.length - named.length} more)` : "";
+      throw new Error(`Ambiguous id ${wanted} matches ${candidates.length} pending events; ack each by its unique kind:id — ${named.join(" | ")}${more}`);
     }
     const [key, value] = candidates[0];
+    const presented = this.presented.get(key);
+    if (presented === undefined) {
+      throw new Error(`No revision of ${wanted} was presented in this session; run ace_eyes action status for the current note, then ack`);
+    }
+    if (presented !== value.revision) {
+      // Stale view: acknowledge exactly the presented revision and keep the
+      // newer unseen revision pending so it re-reports on the next delivery.
+      this.s.acknowledged[key] = presented;
+      this.sent.delete(key);
+      this.inflight = this.sent.size > 0;
+      this.persist();
+      return value;
+    }
     this.ack(key, value.revision);
     return value;
   }

@@ -142,9 +142,10 @@ completed. The agent reads originals and invokes the existing `ace-overseer
 process-reports`/assignment/task owners, which retain report adoption and effect
 receipts. It then calls `ace_eyes` with `action: "ack"` and the short event `id`
 from its status digest — the tool resolves exactly one pending event internally
-(`deadline:<name>` for deadlines, `kind:id` when a bare id is ambiguous) and
-refuses unknown or ambiguous targets. A newer revision arriving during handling
-remains pending. Never rerun a merge, publish or worker start merely because a
+(`deadline:<name>` for deadlines, `kind:id` when a bare id is ambiguous),
+refuses unknown or ambiguous targets, and holds the acknowledgement to the
+revision the agent was shown: a newer revision arriving during handling stays
+pending and re-reports. Never rerun a merge, publish or worker start merely because a
 notification reappeared; reconcile its existing operation receipt. Operator
 equivalents are `/eyes status [FILTER]` and `/eyes ack ID`. Wakes, status and
 action results are bounded plain text (≤10 lines / ~2 KB) — semantic deltas
