@@ -1,12 +1,18 @@
 ---
 id: 8yf.t.3m3
-status: pending
+status: in-progress
 priority: high
 created_at: "2026-11-16 02:40"
 estimate: 0.5d
 dependencies: []
 tags: [ace-hitl, privacy, defect, permissions]
 roles: [worker, reviewer, integrator]
+worktree:
+  branch: 3m3-ace-hitl-hitlmanagerensurerootdir-new-worktree-hitl-event-roots-created-world-traversable-0755-must-be-private-0700-at-creation-time
+  path: .ace-wt/ace-t.3m3
+  created_at: "2026-11-16 02:25:23"
+  updated_at: "2026-11-16 02:25:23"
+  target_branch: main
 ---
 
 # ace-hitl HitlManager.ensure_root_dir: new-worktree HITL event roots created world-traversable 0755 — must be private 0700 at creation time
