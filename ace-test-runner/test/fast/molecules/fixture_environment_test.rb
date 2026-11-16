@@ -105,6 +105,37 @@ class FixtureEnvironmentTest < Minitest::Test
     assert_equal "/fixture/gems", @fixture.env["GEM_HOME"]
   end
 
+  def test_required_gem_keys_stay_runner_unprovided_on_installed_toolchains
+    skip installed_runner_definition_notice unless checkout_fixture_definition_live?
+
+    policy = Ace::TestRunner::Models::EnvironmentPolicy.from_config(
+      "require" => ["GEM_HOME"]
+    )
+
+    error = nil
+    Ace::Support::Cli::Toolchain.stub(:installed?, true) do
+      error = assert_raises(Ace::TestRunner::EnvironmentSetupError) do
+        Ace::TestRunner::Molecules::FixtureEnvironment.new(
+          policy: policy, parent_env: @parent_env
+        ).build
+      end
+    end
+    assert_includes error.message, "GEM_HOME",
+      "a required key must keep naming itself instead of being silently satisfied by the runtime surface"
+
+    provided = Ace::TestRunner::Models::EnvironmentPolicy.from_config(
+      "require" => ["GEM_HOME"],
+      "overrides" => {"GEM_HOME" => "/fixture/gems"}
+    )
+    Ace::Support::Cli::Toolchain.stub(:installed?, true) do
+      @fixture = Ace::TestRunner::Molecules::FixtureEnvironment.new(
+        policy: provided, parent_env: @parent_env
+      ).build
+    end
+    assert_equal "/fixture/gems", @fixture.env["GEM_HOME"],
+      "an explicit override satisfies the requirement with the package's own surface"
+  end
+
   def test_fixture_overrides_apply_after_sanitization
     @fixture = build_fixture
 

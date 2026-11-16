@@ -72,12 +72,21 @@ module Ace
         # deterministic per runtime, credential-free, applied after
         # sanitization - never as ambient preservation (which stays rejected).
         # Per-fixture configuration overrides remain more specific and win.
+        # Keys the policy REQUIRES stay runner-unprovided: a required key names
+        # fixture configuration the package demands explicitly, so requiring
+        # GEM_HOME/GEM_PATH/ACE_TOOLCHAIN still fails setup naming the key
+        # unless the package itself overrides it.
         def apply_selected_runtime_surface(env)
           return unless Ace::Support::Cli::Toolchain.installed?
 
-          env["ACE_TOOLCHAIN"] = "installed"
-          env["GEM_HOME"] = Gem.dir
-          env["GEM_PATH"] = Gem.path.join(File::PATH_SEPARATOR)
+          required = @policy.required_keys
+          env["ACE_TOOLCHAIN"] = "installed" unless required.include?("ACE_TOOLCHAIN")
+          unless required.include?("GEM_HOME")
+            env["GEM_HOME"] = Gem.dir
+          end
+          unless required.include?("GEM_PATH")
+            env["GEM_PATH"] = Gem.path.join(File::PATH_SEPARATOR)
+          end
           env["PATH"] = [Gem.bindir, File.dirname(Gem.ruby), env["PATH"]].compact.join(File::PATH_SEPARATOR)
         end
 
