@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Managed recovery re-entry for an honestly-failed delegation leg whose blocker was resolved: a leg in the `failed` state whose assignment carries a pending linked retry is selected as an explicit recovery (verdict flag `recovery`) and routed through the launcher's recovery mode — same assignment, same start config, same manager binding, full seeded session environment, failed history preserved. Failed legs without a recorded retry keep the investigate refusal, and no duplicate executor can start.
+- Managed recovery re-entry for an honestly-failed delegation leg whose blocker was resolved: a leg in the `failed` state whose assignment carries a pending linked retry is selected as an explicit recovery (verdict flag `recovery`) and routed through the launcher's recovery mode — same assignment, same start config, same manager binding, full seeded session environment, failed history preserved. Failed legs without a recorded retry keep the investigate refusal, no duplicate executor can start, and a recovery verdict on the window transport is refused (recovery requires the herdr launcher). A recovered aggregate (all terminal, every failed step holding a done linked retry) reports `completed` and re-enters the ordinary lifecycle. Requires ace-assign >= 0.73.4 and ace-coworker >= 0.10.1.
 
 ## [0.31.2] - 2026-11-15
 

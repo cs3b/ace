@@ -179,12 +179,15 @@ class WorkOnOrchestratorTest < AceOverseerTestCase
     worker_dir
   end
 
-  def add_linked_retry(worker_dir, failed_number)
+  def add_linked_retry(worker_dir, failed_number, number:)
+    # Production retry numbering (NumberGenerator.next_after): a sibling
+    # injection after the last done step, linked by added_by — never a
+    # fabricated child number.
     original = Dir.glob(File.join(worker_dir, "steps", "#{failed_number}-*.st.md")).first
     name = File.basename(original, ".st.md").split("-", 2).last
     Ace::Assign::Molecules::StepWriter.new.create(
       steps_dir: File.join(worker_dir, "steps"),
-      number: "#{failed_number}.01",
+      number: number,
       name: name,
       instructions: "Retry of #{failed_number} after the blocker was resolved.",
       status: :pending,
@@ -195,7 +198,7 @@ class WorkOnOrchestratorTest < AceOverseerTestCase
     root, ref, work_on, launcher_calls, sequence = native_delegation_fixture
     worker_id = sequence.find { |entry| entry["role"] == "worker" }.fetch("assignment")
     worker_dir = flip_worker_steps(root, ref, "030", done_numbers: %w[010 020])
-    add_linked_retry(worker_dir, "030")
+    add_linked_retry(worker_dir, "030", number: "021")
 
     result = work_on.call(task_ref: ref)
 
@@ -210,9 +213,39 @@ class WorkOnOrchestratorTest < AceOverseerTestCase
     # Failed history and linked-retry semantics are preserved: dispatch
     # is a read-only selection over ace-assign-owned files.
     assert_includes File.read(Dir.glob(File.join(worker_dir, "steps", "030-*.st.md")).first), "status: failed"
-    retry_path = Dir.glob(File.join(worker_dir, "steps", "030.01-*.st.md")).first
+    retry_path = Dir.glob(File.join(worker_dir, "steps", "021-*.st.md")).first
     assert_includes File.read(retry_path), "status: pending"
     assert_includes File.read(retry_path), "added_by: retry_of:030"
+  ensure
+    FileUtils.remove_entry(root) if root && File.directory?(root)
+  end
+
+  def test_native_delegation_recovered_leg_exits_to_next_role_after_retry_done
+    # Review fix (8yf.t.3ew, 8yf6u7i1): the full recovery arc has a
+    # normal-lifecycle exit. After the linked retry completes, the
+    # aggregate is a truthful completed verdict (failed row preserved),
+    # and the next dispatch selects the REVIEWER leg on the ordinary
+    # path instead of refusing the sequence forever.
+    root, ref, work_on, launcher_calls, sequence = native_delegation_fixture
+    worker_id = sequence.find { |entry| entry["role"] == "worker" }.fetch("assignment")
+    reviewer_id = sequence.find { |entry| entry["role"] == "reviewer" }.fetch("assignment")
+    worker_dir = flip_worker_steps(root, ref, "030", done_numbers: %w[010 020])
+    add_linked_retry(worker_dir, "030", number: "021")
+
+    first = work_on.call(task_ref: ref)
+    assert_equal worker_id, first[:assignment_id]
+    assert_equal true, launcher_calls.first.fetch("recovery")
+
+    # The recovery executor completes the linked retry; the failed
+    # original keeps its failed row (history preserved).
+    Ace::Assign::Molecules::StepWriter.new.update_frontmatter(
+      Dir.glob(File.join(worker_dir, "steps", "021-*.st.md")).first, {"status" => "done"})
+
+    second = work_on.call(task_ref: ref)
+    assert_equal reviewer_id, second[:assignment_id]
+    assert_equal false, launcher_calls.last.fetch("recovery"), "an ordinary leg start, never a second recovery"
+    assert_equal 2, launcher_calls.length
+    assert_includes File.read(Dir.glob(File.join(worker_dir, "steps", "030-*.st.md")).first), "status: failed"
   ensure
     FileUtils.remove_entry(root) if root && File.directory?(root)
   end

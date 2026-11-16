@@ -161,6 +161,23 @@ class HandoffOrchestratorTest < AceOverseerTestCase
     assert_empty @opener.calls
   end
 
+  def test_recovery_verdict_is_refused_on_window_transport
+    # Review fix (8yf.t.3ew, 8yf6u7i4): managed recovery is a launcher
+    # mode — the window transport has no commission binding, receipt or
+    # seeded session environment, so it must refuse instead of silently
+    # degrading the recovery into an ordinary leg window.
+    failed_leg = leg("worker", "w1", "failed").merge("recovery" => true)
+    probe = FakeProbe.new(legs: [failed_leg, leg("reviewer", "r1", "paused")],
+      assignments: [{"id" => "w1", "state" => "failed", "recovery" => true}])
+
+    error = assert_raises(Ace::Overseer::Error) do
+      orchestrator(probe: probe).call(task_ref: "8xg.t.abc")
+    end
+
+    assert_includes error.message, "managed recovery of assignment w1 requires the herdr launcher transport"
+    assert_empty @opener.calls
+  end
+
   def test_dry_run_reports_next_leg_without_effects
     probe = FakeProbe.new(legs: [leg("worker", "w1", "completed"), leg("reviewer", "r1", "paused")])
 

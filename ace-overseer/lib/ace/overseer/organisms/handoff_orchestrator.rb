@@ -135,6 +135,14 @@ module Ace
                 execution = launcher.call(worktree_path: worktree_path, config_path: next_leg.fetch("start_config"),
                   recovery: verdict[:recovery] == true)
               else
+                # Managed recovery is a launcher mode: the window transport
+                # has no commission binding, receipt or seeded session
+                # environment, so a recovery verdict must never silently
+                # degrade into an ordinary leg window there.
+                if verdict[:recovery] == true
+                  raise Ace::Overseer::Error,
+                    "managed recovery of assignment #{next_leg["assignment"]} requires the herdr launcher transport"
+                end
                 window_options = {worktree_path: worktree_path, preset: @config.dig("window_presets", "handoff")}
                 window_options[:runtime] = runtime if runtime
                 @window_opener.open(**window_options)

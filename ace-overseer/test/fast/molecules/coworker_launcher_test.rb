@@ -652,6 +652,13 @@ class CoworkerLauncherTest < AceOverseerTestCase
     @state.recovery = true
     assert_raises(Ace::Overseer::Error) { launch(recovery: true) }
     assert_empty @executor.starts
+
+    # Review fix (8yf.t.3ew): a recovered (completed) aggregate is a
+    # finished leg — the recovery flag alone must never re-launch it.
+    @state.state = "completed"
+    @state.recovery = false
+    assert_raises(Ace::Overseer::Error) { launch(recovery: true) }
+    assert_empty @executor.starts
   end
 
   def test_recovery_without_flag_refuses_failed_assignment
