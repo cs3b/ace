@@ -62,6 +62,22 @@ module Ace
           assert_equal :incomplete, snapshot.completion_verdict
           assert_includes snapshot.incomplete_reasons.join("; "), "active step"
         end
+
+        def test_snapshot_carries_recovery_eligibility
+          eligible = CoworkerFixture.status_json(state: "failed", recovery: true,
+            steps: [{number: 1, name: "a", status: "failed"}, {number: 2, name: "a-retry", status: "pending"}])
+          snapshot = probe_with(eligible).snapshot("x")
+          assert_equal true, snapshot.recovery
+          assert snapshot.recovery?
+          assert_equal true, snapshot.to_h.fetch("recovery")
+
+          plain = CoworkerFixture.status_json(state: "paused",
+            steps: [{number: 1, name: "a", status: "pending"}])
+          snapshot = probe_with(plain).snapshot("x")
+          refute snapshot.recovery
+          refute snapshot.recovery?
+          assert_equal false, snapshot.to_h.fetch("recovery")
+        end
       end
     end
   end

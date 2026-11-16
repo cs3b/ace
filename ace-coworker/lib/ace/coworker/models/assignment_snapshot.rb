@@ -11,14 +11,15 @@ module Ace
           end
         end
 
-        attr_reader :id, :name, :state, :steps, :progress
+        attr_reader :id, :name, :state, :steps, :progress, :recovery
 
-        def initialize(id:, name:, state:, steps:, progress:)
+        def initialize(id:, name:, state:, steps:, progress:, recovery: false)
           @id = id.freeze
           @name = name.freeze
           @state = state.freeze
           @steps = steps.map { |s| Step.new(number: s[:number], name: s[:name], status: s[:status]) }.freeze
           @progress = progress.freeze
+          @recovery = recovery == true
         end
 
         def self.from_status_json(payload)
@@ -29,8 +30,18 @@ module Ace
             name: assignment["name"].to_s,
             state: assignment["state"].to_s,
             steps: steps,
-            progress: payload["progress"].to_s
+            progress: payload["progress"].to_s,
+            recovery: assignment["recovery"] == true
           )
+        end
+
+        # Managed-recovery eligibility as reported by ace-assign: the
+        # assignment is in the failed state and the owner recorded a
+        # pending linked retry of a failed step. The overseer uses this
+        # for explicit recovery selection; it never reinterprets the
+        # aggregate state itself.
+        def recovery?
+          recovery
         end
 
         # Deterministic completion verdict: complete only when the assignment
@@ -56,6 +67,7 @@ module Ace
 
         def to_h
           {"id" => id, "name" => name, "state" => state, "progress" => progress,
+           "recovery" => recovery,
            "steps" => steps.map { |s| {"number" => s.number, "name" => s.name, "status" => s.status} },
            "complete" => completion_verdict == :complete}
         end
