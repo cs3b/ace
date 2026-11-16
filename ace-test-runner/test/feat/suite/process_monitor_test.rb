@@ -3,25 +3,51 @@
 require_relative "../../test_helper"
 require "ace/test_runner/suite"
 require "tmpdir"
+require "minitest/mock"
 
 module Ace
   module TestRunner
     module Suite
       class ProcessMonitorTest < Minitest::Test
         def test_build_command_forces_single_batch_for_suite_execution
+          skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
+
           monitor = ProcessMonitor.new
           package = {"name" => "ace-sample", "path" => "/tmp/ace-sample"}
 
-          command = monitor.send(:build_command, package, {
-            "format" => "progress",
-            "save_reports" => false,
-            "fail_fast" => true,
-            "color" => false,
-            "report_dir" => "/tmp/reports"
-          })
+          command = nil
+          Ace::Support::Cli::Toolchain.stub(:installed?, false) do
+            command = monitor.send(:build_command, package, {
+              "format" => "progress",
+              "save_reports" => false,
+              "fail_fast" => true,
+              "color" => false,
+              "report_dir" => "/tmp/reports"
+            })
+          end
 
           assert_includes command, "--run-in-single-batch"
-          assert_equal [RbConfig.ruby, "-rbundler/setup", monitor.send(:ace_test_executable), "--run-in-single-batch", "--format", "progress", "--no-save-reports", "--fail-fast", "--no-color", "--report-dir", "/tmp/reports/sample"], command
+          assert_equal [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby,
+            monitor.send(:ace_test_executable), "--run-in-single-batch", "--format", "progress",
+            "--no-save-reports", "--fail-fast", "--no-color", "--report-dir", "/tmp/reports/sample"], command
+        end
+
+        def test_installed_suite_worker_command_uses_installed_launcher_without_bundler_bootstrap
+          skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
+
+          monitor = ProcessMonitor.new
+          package = {"name" => "ace-sample", "path" => "/tmp/ace-sample"}
+          launcher = File.join(Gem.dir, "bin", "ace-test")
+
+          command = nil
+          Ace::Support::Cli::Toolchain.stub(:installed?, true) do
+            Ace::Support::Cli::Toolchain.stub(:executable, launcher) do
+              command = monitor.send(:build_command, package, {"format" => "progress"})
+            end
+          end
+
+          assert_equal [RbConfig.ruby, launcher, "--run-in-single-batch", "--format", "progress"], command
+          refute_includes command, "-rbundler/setup"
         end
 
         class FakeProcessMonitor < ProcessMonitor
@@ -104,13 +130,19 @@ module Ace
         end
 
         def test_build_command_includes_target_when_configured
+          skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
+
           monitor = ProcessMonitor.new
           package = {"name" => "ace-test-runner", "path" => "."}
           options = {"format" => "progress", "target" => "feat"}
 
-          command = monitor.send(:build_command, package, options)
+          command = nil
+          Ace::Support::Cli::Toolchain.stub(:installed?, false) do
+            command = monitor.send(:build_command, package, options)
+          end
 
-          assert_equal [RbConfig.ruby, "-rbundler/setup", monitor.send(:ace_test_executable)], command.first(3)
+          assert_equal [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby,
+            monitor.send(:ace_test_executable)], command.first(5)
           assert_equal "feat", command.last
         end
 
@@ -119,7 +151,10 @@ module Ace
           package = {"name" => "ace-test-runner", "path" => "."}
           options = {"format" => "progress"}
 
-          command = monitor.send(:build_command, package, options)
+          command = nil
+          Ace::Support::Cli::Toolchain.stub(:installed?, false) do
+            command = monitor.send(:build_command, package, options)
+          end
 
           refute_includes command, "e2e"
         end
@@ -164,6 +199,20 @@ module Ace
         end
 
         private
+
+        # Ruby feature matching keeps the first-loaded definition live: on an
+        # installed runtime in direct mode the booted published runner wins and
+        # this checkout's build_command never re-loads. Command-shape
+        # assertions target this checkout's definition and skip where it is
+        # not the live one.
+        def checkout_monitor_definition_live?
+          file, = ProcessMonitor.instance_method(:build_command).source_location
+          file.to_s.start_with?(File.expand_path("../..", __dir__))
+        end
+
+        def checkout_monitor_definition_notice
+          "live ProcessMonitor definition is the published runner, not this checkout"
+        end
 
         def package_config(root, name)
           path = File.join(root, name)

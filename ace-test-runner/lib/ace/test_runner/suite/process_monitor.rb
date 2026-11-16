@@ -4,6 +4,8 @@ require "open3"
 require "json"
 require "timeout"
 
+require "ace/support/cli/toolchain"
+
 module Ace
   module TestRunner
     module Suite
@@ -202,15 +204,20 @@ module Ace
         private
 
         def build_command(package, options)
-          # Run the child with this suite's own Ruby binary and a bundler
-          # bootstrap: the hermetic fixture env blocks RUBYOPT/BUNDLE_/GEM_ and
-          # redirects HOME/XDG, so a PATH-resolved interpreter can fail through
-          # manager shims and children have no dependency surface beyond the
-          # Ruby install's default gem dir. -rbundler/setup makes bundler
-          # discover the checkout Gemfile by walking up from the package cwd,
-          # giving every child the same source-of-truth dependency set without
-          # ambient env or globally installed gems.
-          cmd_parts = [RbConfig.ruby, "-rbundler/setup", ace_test_executable]
+          # On an installed toolchain the suite worker is operational ACE, not
+          # a test process: launch the installed RubyGems launcher with the
+          # runtime surface the fixture environment restores (GEM_HOME/GEM_PATH/
+          # PATH). A bundler bootstrap cannot work hermetically - bundler setup
+          # would re-activate the checkout lockfile's pinned bundler version,
+          # which the sanitized child gem surface does not carry.
+          # Development mode keeps Bundler's exec entry point so switching the
+          # locked Bundler version does not drop Ruby preload setup and fail
+          # before tests start.
+          cmd_parts = if Ace::Support::Cli::Toolchain.installed?
+            [RbConfig.ruby, Ace::Support::Cli::Toolchain.executable("ace-test")]
+          else
+            [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby, ace_test_executable]
+          end
 
           # Suite package execution intentionally bypasses grouped mode so each
           # package runs its full target scope as one batch under suite orchestration.

@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "tmpdir"
+require "minitest/mock"
 
 class FixtureEnvironmentTest < Minitest::Test
   def setup
@@ -43,13 +44,65 @@ class FixtureEnvironmentTest < Minitest::Test
   end
 
   def test_launch_environment_excludes_ambient_configuration_and_keeps_allowlist
-    @fixture = build_fixture
+    Ace::Support::Cli::Toolchain.stub(:installed?, false) do
+      @fixture = build_fixture
+    end
 
     refute @fixture.env.key?("LAB_SOCKET")
     refute @fixture.env.key?("ACE_RUNTIME_ENDPOINT")
     refute @fixture.env.key?("ANTHROPIC_API_KEY")
     assert_equal "/usr/bin:/bin", @fixture.env["PATH"]
     assert_equal "1", @fixture.env["MT_NO_AUTORUN"]
+    refute @fixture.env.key?("GEM_HOME")
+    refute @fixture.env.key?("GEM_PATH")
+    refute @fixture.env.key?("ACE_TOOLCHAIN")
+  end
+
+  def test_installed_toolchain_restores_selected_runtime_surface_after_sanitization
+    skip installed_runner_definition_notice unless checkout_fixture_definition_live?
+
+    Ace::Support::Cli::Toolchain.stub(:installed?, true) do
+      @fixture = build_fixture
+    end
+
+    assert_equal "installed", @fixture.env["ACE_TOOLCHAIN"]
+    assert_equal Gem.dir, @fixture.env["GEM_HOME"]
+    assert_equal Gem.path.join(File::PATH_SEPARATOR), @fixture.env["GEM_PATH"]
+    assert @fixture.env["PATH"].start_with?("#{Gem.bindir}#{File::PATH_SEPARATOR}#{File.dirname(Gem.ruby)}"),
+      "runtime tool directories must lead PATH: #{@fixture.env["PATH"]}"
+    assert @fixture.env["PATH"].end_with?("/usr/bin:/bin"), "preserved PATH suffix must survive"
+  end
+
+  def test_installed_surface_stays_hermetic_and_fixture_owned
+    skip installed_runner_definition_notice unless checkout_fixture_definition_live?
+
+    Ace::Support::Cli::Toolchain.stub(:installed?, true) do
+      @fixture = build_fixture
+    end
+
+    refute @fixture.env.key?("LAB_SOCKET")
+    refute @fixture.env.key?("ACE_RUNTIME_ENDPOINT")
+    refute @fixture.env.key?("ANTHROPIC_API_KEY")
+    assert_equal File.join(@fixture.root, "home"), @fixture.env["HOME"]
+    assert_equal File.join(@fixture.root, "home", ".config"), @fixture.env["XDG_CONFIG_HOME"]
+    assert_equal "1", @fixture.env["MT_NO_AUTORUN"]
+  end
+
+  def test_configured_fixture_overrides_win_over_installed_runtime_surface
+    skip installed_runner_definition_notice unless checkout_fixture_definition_live?
+
+    policy = Ace::TestRunner::Models::EnvironmentPolicy.from_config(
+      "overrides" => {"PATH" => "/fixture/bin", "GEM_HOME" => "/fixture/gems"}
+    )
+
+    Ace::Support::Cli::Toolchain.stub(:installed?, true) do
+      @fixture = Ace::TestRunner::Molecules::FixtureEnvironment.new(
+        policy: policy, parent_env: @parent_env
+      ).build
+    end
+
+    assert_equal "/fixture/bin", @fixture.env["PATH"]
+    assert_equal "/fixture/gems", @fixture.env["GEM_HOME"]
   end
 
   def test_fixture_overrides_apply_after_sanitization
@@ -124,6 +177,20 @@ class FixtureEnvironmentTest < Minitest::Test
   end
 
   private
+
+  # Ruby feature matching keeps the first-loaded definition live: on an
+  # installed runtime in direct (in-process) mode the booted published runner
+  # wins and this checkout's source never re-loads. Surface assertions target
+  # this checkout's definition and skip where it is not the live one; the
+  # installed-runtime subprocess feature test covers that context for real.
+  def checkout_fixture_definition_live?
+    Ace::TestRunner::Molecules::FixtureEnvironment
+      .private_method_defined?(:apply_selected_runtime_surface)
+  end
+
+  def installed_runner_definition_notice
+    "live FixtureEnvironment definition is the published runner, not this checkout"
+  end
 
   def build_fixture
     Ace::TestRunner::Molecules::FixtureEnvironment.new(
