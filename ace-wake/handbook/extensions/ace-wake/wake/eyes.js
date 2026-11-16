@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { describeEvent } from "./eyes-digest.js";
 
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export const EYES_ENTRY = "ace-wake-eyes";
@@ -45,10 +46,11 @@ export class Eyes {
   }
   persist() { this.save(structuredClone(this.s)); this.status(this.summary()); }
   summary() { return { enabled: this.s.enabled, retired: this.s.retired, pending: Object.keys(this.s.pending).length,
+    deadlines: Object.keys(this.s.deadlines).length,
     breaker: this.s.breaker, errors: this.s.errors + Number(this.s.observationUnavailable === true),
     observationUnavailable: this.s.observationUnavailable === true,
     observations: this.s.window?.count || 0, wakes: this.s.window?.wakes || 0,
-    wakeLimitedUntil: this.wakeLimitedUntil() }; }
+    wakeLimit: this.s.config.maxWakesPerHour, wakeLimitedUntil: this.wakeLimitedUntil() }; }
   wakeLimitedUntil() {
     const window = this.s.window;
     if (!window || (window.wakes || 0) < this.s.config.maxWakesPerHour) return null;
@@ -115,6 +117,24 @@ export class Eyes {
     this.sent.delete(key);
     this.inflight = this.sent.size > 0; this.persist();
   }
+  /** Resolve a short id from the digest to exactly one pending event. Exact
+   * keys (deadline:<name>, composite kind:ref) win over bare refs; ambiguity
+   * and unknown ids are refused without side effects. */
+  ackByRef(ref) {
+    if (typeof ref !== "string" || !ref.trim()) throw new Error("Ack requires a pending event id from ace_eyes status");
+    const wanted = ref.trim();
+    const candidates = Object.entries(this.s.pending).filter(([, value]) =>
+      value.ref === wanted || `${value.kind}:${value.ref}` === wanted);
+    if (candidates.length === 0) {
+      throw new Error(`No pending event matches ${wanted}; run ace_eyes action status for current pending ids`);
+    }
+    if (candidates.length > 1) {
+      throw new Error(`Ambiguous id ${wanted} matches ${candidates.length} pending events; use the kind:id form`);
+    }
+    const [key, value] = candidates[0];
+    this.ack(key, value.revision);
+    return value;
+  }
   validate(result) {
     if (result?.schema !== "ace.hitl.observation/v1" || !Array.isArray(result.events) || result.events.length > this.s.config.maxEvents)
       throw new Error("Invalid or over-budget HITL observation");
@@ -176,7 +196,7 @@ export class Eyes {
         }
         if (this.inflight && this.sent.size === 0) this.inflight = false;
         for (const e of result.events) {
-          if (this.s.acknowledged[e.key] !== e.revision) this.s.pending[e.key] = { id: e.id, revision: e.revision };
+          if (this.s.acknowledged[e.key] !== e.revision) this.s.pending[e.key] = { id: e.id, revision: e.revision, ...describeEvent(e) };
         }
         observed = true;
       }
@@ -184,7 +204,8 @@ export class Eyes {
       for (const [name, deadline] of Object.entries(this.s.deadlines)) {
         const { at, operationRevision } = deadline;
         const key = `deadline:${name}`, revision = hash([name, at, operationRevision]);
-        if (this.now() >= at && this.s.acknowledged[key] !== revision) this.s.pending[key] = { id: name, revision };
+        if (this.now() >= at && this.s.acknowledged[key] !== revision)
+          this.s.pending[key] = { id: name, revision, kind: "deadline", ref: name, note: `deadline:${name} reached` };
       }
       if (Object.keys(this.s.pending).length + Object.keys(this.s.acknowledged).length > this.s.config.maxPending) {
         this.block("retention-budget"); return;

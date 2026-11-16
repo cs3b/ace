@@ -162,7 +162,8 @@ it("a recovered source wakes an idle owner even with accepted work awaiting ackn
   f.eyes.ack(degraded.key, degraded.revision);
   f.rows = [held, recovered];
   await f.eyes.tick();
-  assert.deepEqual(f.sends[1], [[recovered.key, {id: recovered.id, revision: recovered.revision}]]);
+  assert.deepEqual(f.sends[1], [[recovered.key, {id: recovered.id, revision: recovered.revision,
+    kind: "event", ref: "eventc", note: "eventc changed"}]]);
   assert.equal(f.saved.pending[held.key].revision, held.revision);
   await f.eyes.tick();
   assert.equal(f.sends.length, 2, "unchanged delivered revisions do not wake again");
@@ -270,4 +271,80 @@ it("scheduled acquisition rounds allowance cadence to timer boundaries", async()
   await f.eyes.tick({scheduled:true});
   f.time=20000;await f.eyes.tick({scheduled:true});assert.equal(f.observations,1);
   f.time=40000;await f.eyes.tick({scheduled:true});assert.equal(f.observations,2);
+});
+
+describe("pending descriptors and short-id acknowledgement (8yf.t.imq)", () => {
+  const typed = (n, revision, extra) => ({ key: n.repeat(64), revision: revision.repeat(64), id: `ev${n}`, ...extra });
+
+  it("captures bounded semantic descriptors for observed events", async () => {
+    const f = fixture();
+    f.rows = [typed("a", "b", { type: "report", result: "success", task: "148" }),
+      { ...typed("c", "b", { type: "task", status: "in_progress", title: "Fix wake outputs", source_id: "8xs" }), id: "c".repeat(64) }];
+    await f.eyes.tick();
+    assert.deepEqual(f.saved.pending["a".repeat(64)], { id: "eva", revision: "b".repeat(64),
+      kind: "report", ref: "eva", note: "report eva success (task 148)" });
+    assert.deepEqual(f.saved.pending["c".repeat(64)], { id: "c".repeat(64), revision: "b".repeat(64),
+      kind: "task", ref: "8xs", note: 'task 8xs "Fix wake outputs" → in_progress' });
+  });
+
+  it("refreshes the descriptor when a revision changes", async () => {
+    const f = fixture();
+    f.rows = [typed("a", "b", { type: "task", status: "in_progress", source_id: "8xs" })];
+    await f.eyes.tick();
+    f.eyes.ack("a".repeat(64), "b".repeat(64));
+    f.rows = [typed("a", "c", { type: "task", status: "done", source_id: "8xs" })];
+    await f.eyes.tick();
+    assert.equal(f.saved.pending["a".repeat(64)].note, "task 8xs → done");
+  });
+
+  it("describes due deadlines with their deadline:<name> token", async () => {
+    const f = fixture();
+    f.eyes.deadline("review", 100, "head-a");
+    f.time = 100;
+    await f.eyes.tick();
+    assert.deepEqual(f.saved.pending["deadline:review"], { id: "review", revision: f.saved.pending["deadline:review"].revision,
+      kind: "deadline", ref: "review", note: "deadline:review reached" });
+  });
+
+  it("ackByRef resolves one pending event by ref, composite or deadline key", async () => {
+    const f = fixture();
+    f.rows = [typed("a", "b", { type: "question" })];
+    await f.eyes.tick();
+    f.eyes.ackByRef("question:eva");
+    assert.equal(f.saved.pending["a".repeat(64)], undefined);
+    f.rows = [typed("a", "c", { type: "question" })];
+    await f.eyes.tick();
+    f.eyes.ackByRef("eva");
+    assert.equal(f.saved.pending["a".repeat(64)], undefined);
+    f.eyes.deadline("review", 0, "head-a");
+    await f.eyes.tick();
+    f.eyes.ackByRef("deadline:review");
+    assert.equal(f.saved.pending["deadline:review"], undefined);
+  });
+
+  it("ackByRef refuses unknown and ambiguous ids without side effects", async () => {
+    const f = fixture();
+    f.rows = [typed("a", "b", { type: "task", source_id: "8xs" }), typed("c", "b", { type: "task", source_id: "8xs" })];
+    await f.eyes.tick();
+    assert.throws(() => f.eyes.ackByRef("missing"), /No pending event matches/);
+    assert.throws(() => f.eyes.ackByRef("task:8xs"), /Ambiguous id/);
+    assert.equal(Object.keys(f.saved.pending).length, 2, "refusals never ack");
+    f.rows = [typed("a", "b", { type: "task", source_id: "8xs" }), typed("c", "b", { type: "task", source_id: "8yt" })];
+    await f.eyes.tick();
+    f.eyes.ackByRef("task:8yt");
+    assert.equal(f.saved.pending["c".repeat(64)], undefined);
+    assert.ok(f.saved.pending["a".repeat(64)], "the resolved sibling stays pending");
+  });
+
+  it("restored entries without descriptors are delivered and render without hash leakage", async () => {
+    const f = fixture();
+    f.eyes.start({});
+    f.eyes.s.pending["a".repeat(64)] = { id: "a".repeat(64), revision: "b".repeat(64) };
+    await f.eyes.tick();
+    assert.deepEqual(f.sends.at(-1), [["a".repeat(64), { id: "a".repeat(64), revision: "b".repeat(64) }]]);
+    const { renderWake } = await import("../handbook/extensions/ace-wake/wake/eyes-digest.js");
+    const text = renderWake(f.sends.at(-1));
+    assert.match(text, /event changed/);
+    assert.doesNotMatch(text, /a{40,}/);
+  });
 });
