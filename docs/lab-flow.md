@@ -131,7 +131,18 @@ For native Herdr delegation, `ace-overseer work-on --task <project-task>
 assignments via `ManagerBinding`, prepares the worktree and role briefs, launches
 the real executor, and records its live terminal/executor references on the
 private step before ending the turn. `ace-coworker start` alone only renders the
-brief. `ace_eyes(action: "process-reports")` (and `ace-overseer process-reports
+brief. When a delegation leg fails honestly and its blocker is resolved, the
+assignment owner records the re-entry decision itself with `ace-assign retry`
+(pending linked retry of the failed step; the failed row stays failed); the
+overseer then selects that leg as an explicit managed recovery — probe-carried
+eligibility (`recovery`) verified again against the assignment snapshot — and
+the launcher re-enters the SAME assignment with a replacement executor through
+the fully seeded session environment, clearing only a retired prior receipt.
+A recovered aggregate (every step terminal, every failed step holding a done
+linked retry) truthfully reports `completed` again, so the role sequence
+continues through the ordinary handoff gates. A failed aggregate without a
+recorded retry stays refused (`not startable; investigate or resume`).
+`ace_eyes(action: "process-reports")` (and `ace-overseer process-reports
 --json`) verifies exact report revisions, records `report_receipt`, retires the
 executor, hands off to the next role (`handoff --manager`), and closes the
 private manager via `ace-task` after all required steps and decisions are
