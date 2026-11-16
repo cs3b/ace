@@ -76,6 +76,43 @@ class StatusCommandTest < AceAssignTestCase
     end
   end
 
+  def test_status_modes_never_claim_completion_for_terminal_failed_aggregate
+    # Review fix (8yf.t.3ew, 8yf8qb7c): the display modes gate completion
+    # claims on the truthful aggregate state — a terminal failed
+    # aggregate must not show 'Next: complete' or 'Assignment completed!'
+    # next to its own 'Status: failed'.
+    with_temp_cache do |cache_dir|
+      steps = [
+        {"name" => "analyze", "instructions" => "Analyze requirements"},
+        {"name" => "implement", "instructions" => "Implement change"},
+        {"name" => "verify", "instructions" => "Verify output"}
+      ]
+      config_path = create_test_config(cache_dir, steps: steps)
+      report = create_report(cache_dir, "done")
+      Ace::Assign.config["cache_dir"] = cache_dir
+
+      executor = build_fast_executor(cache_base: cache_dir)
+      result = executor.start(config_path)
+      executor.start_step
+      executor.advance(report)
+      executor.start_step
+      executor.fail(create_report(cache_dir, "blocked: needs decision"))
+      executor.start_step
+      executor.advance(report)
+
+      progress_output = capture_status_command(cache_base: cache_dir,
+        assignment: result[:assignment].id, mode: "progress").first
+      full_output = capture_status_command(cache_base: cache_dir,
+        assignment: result[:assignment].id, mode: "full").first
+
+      assert_includes progress_output, "State: failed"
+      refute_includes progress_output, "Next: complete"
+      refute_includes full_output, "Assignment completed!"
+    ensure
+      Ace::Assign.reset_config!
+    end
+  end
+
   def test_status_progress_mode_prints_single_line
     with_temp_cache do |cache_dir|
       config_path = create_test_config(cache_dir)
