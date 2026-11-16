@@ -13,6 +13,45 @@ ace-review (preset code-valid), forge selection forgejo-lab.
   → head, 15 files (8 `.ace-tasks/` records + 7 ace-test-runner product files);
   local `git diff af68f8fc1..bb81c60fc` matches the forge file list exactly.
 
+- Round 3 (FULL, session `.ace-local/review/sessions/review-8yfzif`, scope
+  `diff:af68f8fc1..4fa42d99`): 7 findings; 1 High, 2 Medium, 4 Low. All
+  verified and dispositioned:
+  - 8yfzq6w2 (High, VALID): `checkout_monitor_definition_live?` computed the
+    wrong checkout root (`../..` from `test/feat/suite/` = `<gem>/test`), so
+    the guard was always false and ALL FOUR suite-worker command-shape tests
+    skipped unconditionally in every environment - the delivered fix's
+    installed-launcher assertion had zero live coverage anywhere. FIXED in
+    `5bb09617d` (root `../../..`); corrected execution on this runtime:
+    `ace-test ace-test-runner test/feat/suite/process_monitor_test.rb
+    --direct` = 7 tests / 27 assertions / 0 failures / 0 errors / 0 skipped
+    (guard now correctly identifies the live checkout definition loaded via
+    test_helper's load path; assertions run for real).
+  - 8yfzq6w3 (Medium, VALID): verification records claimed executed coverage
+    the broken guard prevented. CORRECTED in this record: the worker record's
+    "3 skipped" and this record's earlier "4 honest skips" for
+    process_monitor_test.rb were artifacts of the unconditional-skip bug;
+    the true post-fix counts are the 7/27/0/0/0 above. No other record claims
+    relied on the broken guard (the fixture-environment fast guard uses a
+    different, correct technique).
+  - 8yfzq6w8 (Medium, VALID, already carried): merge-time replacement of
+    main's superseded `test_installed_suite_worker_uses_selected_runtime_…`
+    is the same integrator action resolved under 8yfycoy1 (CHANGELOG merge
+    direction + supersession test + this record's merge note); no new work.
+  - 8yfzq6w4 (Low, VALID): nested fixture restoration duplicated PATH tool
+    entries. FIXED in `5bb09617d` (`.compact.uniq`).
+  - 8yfzq6w5 (Low, VALID): load-ordering assumption undocumented in the two
+    `load_checkout_runner_source` helpers. FIXED in `5bb09617d` (ordering
+    assumption comments; ace-test executes each feat file as its own child).
+  - 8yfzq6w6 (Low, VALID): cleanup asymmetry in the first subprocess test
+    (unguarded ensure, pre-build leak window). FIXED in `5bb09617d`
+    (guarded style, build inside the begin/ensure).
+  - 8yfzq6w7 (Low, VALID): stale "NOT dispatched yet" line in the task spec.
+    FIXED in `70f7c9591` (dispatch/delivery facts recorded, history kept).
+  Corrected post-fix batch (5 affected files, direct): 33 tests / 140
+  assertions / 1 failure - the failure is the PRE-EXISTING baseline
+  `bin/ace-test` bundler/setup LoadError (verified baseline-identical via
+  stash runs); no new failures.
+
 ## Rounds (3/2/10; author-side records per the overseer independence rule)
 
 - Round 1 (FULL, session `.ace-local/review/sessions/review-8yfy6y`):
