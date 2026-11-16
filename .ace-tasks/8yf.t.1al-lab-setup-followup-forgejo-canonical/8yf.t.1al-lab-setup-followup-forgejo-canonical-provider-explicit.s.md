@@ -59,9 +59,28 @@ implements → reviewer is the independent verifier (product review, PR gates)
 3. `git status` before/after: pre-existing dirty work and worktree list
    unchanged (except this task's own paths); Gemfile.lock byte-identical.
 4. `native-route.json` gone from index and worktree; zero remaining
-   references; `ace-test` / `ace-test-suite` executed green on the candidate
-   HEAD; PR open with review verdict + formal approval; integrator gate
+   references; PR open with review verdict + formal approval; integrator gate
    recorded (ace-coworker gate) before merge.
+
+### BOUNDED ACCEPTANCE (host commission clarification 2026-11-16, supersedes
+### the blanket full-suite green gate — that gate was an overseer
+### over-addition, not a Captain requirement; recorded here to preserve
+### decision history)
+
+For these configuration/documentation/deletion changes, acceptance uses:
+- EXECUTED candidate-versus-unchanged-baseline checks plus focused
+  changed-surface checks, with NO NEW REGRESSION (worker evidence already
+  committed: verification-8yf1bc.md @ aafdc8b4e; baseline a0d549c98);
+- independent review MUST explicitly validate EACH failure's baseline
+  equivalence (candidate vs baseline, per failure);
+- NEVER claim green full-suite anywhere; the pre-existing installed-toolchain
+  blocker (hermetic children bundler resolution, ace-test-runner 0.28.2) is
+  documented in the PR, and the generic runner defect is commissioned
+  SEPARATELY in ACE;
+- independent product PR/approval/integrator gates are NOT bypassed;
+- Gemfile/lock/dirty-work constraints unchanged; ACE_TOOLCHAIN=installed
+  governs supervising tools only and does not redefine the project's
+  development/test dependency contract.
 5. Role delegation evidenced: per-role assignment + pane session records +
    reports delivered through native HITL (assignment/attempt identities in
    the manager task); panes closed after acceptance.
