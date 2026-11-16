@@ -29,12 +29,19 @@ require_relative "overseer/atoms/repo_guard"
 require_relative "overseer/atoms/preset_resolver"
 require_relative "overseer/atoms/runtime_setting"
 require_relative "overseer/atoms/status_formatter"
+require_relative "overseer/atoms/start_contract"
 require_relative "overseer/molecules/worktree_provisioner"
 require_relative "overseer/molecules/window_opener"
 require_relative "overseer/molecules/assignment_launcher"
 require_relative "overseer/molecules/worktree_context_collector"
 require_relative "overseer/molecules/handoff_probe"
 require_relative "overseer/molecules/hitl_inbox"
+require_relative "overseer/molecules/report_completion_check"
+require_relative "overseer/molecules/project_root_resolver"
+require_relative "overseer/molecules/project_sessions"
+require_relative "overseer/molecules/local_sources"
+require_relative "overseer/molecules/remote_sources"
+require_relative "overseer/molecules/event_observation"
 require_relative "overseer/molecules/preservation_manifest"
 require_relative "overseer/molecules/git_preservation_checker"
 require_relative "overseer/molecules/prune_safety_checker"
@@ -46,6 +53,7 @@ require_relative "overseer/organisms/status_sources"
 require_relative "overseer/organisms/status_attention"
 require_relative "overseer/organisms/status_collector"
 require_relative "overseer/organisms/prune_orchestrator"
+require_relative "overseer/organisms/start_orchestrator"
 require_relative "overseer/cli"
 
 module Ace
@@ -91,6 +99,25 @@ module Ace
     rescue => e
       warn "ace-overseer: Could not load config: #{e.class} - #{e.message}" if debug?
       load_gem_defaults_fallback
+    end
+
+    # Internal config read for a DIFFERENT directory (task 8xs.t.pu0.a):
+    # the lab start reads each project's own start configuration when it
+    # starts that project through the same operation as a standalone
+    # start. The global memoized config stays untouched; test-mode mocks
+    # are bypassed — a location-scoped read must see the REAL cascade.
+    # @param dir [String] directory whose cascade to read
+    # @return [Hash]
+    def self.config_at(dir)
+      Dir.chdir(dir) do
+        resolver = Ace::Support::Config.create(
+          config_dir: ".ace",
+          defaults_dir: ".ace-defaults",
+          gem_path: gem_root,
+          test_mode: false
+        )
+        resolver.resolve_namespace("overseer").data
+      end
     end
     private_class_method :load_config
 

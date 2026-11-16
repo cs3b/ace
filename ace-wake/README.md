@@ -13,8 +13,36 @@ and moved here (verbatim, with its JavaScript test suite) as its top-level
 home. The deployed copy at `~/.pi/agent/extensions/ace-wake` is root-owned,
 dated 2026-10-16, and is a STALE generation of this source (no eyes, no
 worktree inbox discovery, no watch deltas); it was intentionally left
-untouched. Deployment of this directory is a host lane action after merge —
-copy this directory to `~/.pi/agent/extensions/ace-wake`.
+untouched.
+
+This package is a publishable gem (task 8xs.t.pu0.0). The extension source
+lives at `handbook/extensions/ace-wake/` (single copy) and ships in the
+`ace-wake` gem; deployment is converged, not manual:
+
+- `ace-handbook sync --provider pi` projects it into a project's
+  `.pi/extensions` (the pi provider manifest declares
+  `extensions_package: ace-wake`);
+- the `ace-lab` installer projects it from the EXACT installed gem version
+  into each manifest-declared extension directory (`gemset.extensions`),
+  reporting the loaded version and any restart need.
+
+## Standing observation
+
+`/eyes` keeps observing source revisions while an agent is working. It does
+not enqueue a follow-up during that turn: the agent can acknowledge a revision
+it handles itself. Once the agent is idle and its other pending messages have
+cleared, the next observation delivers any still-unhandled revisions. This can
+delay notification by one observation interval, but avoids turns for changes
+already handled during the active turn.
+
+The effective observation interval is the larger of `intervalSeconds` and
+`3600 / maxObservationsPerHour` seconds, rounded up to a whole timer interval.
+Local deadlines are checked on timer ticks even when source reads are throttled.
+Extra observations can consume the remaining hourly allowance; the timer stays
+armed and observation resumes automatically in the next window, including
+after restart. The hourly wake allowance limits delivery while observation
+continues to coalesce pending revisions. Delivery resumes with the next
+window. Provider quota and failure breakers still require explicit recovery.
 
 ## Mount-aware poll fallback
 
@@ -74,11 +102,13 @@ Two environment caveats:
   those two tests fail.
 - `test/acceptance/pi-sdk-acceptance.test.mjs` runs the extension inside the
   REAL Pi SDK runtime. It needs `PI_PKG_ROOT` (the pi-coding-agent package
-  directory) and `EXT_PATH` (the deployable `ace-wake/index.js`), and is
-  normally driven by the ace-handbook-integration-pi feat harness
+  directory) and `EXT_PATH` (the published entrypoint
+  `handbook/extensions/ace-wake/index.js`), and is normally driven by the
+  ace-handbook-integration-pi feat harness
   (`bin/ace-test ace-handbook-integration-pi feat`):
 
   ```sh
   PI_PKG_ROOT="$(npm root -g)/@earendil-works/pi-coding-agent" \
-    EXT_PATH="$PWD/index.js" node --test test/acceptance/pi-sdk-acceptance.test.mjs
+    EXT_PATH="$PWD/handbook/extensions/ace-wake/index.js" \
+    node --test test/acceptance/pi-sdk-acceptance.test.mjs
   ```

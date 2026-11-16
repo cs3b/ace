@@ -23,8 +23,9 @@ ace-coworker resume [--dry-run]                # Resume interrupted work in this
 ace-coworker prepare --task REF --roles worker,reviewer [--to ADDR] [--dry-run]
 ace-coworker roles                             # List role presets (gem + project)
 ace-coworker commission --role worker --task REF --assignment ID --overseer ADDR
+                         [--hitl-case CASE_ID]  # renders {{case}} in per-case presets
 ace-coworker gate --candidate-head SHA --review-head SHA --review-verdict accept
-                 --tests executed,passed --dep LEAF=integrated
+                 --tests executed,passed --tests-head SHA --dep LEAF=integrated
 ```
 
 - `prepare` — the planner side: accept a preparation commission (task +
@@ -96,3 +97,21 @@ ADR-022 config cascade, dry-cli commands).
 ## License
 
 MIT — see [LICENSE](../LICENSE).
+
+### Local observation reporting
+
+A role preset or serialized coworker start config can select
+`reporting: {channel: hitl, delivery: observe}`. The default delivery mode is
+`adapter`. Observation mode creates the canonical HITL report, verifies its
+exact task, assignment, outcome and configured recipient through the HITL
+owner API, and returns `published for observation; acceptance pending`.
+It does not invoke a transport adapter or claim that the overseer accepted the
+work. The coordinator must have observation armed and accept the report through
+its existing task/assignment workflow.
+
+Resume checks the current publication, including archived reports, before
+considering reporting complete. Missing or mismatched publications are not
+success; changing to adapter delivery still requires transport. `--no-send`
+continues to defer reporting and does not mark observation publication complete.
+An observation source error is a failure, never permission to silently skip
+reporting. The executor brief displays the configured delivery mode.

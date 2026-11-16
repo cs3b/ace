@@ -108,9 +108,8 @@ conflated:
   carries the path-bearing message.
 
 Runtime *configuration* is echoed (project/user `runtime/config.yml`, then the
-`ACE_RUNTIME` environment variable) with its value and origin. No runtime
-detection and no `ace-runtime` dependency: runtime availability is
-`ace-herdr status`'s dimension.
+`ACE_RUNTIME` environment variable) with its value and origin. This status
+does not detect runtime availability; that is `ace-herdr status`'s dimension.
 
 Local state covers `.ace-tasks/`, `.ace-tasks/_overseer/` (presence only —
 private, never enumerated), `.ace-local/assign/`, `.ace-local/hitl/`,
@@ -167,6 +166,9 @@ projects:                    # optional (consumed by ace-lab install)
     path: /Users/ace/lab/atlas         # absolute, unique
     remote: git@forge:atlas/atlas.git  # optional clone source
     label: Atlas platform    # optional display label
+    environment_files:       # optional role-specific JSON environment sources
+      worker: /home/mo/.config/ace/atlas-worker.json
+      integrator: /home/mo/.config/ace/atlas-integrator.json
 grants:                      # optional: trusted-tier principal grants
   ace-overseer:              # principal → declared project ids
     - atlas
@@ -175,7 +177,38 @@ gemset:                      # optional (gad.2): target runtime + required gem s
   gems:                      # exact versions, unique names
     - name: ace-lab
       version: 0.13.0        # must be an exact gem version (no ranges)
+    - name: ace-wake
+      version: 0.2.0
+  extensions:                # optional (8xs.t.pu0.0): harness extension projections
+    - gem: ace-wake          # must be declared in gems above
+      path: /opt/lab/pi-agent/extensions  # root-controlled operational directory
+      account: lab-overseer  # must be a declared account (the loading executor)
+session_runtime:            # explicit installed Pi launch configuration
+  node: /opt/ace/node/bin/node
+  pi: /opt/ace/pi/node_modules/@mariozechner/pi-coding-agent/dist/cli.js
+  path: [/usr/bin]     # additional root-controlled executable directories
+  provider: zai
+  model: glm-5.3
+  credentials: /etc/lab/ace-lab/pi-auth.json # private Pi auth JSON; no inline secrets
 ```
+
+`session_runtime` selects the installed Pi command; it does not install Node,
+Pi or model credentials. The launcher starts an ordinary child in the selected
+project worktree with its explicit environment and `ACE_TOOLCHAIN=installed`.
+Standing instructions come from the selected role and resolve through installed
+ACE. Missing runtime is a readiness failure, never a checkout fallback.
+
+`projects[].environment_files` maps a role to a private JSON environment file;
+`coordinator.environment_files` does the same for the lab Overseer. Files must be
+mode 0600 and owned by the launch user or root. Only the selected project's role
+file is loaded. Values can point at a private provider login or contain an
+already repo-scoped token. The forge enforces the token's repository access;
+selecting environment variables does not narrow an administrator token.
+
+This is a worktree/process/environment boundary between trusted agents. It does
+not create a systemd service, change OS users, or protect against a malicious
+process running as the same account. The lab Overseer delegates bootstrap;
+project Overseers delegate implementation, review and integration.
 
 Statuses: accounts `created|exists|would_create|failed`; directories
 `created|exists|mode_fixed|would_create|would_fix_mode|failed`; keys
@@ -328,6 +361,45 @@ Behavior and guarantees:
   `would_install`/`would_update`/`exists`, nothing is created or
   installed, and a runtime that would need privileges predicts the wet
   failure.
+- **Dependency closure and CLI activation (8xs.t.pu0.0).** Presence of
+  the exact declared version is necessary but not sufficient. Prepare
+  also walks each declared gem's runtime dependency closure in the
+  target runtime and installs missing transitive dependencies at the
+  parent's requirement — a gem whose version already figures in
+  `gem list` but misses a transitive dependency (the manually repaired
+  `json` class of gap) is repaired by `ace-lab install`, and an
+  unsatisfiable dependency is a classified failure, never readiness.
+  A NEWER version of a declared gem sitting beside the declared one
+  would win RubyGems activation and silently take over the runtime's
+  CLI; convergence removes it from the declared runtime (the manifest
+  is the single owner of the declared set) and `verify` fails the gem
+  while any newer sibling remains. `verify` re-derives both facts with
+  the same probes convergence uses — readiness means the closure
+  resolves AND the declared version wins activation.
+- **Extension projections (8xs.t.pu0.0).** Each `gemset.extensions`
+  entry projects the installed gem's `handbook/extensions` tree — at
+  its EXACT declared version, never the checkout and never a newer
+  sibling — into the declared target directory. In `ACE_TOOLCHAIN=installed`
+  mode, the projection is root-owned; its source, destination,
+  receipt and existing ancestors must be root-controlled and not writable
+  by group or others. Configure the harness to load this protected location;
+  projecting files alone does not change the harness's extension discovery.
+  Installed Linux lab Pi starts use one shared `ace-wake` projection and
+  refuse an ambiguous manifest with multiple `ace-wake` entries. They also
+  require the Herdr Pi integration alongside it. Outside a configured lab,
+  installed Pi retains normal extension discovery. Configured lab launches
+  preserve the installed toolchain and load the declared operational extension
+  paths. No issuer socket or systemd invocation is needed for readiness.
+  The projection is receipt-based: only files recorded in the target's
+  `.ace-lab-extension-projection.json` receipt are ever removed, so
+  user-authored extensions in the same directory stay untouched. The
+  report carries `loaded_version` (the version the running harness
+  still holds) and `restart_required` — a changed projection means the
+  executor's processes hold the old extension, and the installer
+  REPORTS the restart need; it never restarts an executor on its own.
+  `verify` re-derives the projection from the installed gem tree and
+  the receipt: a missing receipt, a version mismatch, or a differing
+  file fails readiness.
 - **Exit codes.** A wet run with failed items prints the report, then
   exits non-zero enumerating each `<section>/<item>: <message>`;
   `--dry-run` exits 0 whenever a report renders (conflicts appear as
@@ -606,3 +678,123 @@ The installed authority/admission/journal/command path is removed in L1: the
 and `command execute` commands no longer exist. The local file-based flow does
 not use them. The Forgejo merge adapter and its trusted configuration loader
 remain as provider building blocks; the local flow does not invoke them.
+
+## Auth (8xs.t.pu0.7)
+
+`ace-lab auth request|status|exec|revoke|reconcile` — short-lived, role-scoped
+access for delegated work. The host owns the profile declarations in the SAME
+trusted document (`/etc/lab/ace-lab/authorization.yml`, `auth:` section —
+converged by install); the existing `principals` map stays a visibility map and
+grants no issuance. A project/coworker config only NAMES a profile — it can
+never widen one.
+
+```yaml
+auth:
+  leases_dir: /var/lib/lab/ace-lab/auth/leases
+  credentials_dir: /run/lab/credentials
+  profiles:
+    developer-forgejo:
+      provider: forgejo          # forgejo | github | env
+      roles: [developer]
+      principals: [lab-overseer] # who may REQUEST (empty = any verified account)
+      repos: [cs3b/ace]          # owner/name — Forgejo RepoTargetOption targets
+      scopes: ["write:repository"]
+      ttl_minutes: 30            # default 30; max 60 unless the host sets otherwise
+      expiry_mode: host-revoke   # provider | host-revoke | process
+      issuer:                    # host-only administrator Basic credential
+        url: https://forge.example.com
+        account: lab-role-dev
+        admin_username: forge-admin
+        password_file: /etc/lab/ace-lab/secrets/forgejo.admin.password
+```
+
+```bash
+ace-lab auth request --profile developer-forgejo --role developer \
+  --task 8xs.t.pu0.7 --assignment job-7 --repo cs3b/ace
+ace-lab auth status [LEASE]                 # read-only readiness view
+ace-lab auth exec LEASE --cmd bin/ace-test --cmd ace-lab
+ace-lab auth revoke LEASE                   # idempotent
+ace-lab auth reconcile                      # resolves interrupted cycles
+```
+
+Contract highlights:
+
+- The lease record (`/var/lib/lab/ace-lab/auth/leases/<id>.json`) is the ONE
+  minimal record: correlation, provider token REFERENCE (the DETERMINISTIC
+  remote identity, written at creation), deadlines, cleanup outcome. No
+  secrets, no task progress. The ephemeral handoff
+  (`/run/lab/credentials/<lease>-<recipient>`, 0400) carries the reference the
+  child reads (`ACE_LAB_CREDENTIAL_FILE`); no command ever prints a token.
+  A record is born `preparing` and becomes `issued` only after a COMPLETE,
+  usable handoff — an issuer killed mid-flight leaves a recoverable record,
+  never a phantom live grant; every record write is atomic (tmp+fsync+rename)
+  and an unparseable record surfaces as a visible `corrupt` recovery error in
+  `reconcile`, never a silently skipped entry.
+- Request is idempotent per the live task/assignment/profile/role correlation
+  (concurrent requests mint one token under a per-correlation lock); the
+  granted scope is the intersection of the host profile and the request — a
+  request may narrow, never widen, and editing the task or project config
+  grants nothing. The calling ACCOUNT is verified against the profile's
+  principals. A retry after an UNRESOLVED issue outcome never blind-mints a
+  second remote token: the predecessor is settled first through its
+  deterministic reference (Forgejo: the `ace-lab-<lease id>` token name, where
+  a 404 settles as already-invalid), and an unresolvable outcome refuses the
+  retry until reconcile or the provider's native expiry.
+- TTL: default 30m, max 60m unless the host sets an explicit profile limit;
+  exceeding the limit is a REFUSAL, never a silent clip. Status always shows
+  the actual use-until and — separately — the provider-guaranteed expiry.
+- exec preserves the child's exit code and EXITS with it (`ace-lab auth exec`
+  returns the child's code after printing the report); on process success a
+  cleanup failure is itself an error and the report carries both outcomes;
+  one exec at a time per lease; normal end/cancel revokes immediately, a
+  ordinary execution enforces its deadline and terminates its process group.
+  There is no background revoke scheduler. After a hard process death, run
+  `reconcile` before retrying; unconfirmed execution or revocation stays visibly
+  unresolved. Forgejo grants have no claimed native expiry; GitHub expiry is
+  accepted only when the provider returns a valid deadline. The child runs with
+  an ALLOWLISTED environment (PATH/HOME, ACE_TOOLCHAIN, GEM_HOME, GEM_PATH,
+  and the leased credential
+  reference) — ambient credential overrides (GH_TOKEN, GIT_* auth, ...) are
+  never inherited past the profile's scope.
+  When the selected toolchain is `installed`, its runtime paths also take
+  precedence over caller and provider environment values.
+- Refusals are non-zero with a reason and the escalation addressee; there is
+  no fallback identity. A network-shaped revoke stays visibly
+  `revoke-pending` — a revocation is never claimed before the provider
+  confirms it. A revoke-pending lease whose credential file is already gone
+  can be closed by an explicit operator decision (`ace-lab auth revoke
+  LEASE --force` → forced-terminal with the unconfirmed outcome recorded),
+  never silently marked revoked.
+- Plugins (explicit registry, like the ace-git providers): `forgejo` (one
+  scoped token per lease through `/api/v1/users/{account}/tokens`, using
+  administrator Basic authentication and a `Sudo` header. The setup process
+  reads the configured source credential and passes only the resulting
+  project-scoped token to the child. Remote
+  issuers require HTTPS; plain HTTP is accepted only on loopback. Tokens use
+  owner/name RepoTargetOption repository targets —
+  a repo without an owner is refused, never an all-repositories token — and
+  the response must confirm exactly the requested scopes and repositories.
+  Revoke deletes that exact token name; 404 = already invalid), `github` (App JWT →
+  installation token for chosen repos/permissions with the real `expires_at`;
+  DELETE to revoke; 401 = already invalid), `env` (named values of configured
+  safe sources, process-scoped only — a standalone env profile cannot declare
+  remote expiry/revoke). Scopes are `level:subject` strings, validated per
+  provider: forgejo uses its own scope strings (`write:repository`); github
+  validates subjects against the REAL installation-permission names
+  (`write:contents`, `read:pull_requests`, `members`, ...) and refuses
+  Forgejo-shaped subjects like `write:repository`. Provider Authorization
+  headers travel in 0600 ephemeral files (`curl -H @file`), never in argv
+  visible to `ps`.
+
+  During a Forgejo `auth exec` on Linux, the child receives a private temporary `fj`
+  login and Git askpass bound to the issuer origin and role account. Ambient
+  credential helpers are disabled for that child. The projection is removed
+  on exit or by lease cleanup after an interrupted executor. Other platforms
+  refuse this projection rather than falling back to ambient credentials.
+
+A pre-existing project-scoped token supplied through a role environment file is
+static configuration: ending the session removes its local projection, not the
+remote token shared by other sessions. Temporary grants created by `auth request`
+use `auth exec` and its normal revoke/reconcile lifecycle. Secret values belong
+only to private files or the child environment, never prompts, argv, task records
+or reports.

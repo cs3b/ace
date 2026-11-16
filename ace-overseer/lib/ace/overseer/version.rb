@@ -2,6 +2,6 @@
 
 module Ace
   module Overseer
-    VERSION = "0.26.1"
+    VERSION = "0.31.3"
   end
 end

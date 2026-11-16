@@ -67,8 +67,26 @@ class HandoffProbeTest < AceOverseerTestCase
     assert_equal "zzz", result[:legs][0]["assignment"]
     assert_equal "worker", result[:legs][0]["role"]
     assert_equal "completed", result[:legs][0]["state"]
+    assert_equal false, result[:legs][0]["recovery"]
     assert_equal "reviewer", result[:legs][1]["role"]
     assert_equal "paused", result[:legs][1]["state"]
+  end
+
+  def test_carries_owner_recovery_eligibility_per_leg
+    write_assignment("w1", task_id: "8xg.t.abc", created_at: Time.utc(2026, 11, 16, 9), name: "8xg.t.abc-worker")
+    write_start_config("worker", task_id: "8xg.t.abc", assignment: "w1")
+
+    probe = Ace::Overseer::Molecules::HandoffProbe.new(
+      executor_probe: FakeExecutorProbe.new(assignments: [
+        {"id" => "w1", "name" => "8xg.t.abc-worker", "state" => "failed", "progress" => "2/3",
+         "recovery" => true}
+      ])
+    )
+
+    result = probe.probe(@worktree, task_id: "8xg.t.abc")
+
+    assert_equal "failed", result[:legs].first["state"]
+    assert_equal true, result[:legs].first["recovery"]
   end
 
   def test_assignment_missing_from_inventory_has_unknown_state_and_missing_role_is_nil

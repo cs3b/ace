@@ -13,6 +13,7 @@ require_relative "../molecules/task_record_writer"
 require_relative "../molecules/report_state_store"
 require_relative "../atoms/outcome_planner"
 require_relative "../atoms/report_record_formatter"
+require_relative "../molecules/execution_evidence"
 
 module Ace
   module Coworker
@@ -74,18 +75,19 @@ module Ace
 
           return dry_run_result(outcome, cfg) if dry_run
 
+          @execution_evidence = Molecules::ExecutionEvidence.new(project_root: @project_root).read(cfg)
           relative_record = placeholder_record_path(cfg, assignment_id, task_path)
           record_path = record_writer.write(assignment_id,
-            Atoms::ReportRecordFormatter.format(outcome, cfg, record_path: relative_record))
+            Atoms::ReportRecordFormatter.format(outcome, cfg, record_path: relative_record, execution_evidence: @execution_evidence))
 
-          # Rerun rules: same result with an existing event => send-only
-          # redelivery (retrying delivery never retries the assignment).
+          # Retry an unchanged outcome using its existing event. A completed
+          # follow-up step is a new report even when the result stays success.
           state = state_store.read(assignment_id) || {}
           event_id = nil
           created_event = false
           if !report_via_hitl?(cfg, outcome)
             # errors.on_failure=stop: never touch HITL, not even a resend.
-          elsif state["result"] == outcome.result && state["event_id"] && @reporter.event_exists?(state["event_id"])
+          elsif outcome.matches_report?(state) && state["event_id"] && (cfg.reporting_delivery == "observe" ? @reporter.publication_matches?(state["event_id"], cfg, result: outcome.result) : @reporter.event_exists?(state["event_id"]))
             event_id = state["event_id"]
           elsif report_via_hitl?(cfg, outcome)
             event_id = @reporter.create(outcome, cfg)
@@ -99,14 +101,20 @@ module Ace
             # delivered message; a rerun reuses this ID instead of
             # creating a duplicate.
             state_store.write(assignment_id, {
-              "result" => outcome.result, "event_id" => event_id,
+              "result" => outcome.result, "outcome" => outcome.to_h, "event_id" => event_id,
               "record" => record_path, "delivery" => nil,
               "updated_at" => Time.now.utc.iso8601
             })
           end
 
           delivery = nil
-          if event_id && !no_send
+          if event_id && !no_send && cfg.reporting_delivery == "observe"
+            unless @reporter.publication_matches?(event_id, cfg, result: outcome.result)
+              return failure_result(outcome, cfg, record_path, event_id,
+                "outcome recorded; publication for configured observer could not be verified")
+            end
+            delivery = "published for observation (event #{event_id}); acceptance pending"
+          elsif event_id && !no_send
             send_result = @reporter.send_report(event_id)
             if send_result == true
               delivery = "delivered (event #{event_id})"
@@ -114,14 +122,14 @@ module Ace
               record_writer.write(assignment_id,
                 Atoms::ReportRecordFormatter.format(outcome, cfg,
                   event_id: event_id, delivery: "failed: #{send_result.message}",
-                  record_path: relative_record))
+                  record_path: relative_record, execution_evidence: @execution_evidence))
               return failure_result(outcome, cfg, record_path, event_id,
                 "outcome recorded: #{outcome.result} at #{record_path}; delivery failed: #{send_result.message}")
             end
           end
 
           state_store.write(assignment_id, {
-            "result" => outcome.result, "event_id" => event_id,
+            "result" => outcome.result, "outcome" => outcome.to_h, "event_id" => event_id,
             "record" => record_path, "delivery" => delivery,
             "updated_at" => Time.now.utc.iso8601
           })
@@ -159,7 +167,7 @@ module Ace
           record_writer.write(assignment_id,
             Atoms::ReportRecordFormatter.format(outcome, cfg,
               event_id: event_id, delivery: delivery || "not attempted",
-              record_path: relative_record))
+              record_path: relative_record, execution_evidence: @execution_evidence))
         end
 
         def dry_run_result(outcome, cfg)

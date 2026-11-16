@@ -7,6 +7,240 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.3] - 2026-11-16
+
+### Fixed
+
+- Managed recovery re-entry for an honestly-failed delegation leg whose blocker was resolved: a leg in the `failed` state whose assignment carries a pending linked retry is selected as an explicit recovery (verdict flag `recovery`) and routed through the launcher's recovery mode — same assignment, same start config, same manager binding, full seeded session environment, failed history preserved. Failed legs without a recorded retry keep the investigate refusal, no duplicate executor can start, and a recovery verdict on the window transport is refused (recovery requires the herdr launcher). A recovered aggregate (all terminal, every failed step holding a done linked retry) reports `completed` and re-enters the ordinary lifecycle. Requires ace-assign >= 0.73.4 and ace-coworker >= 0.10.1.
+
+## [0.31.2] - 2026-11-15
+
+### Fixed
+
+- Recover a refused executor launch through the same assignment after closing its exact orphan shell and confirming the OS session ended. Preserve uncertainty and existing session evidence.
+
+## [0.31.1] - 2026-11-15
+
+### Fixed
+
+- Read long-lived Pi sessions incrementally and retain only readiness evidence instead of rejecting histories above 64 MiB.
+
+## [0.31.0] - 2026-11-12
+
+### Changed
+
+- Bind manager roles before dispatch, process exact report receipts, automatically arm scoped eyes, and close completed coordination through state owners.
+- Require explicit commissions, scope lab observations to its recipients, validate duplicate reports and expose processing stage timings.
+
+### Fixed
+
+- Accept both `idle` and `done` agent statuses when resuming an interrupted executor session or recovering a replacement terminal.
+- Unwrap the `HitlEvent` from `HitlManager#show` in `ReportProcessor#pending_decision` when checking if an advisor's decision case is already answered.
+- Prepare project eyes with linked-worktree scope so executor reports reach their configured owner; require current revision/owner readback instead of stale key interpretations before acknowledgement.
+- Keep completed private coordination families in their ignored owner folder and restore misplaced records through the existing task move operation, preserving status and report identities.
+- Record the recommendation/decision lesson before closing HITL; retain an explicit owning-task gap when an earlier terminal case missed its lesson.
+- Keep between-step paused/running transitions silent for the exact live native executor, including role-specific commissions; preserve actual readable states, failure, completion and missing-session signals.
+- Specify the existing private allocation fields for advisor report acceptance and retirement, keeping the human-decision step open; unmatched reports cannot be replaced by a manual acceptance note.
+- Defer project setup when Overseer provisions an executor checkout, including stale-worktree recovery. Reject Git-ignored coordination tasks before dispatch and distinguish the advisor's executable task from its private decision manager.
+- Emit a stable, session-bound project readiness confirmation after the first turn and active eyes, so lab supervision can finish reconciliation without waking again for inconclusive transcript samples or ordinary project turns.
+- Treat retained panels with zero live project agents as absent, allowing one fresh coordinator after a crash without deleting diagnostic panels. Multiple live owners still block start.
+- Name the exact private coordination record and missing field when report acceptance lacks allocation metadata; include the commissioned role in the guide command.
+- Preserve native terminal context for foreground Pi so Herdr receives session identity and readiness hooks; delegated launches still obtain their destination context from Herdr.
+
+
+## [0.30.2] - 2026-11-12
+
+### Fixed
+
+- Resume a failed executor in a fresh pane after native terminal identity replacement, preserving assignment/session and reconciling uncertain dispatch without duplicates.
+- Retry failed session resumption only after native proof that the original terminal contains only its shell.
+- Retrying work-on resumes a positively dead executor's existing Pi transcript and running assignment in its original terminal with fresh role credentials; uncertain start or prompt outcomes cannot duplicate execution.
+- Project-session observation recognizes one live replacement when a dead predecessor panel remains after restart, matching managed start ownership checks.
+- Judge recovery progress from changed owner artifacts against the recorded baseline, rather than an unchanged native state-transition counter or missing final report.
+- Distinguish same-session continuation after provider failure from duplicate startup dispatch; reconcile current owners before acknowledging completion and bound recovery with the existing eyes deadline.
+- Observe native worker turn completions even when provider failures leave a live panel without an assignment report; unchanged completion sequences remain silent.
+- Preserve native worker launch receipts while Pi publishes its session identity; resume the same verified idle executor without duplicating a process or an uncertain prompt.
+- Direct Forgejo sessions to their configured client before treating anonymous API refusal as missing access or requesting temporary credentials.
+- Namespace native overseer agent names by canonical root so lab and project sessions coexist on one Herdr server.
+- Consume configured project reports from the lab, bind all outcomes to their project, and resolve completion and continuation in the project checkout while retaining the lab task owner.
+- Specify the supported bootstrap workflow command and refuse substituting checkout instructions in installed mode.
+
+## [0.30.1] - 2026-11-11
+
+### Fixed
+
+- Resolve newly created native Herdr workspace identities and name the canonical eyes configuration in the first-turn prompt.
+
+## [0.30.0] - 2026-11-11
+
+### Added
+
+- Select installed toolchain from overseer configuration without shell setup; derive child Herdr socket from the configured session runtime.
+
+## [0.29.0] - 2026-11-10
+
+### Added
+
+- Start real workers from work-on/handoff, persist native executor identities on existing commissions, and require active observation before delegation. Accept reports before retirement and continuation through worker, reviewer and integrator roles; refuse duplicate or uncertain starts. Build explicit installed environments, select per-project observation credentials, and observe issue bodies/labels plus project sessions. Verify first-turn/eyes evidence on Linux and macOS; delegate configuration and diagnosis in packaged instructions.
+
+## [0.28.1] - 2026-10-31
+
+### Fixed
+
+- Transfer terminal runtime setup through a private script and require its
+  acknowledgement before launch, preventing canonical-input PATH truncation.
+
+- Bind unassigned readiness only to explicit planner allocations; reject missing
+  report identities and conflicting task/role references. Persist bootstrap
+  assignment and receipt identities in task metadata, using resolved task paths.
+  Check real completed assignment and role ownership before accepting success;
+  leave confirm-start continuation to the coordinator without worker dispatch.
+
+- Preserve concrete child startup failures reported before project scope is
+  established, while continuing to reject unscoped or wrong-scope success.
+
+- Delegate bootstrap diagnosis and reproduction to workers as well as repair;
+  a known symptom is enough to commission work. Reconcile project startup only
+  after accepted worker completion and independent verification.
+
+## [0.28.0] - 2026-10-31
+
+### Fixed
+
+- Delegate lab bootstrap to workers and independent verification; distinguish
+  preparation/printed briefs from running agents and confirmed first turns.
+- Preserve installed operational runtime across project starts.
+- Normalize local observation identities for the eyes wire contract.
+
+## [0.28.0.pre.3] - 2026-10-31
+
+### Fixed
+
+- Child project bundles no longer inherit a forced Lab `ACE_TOOLCHAIN` mode;
+  project-selected path/source dependencies and explicit child policies remain
+  authoritative. The Lab role may perform routine project startup setup without
+  taking over project deliverables.
+- `ace-overseer start` bootstraps missing start settings and becomes the Lab
+  coordinator in the current terminal without Herdr preflight. Explicit
+  `start --reconcile` manages project children after agent initialization. The coordinator can configure itself using the packaged guide.
+- Lab and project workspaces use `overseer` and topology ids such as `ace`,
+  independently of session ownership labels. Project startup executes each
+  project's own Gemfile/lock and binstub in a separate process; project panes
+  use their own bundle instead of inheriting the Lab's gem runtime.
+
+## [0.27.0] - 2026-10-30
+
+### Fixed (review rounds 3/3b)
+
+- Start hardening: herdr failures surface as blocked reports on project and
+  lab paths; the first prompt is a separate step (a prompt failure never
+  strands a started agent); installed toolchain resolution never falls back
+  to the checkout; the lab space is `lab-overseer` (no basename collision);
+  nested lab scopes are refused; malformed observe.remote entries degrade
+  to per-source health markers.
+
+### Added
+
+- Remote PR observation (task 8xs.t.pu0.4): `observe.remote.pull_requests`
+  configuration projects configured PRs through the existing forge provider
+  adapters — lifecycle rows (new HEAD, merge/close/reopen) and activity rows
+  (review/approval/comment identity sets) with semantic revisions, wake
+  payloads (forge, number/title, event kind, author, link), and per-source
+  degradation on API failures with one wake per failure class.
+
+- `ace-overseer observe` projects the six local source classes (task
+  8xs.t.pu0.3): project and `_overseer` tasks, worktrees, coworker
+  availability and assignment progress alongside HITL events — every row
+  read from its state owner with stable key/revision semantics, per-source
+  health (`ok`/`degraded`), and degraded-source markers that wake once per
+  failure class while healthy sources keep projecting.
+
+- `ace-overseer start [--dry-run] [--format table|json]` (task 8xs.t.pu0.1):
+  starts or reuses the project overseer session from an explicit `start`
+  section (scope/profile/instructions) in the `.ace/overseer/config.yml`
+  cascade. Canonical project-root resolution (subdirectory, symlink, and
+  worktree share one owner), Herdr-backed session identity
+  (`overseer-<project>` label) with reuse/conflict/dead-replacement
+  semantics, guide resolution through the handbook chain, and the packaged
+  project-overseer start guide (`wfi://overseer/start`).
+
+### Fixed
+
+- Lab scope starts the lab's OWN overseer session (review 8xte508e): `lab_start`
+  previously created the `overseer-lab` space and only started project sessions,
+  so the lab-start guide reached no agent (`pane` stayed nil). The lab session
+  now boots or is reused in the lab space with the same identity rules as a
+  project session (label from the lab root, cwd at the lab root, live owner
+  reused, foreign owner refused, empty configured list still runs the lab
+  overseer).
+- The lab starts each project in its OWN herdr space (review 8xte508b /
+  readiness F2): the lab space hosts only the lab overseer session; each
+  configured project gets a space titled by its session label
+  (`overseer-<project>`), created/reused by title and passed into the nested
+  start through an explicit workspace factory seam. Project sessions are
+  isolated from each other and from the lab overseer, never re-resolve the
+  caller's ambient workspace (a plain terminal without a herdr pane works),
+  and a live session found in another workspace is reused and reports that
+  workspace without leaving an empty space behind.
+- Installed toolchain isolation for start instructions (readiness F4): the
+  `wfi://` guide resolution now selects the `ace-nav` executable through
+  `Ace::Support::Cli::Toolchain` — under `ACE_TOOLCHAIN=installed` the
+  installed gem launcher is always used, never the checkout's `bin/`
+  binstubs even when the project contains an executable ACE checkout; auto
+  mode is unchanged. An unavailable installed executable is a blocked
+  start, never a fallback to source.
+- Lab-level failures keep their lab context (review 8xte508k): a raise
+  during lab start (e.g. herdr unavailable while resolving the lab space)
+  previously collapsed into the generic project-style blocked report with
+  `scope: nil`; `lab_start` now maps it to `status: blocked` with the lab
+  `scope`/`root`/`label` intact and a "lab start failed: …" message. A
+  herdr workspace entry that carries the title but no id is treated as the
+  space itself (reused by title) instead of falling through to
+  `workspace_create`, which would duplicate the `overseer-lab` space.
+- `start` sends the first prompt after `herdr agent start` (review F3):
+  `agent start` success only means the interactive agent is ready for input, so
+  a session booted without a prompt sat idle (no state read, no `/eyes`
+  arming). `boot_session` now submits a first-turn prompt (the standing
+  instructions' "First turn after start" contract) right after the agent
+  starts; a reused session is never prompted again. The prompt is a separate
+  step from the boot (review 8xtiatf0): a delivery failure after a started
+  agent stays `started` with `prompt_failed: true` and a repairable warning —
+  a live idle agent is never reported as a failed start.
+- herdr failures surface as blocked starts, never raw exceptions (reviews
+  8xth38bw/8xtiatez): the project path's rescue now covers every
+  `Ace::Herdr::ExecutorError` (pane list, agent probe, session boot) with a
+  "herdr failed while preparing the overseer session: …" message, and the
+  lab-level rescue covers `CommandError` from workspace/pane calls with the
+  lab context intact ("lab start failed: …"). Dry-run probes no herdr state.
+- Readiness requires a CONFIRMED first turn, and a failed delivery is
+  repaired on restart (re-review R7): the first-turn prompt is submitted
+  through herdr's activity gate (`agent prompt --wait` — new `wait:`/
+  `timeout_ms:` options on `HerdrExecutor#agent_prompt`), so success proves
+  observed working activity rather than a mere submission. A lab is `ready`
+  only when every session (lab overseer included) has its first turn
+  confirmed; an unconfirmed delivery keeps `prompt_failed: true` with a
+  visible reason instead of a ready declaration. On a repeated start, a live
+  reused agent is distinguished from a completed start through the existing
+  herdr session state: working/blocked = mid-conversation (never
+  interrupted); idle/done = the first-turn prompt is re-delivered through
+  the existing session, repairing missing initialization without restarting
+  anything; an unclassifiable state stays visibly unconfirmed.
+- The lab space title is namespaced to `lab-overseer` (review 8xtiatf4): a
+  project rooted at a directory literally named `lab` owns the session/space
+  title `overseer-lab`; the old lab space title collided with it. Session
+  labels (`overseer-<root>`) are unchanged.
+- Workspace ids dig with exactly ace-herdr's canonical keys
+  (`workspace_id`/`workspaceId`, review 8xtiatf2) — no broader key guessing.
+- Auto-mode binstub use is again root-guarded (review 8xtiatf3): `start`
+  passes `prefer_project: !Process.uid.zero?` to the toolchain executable
+  resolver, so root never executes a project-owned `bin/` binstub (installed
+  mode ignores the flag).
+- A project cascade declaring `scope: lab` is refused per-project (review
+  8xthrjsm) — a nested lab start never recurses. The topology read rescue is
+  narrowed to `Ace::Lab::InvalidConfigurationError` (review 8xthrjsn) so
+  programming errors surface instead of becoming "topology could not be
+  read" blocks.
+
 ## [0.26.1] - 2026-10-25
 
 ### Changed

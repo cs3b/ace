@@ -4,6 +4,7 @@ require "ace/support/cli/toolchain"
 
 require "fileutils"
 require "tmpdir"
+require_relative "../molecules/execution_binding"
 
 module Ace
   module Coworker
@@ -56,7 +57,8 @@ module Ace
         # @raise [Error] on unknown role, identity mismatch, invalid
         #   assembly, a refused overwrite, a config path escaping the
         #   project root, or a directory config target
-        def call(role:, task:, assignment:, overseer:, start_prompt: nil, force: false, dry_run: false)
+        def call(role:, task:, assignment:, overseer:, start_prompt: nil, hitl_case: nil,
+          force: false, dry_run: false)
           preset = @preset_loader.fetch(role)
 
           # Canonicalize the task identity first: the assignment match and
@@ -69,10 +71,17 @@ module Ace
           canonical_task = resolved.id.to_s
           @assignment_metadata.verify_task_match!(assignment, canonical_task)
 
-          prompt = start_prompt.to_s.strip.empty? ? render_prompt(preset, role, canonical_task, assignment, overseer) : start_prompt
+          hitl_case = hitl_case.to_s.strip
+          if start_prompt.to_s.strip.empty? && preset["start_prompt"].to_s.include?("{{case}}") && hitl_case.empty?
+            raise Error,
+              "the '#{role}' start_prompt delegates to a HITL case ({{case}}); " \
+                "pass the exact case id (--hitl-case CASE_ID) or a literal --start-prompt"
+          end
+
+          prompt = start_prompt.to_s.strip.empty? ? render_prompt(preset, role, canonical_task, assignment, overseer, hitl_case) : start_prompt
 
           config = build_config(preset, role: role, task: canonical_task, assignment: assignment,
-            overseer: overseer, prompt: prompt)
+            overseer: overseer, prompt: prompt, hitl_case: hitl_case)
           errors = Atoms::ConfigSchema.errors(config)
           unless errors.empty?
             raise Error, "commissioned config is invalid: #{errors.join('; ')}"
@@ -91,12 +100,13 @@ module Ace
 
         private
 
-        def render_prompt(preset, role, task, assignment, overseer)
+        def render_prompt(preset, role, task, assignment, overseer, hitl_case)
           Atoms::PromptTemplate.render(preset["start_prompt"],
-            {"task" => task, "assignment" => assignment, "role" => role, "overseer" => overseer})
+            {"task" => task, "assignment" => assignment, "role" => role,
+             "overseer" => overseer, "case" => hitl_case})
         end
 
-        def build_config(preset, role:, task:, assignment:, overseer:, prompt:)
+        def build_config(preset, role:, task:, assignment:, overseer:, prompt:, hitl_case: "")
           config = {
             "role" => role,
             "instructions" => preset["instructions"],
@@ -105,8 +115,12 @@ module Ace
             "assignment" => assignment,
             "overseer" => overseer
           }
+          config["case"] = hitl_case unless hitl_case.empty?
           config["toolchain"] = "installed" if Ace::Support::Cli::Toolchain.installed?
           config["reporting"] = {"channel" => preset["reporting"]} unless preset["reporting"].to_s.empty?
+          config["reporting"] ||= {}
+          config["reporting"]["delivery"] = preset["reporting_delivery"].to_s.empty? ?
+            @config_loader.reporting_delivery : preset["reporting_delivery"]
           config["errors"] = {"on_failure" => preset["errors"]} unless preset["errors"].to_s.empty?
           config
         end
@@ -125,20 +139,19 @@ module Ace
             raise Error, "config path '#{relativize(target)}' is a directory; --config must name a file"
           end
 
-          # The exist? -> mv sequence below has a TOCTOU window on the
-          # overwrite refusal: commission is a single-planner local write
-          # primitive, so concurrent writers on the same config are out of
-          # scope by design; this check is a guard, not a hard guarantee.
-          if File.exist?(target) && !force
-            raise Error, "refusing to overwrite '#{relativize(target)}'; use --force"
-          end
-
           FileUtils.mkdir_p(File.dirname(target))
-          content = YAML.safe_dump(config)
-          Dir.mktmpdir(".commission", File.dirname(target)) do |tmp|
-            temp = File.join(tmp, "config.yml")
-            File.write(temp, content)
-            FileUtils.mv(temp, target)
+          Molecules::ExecutionBinding.new.with_lock(target, create: true) do |current, save|
+            if !current.empty? && !force
+              raise Error, "refusing to overwrite '#{relativize(target)}'; use --force"
+            end
+            if current.key?("execution")
+              unless current.reject { |key, _| key == "execution" } == config
+                raise Error, "refusing to replace a commission with an executor binding"
+              end
+              next
+            end
+            current.replace(config)
+            save.call
           end
         end
 

@@ -1,4 +1,7 @@
 # frozen_string_literal: true
+require_relative "../molecules/coworker_launcher"
+require_relative "../molecules/manager_binding"
+require "ace/task/molecules/git_ignored_path"
 
 module Ace
   module Overseer
@@ -8,7 +11,7 @@ module Ace
         SUBTASK_PATTERN = /^[0-9a-z]{3}\.[a-z]\.[0-9a-z]{3}\.[a-z0-9]$/
 
         def initialize(worktree_provisioner: nil, window_opener: nil, assignment_launcher: nil,
-          task_loader: nil, config: nil, assignment_detector: nil, lifecycle_exclusion: nil)
+          task_loader: nil, config: nil, assignment_detector: nil, lifecycle_exclusion: nil, coworker_launcher: nil)
           @worktree_provisioner = worktree_provisioner || Molecules::WorktreeProvisioner.new
           @window_opener = window_opener || Molecules::WindowOpener.new
           @task_manager = task_loader || Ace::Task::Organisms::TaskManager.new
@@ -16,9 +19,10 @@ module Ace
           @config = config || Ace::Overseer.config
           @assignment_detector = assignment_detector
           @lifecycle_exclusion = lifecycle_exclusion
+          @coworker_launcher = coworker_launcher
         end
 
-        def call(task_ref:, task_refs: nil, cli_preset: nil, on_progress: nil, runtime: nil)
+        def call(task_ref:, task_refs: nil, cli_preset: nil, on_progress: nil, runtime: nil, manager_ref: nil)
           progress = on_progress || ->(_msg) {}
 
           requested_refs = normalize_requested_refs(task_ref, task_refs)
@@ -39,6 +43,17 @@ module Ace
           primary_task = resolved_refs.first[:task]
 
           guard_dependencies_satisfied!(resolved_refs)
+          if native_delegation?(runtime)
+            raise Error, "delegate one task per worktree" unless resolved_refs.size == 1
+            if manager_ref
+              manager = @task_manager.show(manager_ref)
+              raise Error, "Manager not found: #{manager_ref}" unless manager
+              return lifecycle_exclusion.with_exclusive("manager:#{manager.id}") do
+                delegate(resolved_refs.first, progress: progress, manager_ref: manager.id)
+              end
+            end
+            return delegate(resolved_refs.first, progress: progress)
+          end
 
           preset_name = Atoms::PresetResolver.resolve(
             task_frontmatter: primary_task.respond_to?(:metadata) ? (primary_task.metadata || {}) : {},
@@ -117,6 +132,66 @@ module Ace
         end
 
         private
+
+        def native_delegation?(runtime)
+          selected = Atoms::RuntimeSetting.normalize(runtime || @config["runtime"]) || ENV["ACE_RUNTIME"]
+          selected == "herdr" || selected.to_s.empty? && Ace::Runtime::Atoms::Detector.detect == :herdr
+        end
+
+        def delegate(entry, progress:, manager_ref: nil)
+          launcher = @coworker_launcher || Molecules::CoworkerLauncher.new
+          task = entry.fetch(:task)
+          ref = task.id.to_s
+          if Ace::Task::Molecules::GitIgnoredPath.ignored_task?(task)
+            raise Error, "task #{task.id} is Git-ignored coordination state and cannot be loaded in an executor worktree; " \
+              "create a separate project task with the commission, roles and existing hitl_case, pass this private task with --manager"
+          end
+          launcher.ready!
+          roles = task.metadata["roles"] || (task.metadata["role"] && [task.metadata["role"]])
+          unless roles.is_a?(Array) && !roles.empty? && roles.all? { |role| role.is_a?(String) && !role.empty? && role == role.strip } && roles.uniq == roles
+            raise Error, "task #{task.id} requires an explicit nonempty role sequence (roles or role); choose roles for this commission before work-on"
+          end
+          if roles.include?("second-captain") && task.metadata["hitl_case"].to_s.strip.empty?
+            raise Error, "second-captain commission requires hitl_case naming the existing decision; do not create another case on retry"
+          end
+          lifecycle_exclusion.with_shared(lifecycle_exclusion.task_key(ref), reset_removed: true) do
+            lifecycle_exclusion.with_exclusive("delegate:#{ref}") do
+              binding = Molecules::ManagerBinding.new(task_manager: @task_manager) if manager_ref
+              binding&.validate!(manager_ref: manager_ref, task: task, roles: roles)
+              worktree = @worktree_provisioner.provision(ref)
+              root = worktree.fetch(:worktree_path)
+              sequence = Ace::Coworker::Molecules::RoleSequenceComposer.new(project_root: root).call(task: task.id, roles: roles)
+              configs = Ace::Coworker::Organisms::StartConfigWriter.new(worktree_path: root).call(
+                task: task.id, sequence: sequence, overseer: @config["owner"] || launcher.recipient,
+                hitl_case: task.metadata["hitl_case"])
+              binding&.prepare(manager_ref: manager_ref, task: task, sequence: sequence,
+                worktree_path: root, project_root: Molecules::ProjectRootResolver.new.resolve(cwd: root))
+              state = Molecules::HandoffProbe.new.probe(root, task_id: task.id)
+              leg = state.fetch(:legs).find { |candidate| candidate["state"] != "completed" }
+              raise Error, "all prepared roles are complete; reconcile the task instead of starting again" unless leg
+              # Explicit managed recovery: an honestly-failed leg whose
+              # blocker was resolved carries a pending linked retry on the
+              # SAME assignment (probe-carried eligibility). The failed
+              # history stays failed; the re-entry reuses the existing
+              # assignment, start config and manager binding instead of
+              # creating a replacement or skipping to the next role.
+              recovery = leg["state"] == "failed" && leg["recovery"] == true
+              unless %w[paused empty running].include?(leg["state"]) || recovery
+                raise Error, "assignment #{leg['assignment']} is #{leg['state']}; investigate before dispatch"
+              end
+              config = configs.find { |row| row["assignment"] == leg["assignment"] }
+              raise Error, "prepared role has no start configuration" unless config
+              binding&.ready!(manager_ref: manager_ref, assignment: leg["assignment"])
+              execution = launcher.call(worktree_path: root, config_path: config.fetch("path"), recovery: recovery)
+              binding&.record_execution(manager_ref: manager_ref, assignment: leg["assignment"], execution: execution)
+              progress.call("Executor #{execution['agent']} bound to assignment #{leg['assignment']}")
+              {manager_ref: manager_ref, task_ref: task.id, task_refs: [task.id], worktree_path: root, branch: worktree[:branch],
+               worktree_created: worktree[:created], assignment_id: leg["assignment"],
+               assignment_created: sequence.find { |row| row["assignment"] == leg["assignment"] }["disposition"] == "created",
+               execution: execution}
+            end
+          end
+        end
 
         # Overseer queue rule (L6.3): only steps whose recorded dependencies
         # are satisfied may start. Satisfaction requires a predecessor status

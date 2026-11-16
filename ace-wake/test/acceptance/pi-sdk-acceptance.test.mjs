@@ -1,11 +1,12 @@
 // Installed-artifact acceptance for ace-wake on the real Pi runtime.
 //
 // Requires PI_PKG_ROOT (pi-coding-agent package dir) and EXT_PATH (the
-// deployable ace-wake entrypoint). The pi integration feat harness invokes
-// this suite with EXT_PATH pointing at the repository-top-level
-// ace-wake/index.js — the artifact the host lane deploys — proving that
-// artifact, not the test source tree, wakes idle and busy agents through
-// queued user messages with no external timer or service.
+// published ace-wake entrypoint). The pi integration feat harness invokes
+// this suite with EXT_PATH pointing at the single published copy under
+// ace-wake/handbook/extensions/ace-wake/index.js — the artifact the pi
+// projection deploys — proving that artifact, not the test source tree,
+// wakes idle and busy agents through queued user messages with no external
+// timer or service.
 import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -152,6 +153,10 @@ async function startWakeSession({ script = [], extraFactories = [], extraTools =
     customTools: extraTools,
   });
 
+  // SDK command contexts have no-op reload unless the host binds it.
+  // Exercise the actual replacement lifecycle used by interactive Pi.
+  await session.bindExtensions({commandContextActions:{reload:()=>session.reload()}});
+
   return {
     session,
     cwd,
@@ -191,11 +196,38 @@ function lastWakeMessage(session) {
 }
 
 describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
+  it("persists current observer evidence after the first completed model turn", async () => {
+    const { registerEyes } = await import(pathToFileURL(path.join(path.dirname(EXT_PATH), "wake/eyes-runtime.js")).href);
+    const identity = {pid: 42, startedAt: "linux:01234567-89ab-cdef-0123-456789abcdef:10"};
+    const {session,cwd,cleanup}=await startWakeSession({loadProjected:false,
+      script:[{kind:"tool",toolName:"ace_eyes",arguments:{action:"start",configPath:"eyes.json"}},
+        {kind:"text",text:"ready"}],
+      extraFactories:[pi=>registerEyes(pi,{
+        processIdentity:()=>identity,
+        observe:async()=>({schema:"ace.hitl.observation/v1",events:[],sources:{tasks:{status:"ok"}}}),
+        schedule:()=>1,cancel:()=>{}
+      })]});
+    try {
+      fs.writeFileSync(path.join(cwd,"eyes.json"),"{}");
+      await session.prompt("first turn");
+      const branch=session.sessionManager.getBranch();
+      const binding=branch.findIndex(e=>e.customType==="ace-wake-eyes-binding" && e.data?.process?.startedAt===identity.startedAt);
+      const prompt=branch.findIndex(e=>e.message?.role==="user" && e.message.content?.some?.(p=>p.text==="first turn"));
+      const complete=branch.findIndex(e=>e.message?.role==="assistant" && e.message.stopReason==="stop");
+      const eye=branch.findLastIndex(e=>e.customType==="ace-wake-eyes" && e.data?.observerEvidence?.sources?.tasks==="ok");
+      assert.ok(binding>=0 && prompt>=0 && complete>prompt && eye>complete && eye>binding,
+        `unexpected session order: binding=${binding}, prompt=${prompt}, complete=${complete}, eyes=${eye}`);
+    } finally {cleanup();}
+  });
+
+  // These tests manually fire scheduled ticks. Advance the injected clock by
+  // the scheduler's actual interval: an immediate callback is not elapsed time
+  // and must not bypass the production observation cadence/budget.
   it("recovers the exact async compaction rejection without stranding or duplicate delivery", async () => {
     const { registerEyes } = await import(pathToFileURL(path.join(path.dirname(EXT_PATH), "wake/eyes-runtime.js")).href);
-    let tick, rows=[];
+    let tick, rows=[], clock=0;
     const {session,cwd,cleanup}=await startWakeSession({loadProjected:false,extraFactories:[pi=>registerEyes(pi,{
-      observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),schedule:fn=>{tick=fn;return 1;},cancel:()=>{}
+      observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),now:()=>clock,schedule:(fn,interval)=>{tick=()=>{clock+=interval;fn();};return 1;},cancel:()=>{}
     })]});
     const flush=()=>new Promise(resolve=>setImmediate(resolve));
     try {
@@ -216,9 +248,9 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
 
   it("preserves uncertain async interception behind a breaker until explicit owner reconciliation", async () => {
     const { registerEyes } = await import(pathToFileURL(path.join(path.dirname(EXT_PATH), "wake/eyes-runtime.js")).href);
-    let tick, rows=[],reject=true;
+    let tick, rows=[],reject=true,clock=0;
     const {session,cwd,cleanup}=await startWakeSession({loadProjected:false,extraFactories:[pi=>{
-      registerEyes(pi,{observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),schedule:fn=>{tick=fn;return 1;},cancel:()=>{}});
+      registerEyes(pi,{observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),now:()=>clock,schedule:(fn,interval)=>{tick=()=>{clock+=interval;fn();};return 1;},cancel:()=>{}});
       pi.on("input",async event=>{if(reject&&event.text.includes("[ace-eyes]")){await Promise.resolve();return {action:"handled"};}});
       pi.registerCommand("eyes-test-reload",{handler:async(_args,ctx)=>ctx.reload()});
     }]});
@@ -236,19 +268,19 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
       assert.equal(Object.keys(state.pending).length,1);
       reject=false;await session.prompt("/eyes resume quota-verified");await flush();
       for(let i=0;i<3;i++){tick();await flush();}
-      assert.equal(userTextsOf(session).filter(text=>text.includes("[ace-eyes]")).length,1);
       state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
+      assert.equal(userTextsOf(session).filter(text=>text.includes("[ace-eyes]")).length,1);
       assert.equal(Object.keys(state.pending).length,1);assert.equal(state.breaker,null);
     }finally{cleanup();}
   });
 
   it("never retries a delayed asynchronous input preflight even while the SDK reports idle", async () => {
     const { registerEyes } = await import(pathToFileURL(path.join(path.dirname(EXT_PATH), "wake/eyes-runtime.js")).href);
-    let tick,rows=[],release;
+    let tick,rows=[],release,clock=0;
     const gate=new Promise(resolve=>{release=resolve;});
     const {session,cwd,cleanup}=await startWakeSession({loadProjected:false,extraFactories:[pi=>{
       pi.on("input",async event=>{if(event.text.includes("[ace-eyes]")) await gate;});
-      registerEyes(pi,{observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),schedule:fn=>{tick=fn;return 1;},cancel:()=>{}});
+      registerEyes(pi,{observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),now:()=>clock,schedule:(fn,interval)=>{tick=()=>{clock+=interval;fn();};return 1;},cancel:()=>{}});
     }]});
     const flush=()=>new Promise(resolve=>setImmediate(resolve));
     try {
@@ -262,15 +294,15 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
     }finally{release();cleanup();}
   });
 
-  it("retains one uncertain busy follow-up until the actual host consumes it", async () => {
+  it("defers an eyes wake while the actual host is busy, then delivers it once", async () => {
     const { registerEyes } = await import(pathToFileURL(path.join(path.dirname(EXT_PATH), "wake/eyes-runtime.js")).href);
-    let tick,rows=[],release,entered=false;
+    let tick,rows=[],release,entered=false,clock=0;
     const gate=new Promise(resolve=>{release=resolve;});
     const block={name:"block",label:"Block",description:"Scripted blocking tool",parameters:Type.Object({}),execute:async()=>{
       entered=true;await gate;return {content:[{type:"text",text:"released"}],details:{}};
     }};
     const {session,cwd,cleanup}=await startWakeSession({loadProjected:false,script:[{kind:"tool",toolName:"block"}],extraTools:[block],extraFactories:[pi=>registerEyes(pi,{
-      observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),schedule:fn=>{tick=fn;return 1;},cancel:()=>{}
+      observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),now:()=>clock,schedule:(fn,interval)=>{tick=()=>{clock+=interval;fn();};return 1;},cancel:()=>{}
     })]});
     const flush=()=>new Promise(resolve=>setImmediate(resolve));
     try {
@@ -279,9 +311,11 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
       rows=[{key:"a".repeat(64),revision:"b".repeat(64),id:"event1"}];
       for(let i=0;i<4;i++){tick();await flush();}
       let state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
-      assert.equal(state.window.wakes,1,"queued follow-up must never be retried while host busy");
+      assert.equal(state.window.wakes,0,"busy turns do not accumulate queued eyes follow-ups");
       release();await running;await waitFor(()=>session.isIdle);
       for(let i=0;i<3;i++){tick();await flush();}
+      state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
+      assert.equal(state.window.wakes,1,"an unhandled revision wakes after the turn finishes");
       assert.equal(userTextsOf(session).filter(text=>text.includes("[ace-eyes]")).length,1);
     }finally{release();cleanup();}
   });
@@ -312,6 +346,11 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
       const wake = await waitFor(() => wakeTexts(session).find((text) => text.includes("loop:auto")));
       assert.ok(wake, "the projected extension must be auto-discovered without an explicit path");
       assert.equal(wake, "[ace-wake loop:auto] auto tick");
+
+      // Stop the loop before cleanup: a surviving interval timer would tick
+      // after the throwaway project is removed and fail the file via an
+      // unhandled ENOENT from the deleted project directory.
+      await session.prompt("/loop remove auto");
     } finally {
       cleanup();
     }
@@ -328,6 +367,9 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
 
       const answered = await waitFor(() => session.messages.some((message) => message.role === "assistant"));
       assert.ok(answered, "agent must answer the wake");
+
+      // Stop the loop before cleanup (see the auto-discovery test).
+      await session.prompt("/loop remove probe");
     } finally {
       cleanup();
     }
@@ -381,6 +423,9 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
         session.messages.indexOf(lastWakeMessage(session)) > session.messages.indexOf(toolResult),
         "the wake turn must follow the tool completion",
       );
+
+      // Stop the loop before cleanup (see the auto-discovery test).
+      await session.prompt("/loop remove busy");
     } finally {
       cleanup();
     }
@@ -400,6 +445,11 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
         userTextsOf(session).some((text) => text.includes("plain conversation message")),
         "the user message must enter the transcript normally",
       );
+
+      // Stop the loop before cleanup: a surviving 5 s timer would tick after
+      // the throwaway project is removed and fail the file via an unhandled
+      // ENOENT from the deleted project directory.
+      await session.prompt("/loop remove chatter");
     } finally {
       cleanup();
     }
@@ -431,6 +481,9 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
 
       assert.ok(fired >= 2, `the reloaded subscription must keep ticking (saw ${fired})`);
       assert.ok(fired <= 3, `exactly one timer survives reload; saw ${fired}, a duplicate would fire 4+`);
+
+      // Stop the loop before cleanup (see the auto-discovery test).
+      await session.prompt("/loop remove ticky");
     } finally {
       cleanup();
     }
@@ -450,9 +503,12 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
       const wake = await waitFor(() => wakeTexts(session).find((text) => text.includes("watch:dep")), { timeoutMs: 15_000 });
       assert.ok(wake, "file change must wake the idle agent");
       assert.match(wake, /^\[ace-wake watch:dep\] file changed\n/, "the wake keeps its source-prefixed message head");
+      // The watcher reports the canonical path (on macOS /var → /private/var),
+      // so the assertion compares the realpath, not the constructed path.
+      const canonical = fs.realpathSync(watched);
       assert.match(
         wake,
-        new RegExp(`changed: ${watched.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(modified\\) sha256:[0-9a-f]{64} → sha256:[0-9a-f]{64}`),
+        new RegExp(`changed: ${canonical.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(modified\\) sha256:[0-9a-f]{64} → sha256:[0-9a-f]{64}`),
         "the wake carries path, change kind, and BEFORE→AFTER signatures",
       );
       assert.match(wake, /excerpt: version-2 with more content/, "the readable file's excerpt rides along");
@@ -460,6 +516,10 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
       const before = wakeTexts(session).length;
       await session.prompt("/watch add ghost --path missing.txt --message never");
       assert.equal(wakeTexts(session).length, before, "a failed watch add must not wake the agent");
+
+      // Stop the watch before cleanup: a surviving fs watcher would fire
+      // after the throwaway project is removed and fail the file.
+      await session.prompt("/watch remove dep");
     } finally {
       cleanup();
     }

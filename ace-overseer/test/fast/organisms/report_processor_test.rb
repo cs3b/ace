@@ -46,16 +46,18 @@ class ReportProcessorTest < AceOverseerTestCase
   end
 
   class FakeHandoff
-    attr_reader :calls
+    attr_reader :calls, :options
 
     def initialize(error: nil, status: "ready", next_role: "reviewer")
       @error = error
       @status = status
       @next_role = next_role
       @calls = []
+      @options = []
     end
 
-    def call(task_ref:, **)
+    def call(task_ref:, **options)
+      @options << options
       @calls << task_ref
       raise @error if @error
 
@@ -105,12 +107,48 @@ class ReportProcessorTest < AceOverseerTestCase
   end
 
   def processor(events:, managers:, handoff: FakeHandoff.new, work_on: FakeWorkOn.new)
-    Ace::Overseer::Organisms::ReportProcessor.new(
+    Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new(events),
       task_manager: FakeTaskManager.new(managers),
       handoff: handoff,
       work_on: work_on
     )
+  end
+
+
+
+
+  def test_mutated_duplicate_cannot_retire_another_assignment_or_continue
+    completed = step("8xg.t.mgr.0", status: "done", metadata: {
+      "assignment" => "w1", "role" => "worker", "worktree" => "/wt/prj",
+      "processed_report" => "ab12cd", "report_result" => "success"})
+    tree = manager(steps: [completed]); tree.status = "done"
+    [{"assignment" => "other"}, {"task" => "other"}, {"role" => "integrator"}, {"result" => "error"}].each do |mutation|
+      subject = Ace::Overseer::Organisms::ReportProcessor.new(
+        inbox: FakeInbox.new([report.merge(mutation)]), task_manager: FakeTaskManager.new([tree]),
+        retire: ->(**) { flunk "mutated report must not retire any executor" },
+        handoff: ->(**) { flunk "mutated report must not continue" })
+      assert_equal :unmatched, subject.call[:outcomes].first[:status]
+    end
+  end
+
+  def test_closed_history_reads_private_index_once_without_rechecking_completed_assignments
+    completed = step("8xg.t.mgr.0", status: "done", metadata: {
+      "assignment" => "w1", "processed_report" => "ab12cd", "report_result" => "success"})
+    tree = manager(steps: [completed])
+    tree.status = "done"
+    tasks = FakeTaskManager.new([tree])
+    lists = 0
+    tasks.define_singleton_method(:list) { |**| lists += 1; [tree] }
+    messages = []
+    subject = Ace::Overseer::Organisms::ReportProcessor.new(inbox: FakeInbox.new([report, report]),
+      task_manager: tasks, completion_check: ->(**) { flunk "accepted closed history should not recheck assignment" },
+      retire: ->(**) {}, handoff: ->(**) { flunk "closed history must not continue" })
+    result = subject.call(on_progress: ->(message) { messages << message })
+    assert_equal 1, lists
+    assert_equal 2, result[:counts][:duplicate]
+    assert messages.any? { |message| message.match?(/Completed collect reports \(\d+\.\d{3}s\)/) }
+    assert_empty tasks.updates
   end
 
   def test_success_report_updates_step_and_starts_next_unblocked_step_via_work_on
@@ -155,6 +193,7 @@ class ReportProcessorTest < AceOverseerTestCase
     assert_includes message, "window ensured"
     assert_includes message, "ace-coworker start --config .ace-local/coworker/prepare/reviewer.yml"
     refute_includes message, "handed to the next role"
+    refute_includes message, "close the managing task"
   end
 
   def test_repeated_report_rechecks_continuation_without_second_start
@@ -165,7 +204,7 @@ class ReportProcessorTest < AceOverseerTestCase
     task_manager = FakeTaskManager.new([manager(steps: steps)])
     handoff = FakeHandoff.new
     work_on = FakeWorkOn.new
-    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(
+    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new([report]), task_manager: task_manager,
       handoff: handoff, work_on: work_on)
 
@@ -196,7 +235,7 @@ class ReportProcessorTest < AceOverseerTestCase
     task_manager = FakeTaskManager.new([manager(steps: steps,
       metadata: {"project_task" => "8xg.t.prj", "worktree" => ".ace-wt/prj"})])
     failed = FakeHandoff.new(error: Ace::Overseer::Error.new("terminal temporarily unavailable"))
-    first = Ace::Overseer::Organisms::ReportProcessor.new(
+    first = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new([report]), task_manager: task_manager, handoff: failed).call
 
     assert_equal 1, first[:counts][:success]
@@ -206,7 +245,7 @@ class ReportProcessorTest < AceOverseerTestCase
     # run must resume the continuation from the recorded duplicate instead
     # of letting it suppress the next role forever.
     recovered = FakeHandoff.new
-    second = Ace::Overseer::Organisms::ReportProcessor.new(
+    second = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new([report]), task_manager: task_manager, handoff: recovered).call
 
     assert_equal 1, second[:counts][:duplicate]
@@ -237,7 +276,7 @@ class ReportProcessorTest < AceOverseerTestCase
   def test_question_surfaces_answer_path_and_writes_nothing
     managers = [manager(steps: [step("8xg.t.mgr.0", metadata: {"assignment" => "w1"})])]
     task_manager = FakeTaskManager.new(managers)
-    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(
+    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new([report(type: "question")]), task_manager: task_manager,
       handoff: FakeHandoff.new, work_on: FakeWorkOn.new)
 
@@ -251,7 +290,7 @@ class ReportProcessorTest < AceOverseerTestCase
 
   def test_report_about_unknown_task_is_kept_for_clarification
     task_manager = FakeTaskManager.new([manager(steps: [step("8xg.t.mgr.0", metadata: {"assignment" => "w1"})])])
-    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(
+    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new([report(task: "8xg.t.other", assignment: "zz9")]),
       task_manager: task_manager, handoff: FakeHandoff.new, work_on: FakeWorkOn.new)
 
@@ -268,7 +307,7 @@ class ReportProcessorTest < AceOverseerTestCase
     ]
     task_manager = FakeTaskManager.new([manager(steps: steps)])
 
-    result = Ace::Overseer::Organisms::ReportProcessor.new(
+    result = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new([report(assignment: "stale-assignment")]),
       task_manager: task_manager, handoff: FakeHandoff.new, work_on: FakeWorkOn.new).call
 
@@ -289,7 +328,7 @@ class ReportProcessorTest < AceOverseerTestCase
     ]
     task_manager = FakeTaskManager.new([manager(steps: steps)])
 
-    result = Ace::Overseer::Organisms::ReportProcessor.new(
+    result = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new([report(id: "planner-ready", assignment: nil)]),
       task_manager: task_manager, handoff: FakeHandoff.new, work_on: FakeWorkOn.new).call
 
@@ -335,7 +374,7 @@ class ReportProcessorTest < AceOverseerTestCase
       step("8xg.t.mgr.1", status: "pending", dependencies: ["8xg.t.mgr.0"])
     ])]
     task_manager = FakeTaskManager.new(managers)
-    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(
+    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new([report]), task_manager: task_manager,
       handoff: FakeHandoff.new, work_on: FakeWorkOn.new)
 
@@ -348,7 +387,45 @@ class ReportProcessorTest < AceOverseerTestCase
     assert_includes result[:outcomes].first[:message], "dry-run"
   end
 
-  def test_all_steps_terminal_reports_manager_closable
+  def test_exact_receipt_is_acknowledgeable_only_after_cleanup_and_continuation
+    event = report.merge("key" => "a" * 64, "revision" => "b" * 64)
+    tree = manager(steps: [step("8xg.t.mgr.0", metadata: {"assignment" => "w1"})])
+    tasks = FakeTaskManager.new([tree])
+    cleanup_attempts = 0
+    processor = Ace::Overseer::Organisms::ReportProcessor.new(
+      inbox: FakeInbox.new([event]), task_manager: tasks, completion_check: ->(**) { nil },
+      retire: ->(**) { cleanup_attempts += 1; raise Ace::Overseer::Error, "busy" if cleanup_attempts == 1 })
+    tree.subtasks.first.metadata["worktree"] = "/wt/prj"
+    first = processor.call[:outcomes].first
+    assert first[:accepted]
+    refute first[:acknowledge]
+    assert_equal "pending", first[:cleanup]
+    second = processor.call[:outcomes].first
+    assert second[:acknowledge]
+    assert_equal "b" * 64, second[:revision]
+    assert_equal "complete", second[:cleanup]
+    event["revision"] = "c" * 64
+    third = processor.call[:outcomes].first
+    refute third[:acknowledge]
+    assert_equal :unmatched, third[:status]
+    tree.subtasks.first.metadata.delete("processed_report_revision")
+    event["revision"] = "b" * 64
+    unknown = processor.call[:outcomes].first
+    refute unknown[:acknowledge], "missing historical revision is not proof of adoption"
+    assert_equal :unmatched, unknown[:status]
+  end
+
+  def test_pending_decision_keeps_manager_open
+    tree = manager(steps: [step("8xg.t.mgr.0", metadata: {"assignment" => "w1"})])
+    processor = Ace::Overseer::Organisms::ReportProcessor.new(
+      inbox: FakeInbox.new([report]), task_manager: FakeTaskManager.new([tree]),
+      completion_check: ->(**) { nil }, retire: ->(**) {}, decision_check: ->(_) { "Captain decision pending" })
+    result = processor.call[:outcomes].first
+    assert_equal "blocked", result[:continuation][:action]
+    assert_equal "in-progress", tree.status
+  end
+
+  def test_all_required_steps_done_closes_manager_through_task_owner
     managers = [manager(steps: [
       step("8xg.t.mgr.0", status: "progress", metadata: {"assignment" => "w1"}),
       step("8xg.t.mgr.1", status: "done")
@@ -359,7 +436,8 @@ class ReportProcessorTest < AceOverseerTestCase
 
     continuation = result[:outcomes].first[:continuation]
     assert_equal "none", continuation[:action]
-    assert_includes continuation[:reason], "close the managing task"
+    assert_includes continuation[:reason], "closed by ace-task"
+    assert_equal "done", managers.first.status
     assert_empty work_on.calls
   end
 
@@ -371,7 +449,7 @@ class ReportProcessorTest < AceOverseerTestCase
     ])]
     handoff = FakeHandoff.new
     work_on = FakeWorkOn.new
-    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(
+    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new([report(id: "ef99xy")]), task_manager: FakeTaskManager.new(managers),
       handoff: handoff, work_on: work_on)
 
@@ -398,7 +476,7 @@ class ReportProcessorTest < AceOverseerTestCase
       step("8xg.t.mgr.1", status: "pending", dependencies: ["8xg.t.mgr.0"])
     ])]
     work_on = FakeWorkOn.new
-    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(
+    orchestrator = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
       inbox: FakeInbox.new([report]), task_manager: FakeTaskManager.new(managers, vanish: "8xg.t.mgr.0"),
       handoff: FakeHandoff.new, work_on: work_on)
 
@@ -423,6 +501,178 @@ class ReportProcessorTest < AceOverseerTestCase
     message = result[:outcomes].first[:message]
     assert_includes message, "sequence complete"
     refute_includes message, "handed to the next role"
+    refute_includes message, "close the managing task"
+    assert_includes message, "pending coordination steps"
   end
+  def test_readiness_cannot_close_confirm_start_without_an_executor_assignment
+    steps = [step("8xg.t.mgr.0", status: "done"), step("8xg.t.mgr.1", status: "done"),
+      step("8xg.t.mgr.2", status: "blocked", metadata: {"role" => "confirm-start"})]
+    task_manager = FakeTaskManager.new([manager(steps: steps)])
+    handoff, work_on = FakeHandoff.new, FakeWorkOn.new
+    result = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
+      inbox: FakeInbox.new([report(id: "planner-ready", assignment: nil)]),
+      task_manager: task_manager, handoff: handoff, work_on: work_on).call
+    assert_equal 1, result[:counts][:unmatched]
+    assert_equal "blocked", steps.last.status
+    assert_empty task_manager.updates
+    assert_empty handoff.calls
+    assert_empty work_on.calls
+  end
+
+  def test_completion_refusal_blocks_dry_run_and_apply_before_any_task_write
+    [true, false].each do |dry_run|
+      tasks = FakeTaskManager.new([manager(steps: [step("8xg.t.mgr.0", metadata: {"assignment" => "w1"})])])
+      handoff, work_on = FakeHandoff.new, FakeWorkOn.new
+      result = Ace::Overseer::Organisms::ReportProcessor.new(
+        completion_check: ->(**) { "assignment plan is empty" }, inbox: FakeInbox.new([report]),
+        task_manager: tasks, handoff: handoff, work_on: work_on).call(dry_run: dry_run)
+      assert_equal 1, result[:counts][:unmatched]
+      assert_empty tasks.updates
+      assert_empty handoff.calls
+      assert_empty work_on.calls
+      assert_includes result[:outcomes].first[:message], "not treated as success"
+    end
+  end
+
+  def test_accepted_verifier_leaves_confirm_start_to_coordinator_without_dispatch
+    tasks = FakeTaskManager.new([manager(steps: [
+      step("8xg.t.mgr.0", metadata: {"assignment" => "w1", "role" => "bootstrap-verifier"}),
+      step("8xg.t.mgr.1", status: "pending", metadata: {"role" => "confirm-start"}, dependencies: ["8xg.t.mgr.0"])
+    ], metadata: {"project_task" => "8xg.t.prj", "worktree" => ".ace-wt/prj"})])
+    handoff, work_on = FakeHandoff.new, FakeWorkOn.new
+    result = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
+      inbox: FakeInbox.new([report]), task_manager: tasks, handoff: handoff, work_on: work_on).call
+    assert_equal "coordinator", result[:outcomes].first[:continuation][:action]
+    assert_equal "pending", tasks.show("8xg.t.mgr.1").status
+    assert_empty handoff.calls
+    assert_empty work_on.calls
+  end
+
+  def test_persists_acceptance_before_retirement_and_retries_cleanup_without_another_executor
+    steps = [step("8xg.t.mgr.0", metadata: {"assignment" => "w1", "worktree" => "/wt/prj"}),
+      step("8xg.t.mgr.1", status: "pending", dependencies: ["8xg.t.mgr.0"])]
+    tasks = FakeTaskManager.new([manager(steps: steps)])
+    attempts = 0
+    retirement = lambda do |worktree_path:, assignment:|
+      assert_equal "/wt/prj", worktree_path
+      assert_equal "w1", assignment
+      assert_equal "ab12cd", tasks.show("8xg.t.mgr.0").metadata["processed_report"]
+      attempts += 1
+      raise Ace::Overseer::Error, "terminal unavailable" if attempts == 1
+    end
+    handoff = FakeHandoff.new
+    subject = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
+      inbox: FakeInbox.new([report]), task_manager: tasks, retire: retirement, handoff: handoff)
+    first = subject.call[:outcomes].first
+    assert_equal "blocked", first[:continuation][:action]
+    assert_empty handoff.calls
+    second = subject.call[:outcomes].first
+    assert_equal :duplicate, second[:status]
+    assert_equal ["8xg.t.prj"], handoff.calls
+    assert_equal 1, tasks.updates.size
+  end
+
+  def test_duplicate_error_retries_retirement_without_advancing_or_rewriting_report
+    tasks = FakeTaskManager.new([manager(steps: [
+      step("8xg.t.mgr.0", metadata: {"assignment" => "w1", "worktree" => "/wt/prj"}),
+      step("8xg.t.mgr.1", status: "pending", dependencies: ["8xg.t.mgr.0"])
+    ])])
+    attempts = 0
+    retirement = lambda do |**|
+      attempts += 1
+      raise Ace::Overseer::Error, "temporary retirement failure" if attempts == 1
+    end
+    handoff, work_on = FakeHandoff.new, FakeWorkOn.new
+    subject = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
+      inbox: FakeInbox.new([report(result: "error")]), task_manager: tasks,
+      retire: retirement, handoff: handoff, work_on: work_on)
+    assert_equal "blocked", subject.call[:outcomes].first[:continuation][:action]
+    assert_equal :duplicate, subject.call(dry_run: true)[:outcomes].first[:status]
+    assert_equal 1, attempts
+    assert_equal :duplicate, subject.call[:outcomes].first[:status]
+    assert_equal 2, attempts
+    assert_equal 1, tasks.updates.size
+    assert_equal "progress", tasks.show("8xg.t.mgr.0").status
+    assert_empty handoff.calls
+    assert_empty work_on.calls
+  end
+
+  def test_passes_private_manager_to_handoff_owner_for_execution_binding
+    steps = [step("8xg.t.mgr.0", metadata: {"assignment" => "w1"}),
+      step("8xg.t.mgr.1", status: "pending", dependencies: ["8xg.t.mgr.0"])]
+    tasks = FakeTaskManager.new([manager(steps: steps, metadata: {"project_task" => "8xg.t.prj", "worktree" => "/wt/prj"})])
+    handoff = Object.new
+    received = []
+    handoff.define_singleton_method(:call) do |**arguments|
+      received << arguments
+      {status: "ready", worktree_path: "/wt/prj", next: {"assignment" => "r1", "role" => "reviewer"},
+       execution: {"assignment" => "r1", "role" => "reviewer", "terminal_id" => "term_123", "agent" => "coworker-r1"}}
+    end
+    result = Ace::Overseer::Organisms::ReportProcessor.new(completion_check: ->(**) { nil },
+      inbox: FakeInbox.new([report]), task_manager: tasks, handoff: handoff, retire: ->(**) {}).call
+    assert_equal [{task_ref: "8xg.t.prj", manager_ref: "8xg.t.mgr"}], received
+    assert_nil steps.last.metadata["assignment"], "report processor must not duplicate handoff writes"
+    assert_equal "pending", steps.last.status
+    assert_includes result[:outcomes].first[:message], "executor coworker-r1 started"
+  end
+
+  def test_lab_continuation_uses_project_checkout_without_moving_private_task_owner
+    Dir.mktmpdir("report-project") do |root|
+      original = Dir.pwd
+      tasks = [manager(steps: [
+        step("8xg.t.mgr.0", status: "progress", metadata: {"assignment" => "w1"}),
+        step("8xg.t.mgr.1", status: "pending", dependencies: ["8xg.t.mgr.0"])
+      ], metadata: {"project_task" => "8xg.t.prj", "worktree" => "/wt/prj", "project_root" => root})]
+      task_owner = FakeTaskManager.new(tasks)
+      handoff = FakeHandoff.new
+      construction_roots = []
+      factory = ->(**) { construction_roots << Dir.pwd; handoff }
+      instance = Ace::Overseer::Organisms::ReportProcessor.new(inbox: FakeInbox.new([report]),
+        task_manager: task_owner, completion_check: ->(**) { nil }, retire: ->(**) {})
+      result = Ace::Overseer::Organisms::HandoffOrchestrator.stub(:new, factory) { instance.call }
+      assert_equal [File.realpath(root)], construction_roots
+      assert_equal ["8xg.t.prj"], handoff.calls
+      assert_equal "done", tasks.first.subtasks.first.status
+      assert_equal "handoff", result[:outcomes].first[:continuation][:action]
+      assert_equal original, Dir.pwd
+    end
+  end
+
+  def test_foreign_project_error_never_updates_or_retires_matching_assignment_id
+    tasks = [manager(steps: [step("8xg.t.mgr.0", metadata: {"assignment" => "w1", "worktree" => "/wt/prj"})],
+      metadata: {"project_task" => "8xg.t.prj", "project_root" => "/lab/a"})]
+    owner = FakeTaskManager.new(tasks)
+    event = report(result: "error").merge("project_root" => "/lab/b")
+    retirements = []
+    result = Ace::Overseer::Organisms::ReportProcessor.new(inbox: FakeInbox.new([event]),
+      task_manager: owner, retire: ->(**args) { retirements << args }).call
+    assert_equal 1, result[:counts][:unmatched]
+    assert_empty owner.updates
+    assert_empty retirements
+  end
+
+  def test_pending_decision_unwraps_hitl_manager_show_hash_and_closes_only_after_applied_or_closed
+    tasks = [manager(steps: [step("8xg.t.mgr.0", metadata: {"assignment" => "w1", "worktree" => "/wt/prj"})],
+      metadata: {"project_task" => "8xg.t.prj", "hitl_case" => "8ybubn"})]
+    owner = FakeTaskManager.new(tasks)
+    fake_event = Struct.new(:answered, :metadata) do
+      def answered? = answered
+    end
+    unanswered_mgr = Object.new
+    unanswered_mgr.define_singleton_method(:show) { |ref, scope:| {event: fake_event.new(false, {})} }
+    instance = Ace::Overseer::Organisms::ReportProcessor.new(inbox: FakeInbox.new([report]),
+      task_manager: owner, completion_check: ->(**) { nil }, retire: ->(**) {})
+    first = Ace::Hitl::Organisms::HitlManager.stub(:new, unanswered_mgr) { instance.call }
+    assert_equal "blocked", first[:outcomes].first[:continuation][:action]
+    assert_includes first[:outcomes].first[:continuation][:reason], "decision 8ybubn is not applied; manager remains open"
+    assert_equal "in-progress", tasks.first.status
+
+    closed_mgr = Object.new
+    closed_mgr.define_singleton_method(:show) { |ref, scope:| {event: fake_event.new(true, {"application" => {"state" => "closed"}})} }
+    second = Ace::Hitl::Organisms::HitlManager.stub(:new, closed_mgr) { instance.call }
+    assert_equal "none", second[:outcomes].first[:continuation][:action]
+    assert_equal "done", tasks.first.status
+  end
+
 end
 

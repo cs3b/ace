@@ -7,6 +7,142 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-11-15
+
+### Fixed
+
+- Normalize shared runtime file permissions so unprivileged agents can read gems shipped with private source modes; never follow packaged symlinks.
+- Generate the runtime Gemfile with the RubyGems source URI instead of its object representation, allowing fresh bundle installation.
+
+## [0.16.1] - 2026-11-12
+
+### Changed
+
+- Permit configured Second Captain environments and ordinary coordinator-scope executors.
+
+
+## [0.16.0] - 2026-11-11
+
+### Changed
+
+- Install the complete runtime with one Bundler invocation and a persistent Gemfile/lockfile; restore the previous bundle inputs after a failed update. Keep diagnostics explicit, verify locked activation, and expose configured executable links.
+
+## [0.15.1] - 2026-11-11
+
+### Fixed
+
+- Include the declared lab coordinator when checking existing grants, allowing in-place reinstallation without weakening rejection of foreign projects.
+
+## [0.15.0] - 2026-11-10
+
+### Added
+
+- Configure ordinary role processes with project-scoped environment files; installation and verification require no session issuer service. Converge protected extension permissions and runtime dependency closure. Execute temporary grants in ordinary process groups with deadlines, cleanup, principal checks and durable interrupted-execution reconciliation; use repository-scoped Forgejo token APIs.
+
+## [0.14.1] - 2026-10-31
+
+### Fixed
+
+- Converge public installed gem payload permissions for shared operational
+  runtimes, including resolved dependencies and native extension outputs.
+  Validate cached archive identity and archive-owned payload paths before changes; preserve unknown files
+  and reject symlink escapes, with identical dry-run inventory validation.
+
+## [0.14.0] - 2026-10-30
+
+### Fixed
+
+- Forgejo wire contract (PR #398 re-review R1): issue/revoke use the
+  token-authenticated ADMIN endpoints (`/api/v1/admin/users/{account}/tokens`)
+  — the user endpoint requires BasicAuth and does not accept a PAT;
+  repository scoping uses the server's RepoTargetOption shape
+  (`owner/name` → owner+name objects) and an unidentifiable repo is refused
+  before any request, never an all-repositories token; the creation
+  response's granted scopes are validated against the request.
+- GitHub scope semantics (re-review R8): requested subjects are validated
+  against the REAL installation-permission names (`contents`,
+  `pull_requests`, `members`, ...) — Forgejo-shaped subjects like
+  `write:repository` are refused instead of producing permission keys the
+  endpoint does not have; docs use correct examples.
+- Lease durability (re-review R3/R4/R5): every record write is atomic
+  (tmp+fsync+rename under a stable sidecar write lock) and an unparseable
+  record surfaces as a visible `corrupt` recovery error in reconcile, never
+  a silently skipped entry; a record is born `preparing` and becomes
+  `issued` only after a complete usable handoff (a killed issuer leaves a
+  recoverable record, never a phantom live grant); the deterministic remote
+  identity (Forgejo token name) is written at creation, and a retry after
+  an unresolved issue settles the predecessor through it (404 =
+  already-invalid) or refuses — never a blind second mint.
+- exec environment isolation (re-review R6): the child runs through
+  `env -i` with an ALLOWLISTED environment (PATH/HOME &c. plus the leased
+  credential reference) — ambient credential overrides (GH_TOKEN, GIT_*
+  auth, ...) are never inherited past the profile's scope; verified with a
+  real spawned child.
+- Auth lease resilience (task 8xs.t.pu0.f): `LeaseStore#find_live`/`#live?`
+  treated a revoke-pending record (an interrupted issue or a lost revoke) as
+  a LIVE grant — a retry after an interrupted issue returned the dead grant
+  instead of minting a fresh one. Only an ISSUED record inside its deadlines
+  is live; the interrupted record stays a visible open item for reconcile.
+- Auth service hardening (PR #398 review round 8xthaf): the provider and its
+  expiry capability are resolved BEFORE any lease record exists (no orphaned
+  records); an empty repository intersection is refused before issuing (an
+  empty `repositories` payload means ALL repos provider-side — the github and
+  forgejo plugins refuse it too); TTL must be a positive integer; concurrent
+  identical requests serialize through a per-correlation lock (one token, not
+  two); `find_live` is deadline-aware (an expired grant is never returned as
+  live); exec refuses a live lease without its delivered credential; revoke
+  and reconcile degrade cleanly when the profile was removed from the
+  authorization document; a revoke-pending lease whose credential is gone can
+  be closed by an explicit operator `revoke --force` (forced-terminal, never
+  a claimed revocation); exec preserves and EXITS with the child's real exit
+  code; status never prints `token_ref`; provider Authorization headers live
+  in 0600 ephemeral files (`curl -H @file`), never in argv visible to `ps`;
+  github scopes are correctly oriented `level:subject` (`write:repository` →
+  `{"repository" => "write"}` installation permission).
+- Installer robustness: `gemset_provisioner` validates every parsed version
+  with `Gem::Version` itself (platform-suffixed strings fail the probe closed)
+  and normalizes default-gem `default: V` markers from real `gem list` output;
+  `ProjectLocations` reads the lab configuration by explicit path (no
+  `Dir.chdir`) and returns nil for nil/blank project path encodings instead
+  of raising.
+- `ace-lab auth` no longer advertises `--format` (Changed, re-review 8xttao06):
+  the reports are always a single structured JSON document — the option
+  previously parsed and was silently ignored (no table form exists for auth
+  reports), so callers following the lab-wide `--format json` convention now
+  get a documented hard error instead of a silently ignored flag.
+
+### Added
+
+- `ace-lab auth request|status|exec|revoke|reconcile` (task 8xs.t.pu0.7):
+  short-lived role-scoped access. Host-owned profiles in the trusted
+  authorization document's `auth:` section; one minimal lease record (token
+  REFERENCE, deadlines, cleanup outcome — never secrets); ephemeral
+  credential handoff under /run/lab/credentials; idempotent requests per live
+  correlation; scope = profile∩request (never widened by task/config edits);
+  TTL refusals instead of clipping; exec preserves exit codes with both
+  process and cleanup outcomes; revoke idempotent, network outcomes stay
+  revoke-pending; reconcile resolves interrupted cycles.
+- Auth plugins (explicit registry): forgejo (per-lease scoped token on the
+  role account, exact-id revoke), github (App JWT → installation token with
+  real expires_at, DELETE revoke, 401 = already invalid), env (named
+  process-scoped values; standalone env cannot declare remote expiry).
+- Canonical owner map (docs/lab-flow.md) and ADR-034 amendment for the
+  Captain-approved lease record and handoff channel.
+- `ProjectLocations` internal molecule (task 8xs.t.pu0.a): the lab-level
+  start reads the configured projects' canonical locations from the raw
+  topology cascade document — never derived from a public id or repo name.
+- Gem-set dependency closure convergence: missing transitive runtime dependencies
+  (e.g. `json`) are installed at the parent requirement even when the parent version
+  already figures in `gem list`; unsatisfiable dependencies are classified failures
+  (task 8xs.t.pu0.0).
+- Newer versions of a declared gem beside the declared one are removed from the
+  declared runtime during convergence, and `verify` fails while any newer sibling
+  would win CLI activation.
+- `gemset.extensions` manifest entries: harness extension projections from the
+  installed gem's exact declared version (`ExtensionProvisioner`), receipt-based
+  pruning, `loaded_version`/`restart_required` reporting, and read-only
+  re-derivation in `verify`.
+
 ## [0.13.1] - 2026-10-26
 
 ### Added
