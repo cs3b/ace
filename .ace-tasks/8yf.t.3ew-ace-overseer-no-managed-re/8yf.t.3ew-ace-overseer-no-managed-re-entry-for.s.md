@@ -1,12 +1,18 @@
 ---
 id: 8yf.t.3ew
-status: pending
+status: in-progress
 priority: high
 created_at: "2026-11-16 02:40"
 estimate: 1d
 dependencies: []
 tags: [ace-overseer, ace-assign, ace-coworker, process-defect, managed-recovery]
 roles: [worker, reviewer, integrator]
+worktree:
+  branch: 3ew-ace-overseer-no-managed-re-entry-for-an-honestly-failed-delegation-leg-with-resolved-blocker-dependency-ready-deadlock-blocks-role-sequences-and-sessionenvironment-seeding
+  path: .ace-wt/ace-t.3ew
+  created_at: "2026-11-16 02:20:25"
+  updated_at: "2026-11-16 02:20:25"
+  target_branch: main
 ---
 
 # ace-overseer: no managed re-entry for an honestly-failed delegation leg with resolved blocker — dependency-ready deadlock blocks role sequences and SessionEnvironment seeding
