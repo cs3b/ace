@@ -84,18 +84,6 @@ class EyesEvidenceTest < Minitest::Test
     refute ready?
   end
 
-  def test_requires_the_prompt_and_an_assistant_response_in_this_branch
-    refute ready?(@branch.drop(1))
-    @branch[2]["message"]["stopReason"] = "error"
-    refute ready?
-    @branch[2]["message"]["stopReason"] = "toolUse"
-    @branch[3]["message"]["stopReason"] = "error"
-    refute ready?
-    @branch[3]["message"]["stopReason"] = "stop"
-    @branch.insert(2, {"type" => "message", "message" => {"role" => "user", "content" => "other"}})
-    refute ready?
-  end
-
   def test_a_restarted_process_must_observe_again_but_need_not_repeat_the_prompt
     new_identity = @identity.merge("started_at" => "linux:01234567-89ab-cdef-0123-456789abcdef:99999")
     @branch << {"type" => "message", "message" => {"role" => "user", "content" => "later work"}}
@@ -110,6 +98,42 @@ class EyesEvidenceTest < Minitest::Test
 
   def test_a_user_turn_before_initial_eyes_evidence_is_not_initialization_proof
     @branch.insert(-2, {"type" => "message", "message" => {"role" => "user", "content" => "other"}})
+    refute ready?
+  end
+
+  def test_requires_the_prompt_and_an_assistant_response_in_this_branch
+    refute ready?(@branch.drop(1))
+    @branch[2]["message"]["stopReason"] = "error"
+    refute ready?
+    @branch[2]["message"]["stopReason"] = "toolUse"
+    @branch[3]["message"]["stopReason"] = "error"
+    refute ready?
+  end
+
+  def test_an_intervening_user_turn_requires_a_later_completed_turn_and_current_binding_snapshot
+    @branch.insert(2, {"type" => "message", "message" => {"role" => "user", "content" => "other"}})
+    assert ready?
+  end
+
+  def test_a_wake_injected_before_the_first_assistant_completion_still_passes_with_recovery
+    # Task 8yf.t.fg3 reproduction: a queued wake lands before the first
+    # assistant stop (single later completion); healthy snapshots follow.
+    wake = {"type" => "message", "message" => {"role" => "user", "content" => "[ace-eyes] Pending revisions"}}
+    @branch.insert(2, wake)
+    @branch << Marshal.load(Marshal.dump(@branch.last))
+    @branch << Marshal.load(Marshal.dump(@branch.last))
+    assert ready?
+  end
+
+  def test_a_wake_before_the_first_completion_refuses_without_a_later_completed_turn
+    wake = {"type" => "message", "message" => {"role" => "user", "content" => "[ace-eyes] Pending revisions"}}
+    @branch.insert(2, wake)
+    @branch.delete_at(3)
+    @branch.delete_at(3)
+    refute ready?
+    # An assistant error after the wake also stays fail-closed.
+    @branch.insert(3, {"type" => "message", "message" => {"role" => "assistant", "stopReason" => "error"}})
+    @branch << Marshal.load(Marshal.dump(@branch.last))
     refute ready?
   end
 
