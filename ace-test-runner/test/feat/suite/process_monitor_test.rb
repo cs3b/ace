@@ -147,6 +147,8 @@ module Ace
         end
 
         def test_build_command_omits_target_when_not_configured
+          skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
+
           monitor = ProcessMonitor.new
           package = {"name" => "ace-test-runner", "path" => "."}
           options = {"format" => "progress"}
