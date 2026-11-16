@@ -84,4 +84,8 @@ hermeticity guarantees (deterministic env) preserved where they matter;
 no-diff controls on unrelated packages unchanged; executed tests green on
 candidate HEAD; standard PR/approval/integrator gates.
 
-NOT dispatched yet — queued behind the active 8yf.t.1al commission.
+Dispatched and delivered: worker leg 8yfv79 (candidate 093e34e17, record
+verification-8yfv79.md), reviewer leg 8yfv791 (round evidence and
+publication handoff in verification-8yfv791.md). Supersedes the stale
+queued note below, kept for history: originally NOT dispatched yet — queued
+behind the active 8yf.t.1al commission.
