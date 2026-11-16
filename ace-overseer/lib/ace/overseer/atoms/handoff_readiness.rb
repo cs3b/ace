@@ -43,14 +43,6 @@ module Ace
         def self.evaluate(legs:, active_executor: {active: false})
           return {status: :refused, reasons: ["no role-sequence assignments for this task in the worktree"]} if legs.empty?
 
-          if active_executor[:active]
-            evidence = active_executor[:evidence] || {}
-            return {status: :refused, reasons: [
-              "an executor still holds the worktree: assignment #{evidence["assignment"] || "unknown"} " \
-                "(state #{evidence["state"] || "unknown"}, source #{evidence["source"] || "config"})"
-            ]}
-          end
-
           incomplete = legs.reject { |leg| leg["state"] == COMPLETED_STATE }
           return {status: :sequence_complete} if incomplete.empty?
 
@@ -59,6 +51,25 @@ module Ace
           # next leg's own state and start config.
           next_leg = incomplete.first
           recovery = recovery_eligible?(next_leg)
+
+          if active_executor[:active]
+            evidence = active_executor[:evidence] || {}
+            # The coarse commission gate must not shadow an explicit
+            # recovery selection: when the only active evidence is the
+            # recovery-eligible leg itself (failed state + owner-recorded
+            # pending linked retry), its executor has already ended and
+            # the launcher's own receipt guards (retired / absent /
+            # running) govern the replacement launch. A live executor —
+            # or evidence on any other assignment — still refuses.
+            holds_recovery_leg = recovery && evidence["assignment"].to_s == next_leg["assignment"].to_s
+            unless holds_recovery_leg
+              return {status: :refused, reasons: [
+                "an executor still holds the worktree: assignment #{evidence["assignment"] || "unknown"} " \
+                  "(state #{evidence["state"] || "unknown"}, source #{evidence["source"] || "config"})"
+              ]}
+            end
+          end
+
           reason = next_leg_reason(next_leg, recovery: recovery)
           return {status: :refused, reasons: [reason]} if reason
 

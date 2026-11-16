@@ -41,6 +41,36 @@ class HandoffReadinessTest < AceOverseerTestCase
     assert_includes result[:reasons].join("; "), "w1"
   end
 
+  def test_commission_gate_does_not_shadow_explicit_recovery_selection
+    # Review fix (8yf.t.3ew, 8yf7jals): a commissioned failed assignment
+    # makes the coarse ActiveExecutorRule report active — the recovery
+    # selection on that same leg must stay reachable; the launcher's own
+    # receipt guards govern the replacement launch.
+    legs = [leg("worker", "w1", "failed").merge("recovery" => true), leg("reviewer", "r1", "paused")]
+    active = {active: true, evidence: {"assignment" => "w1", "state" => "failed", "source" => "config"}}
+
+    result = Ace::Overseer::Atoms::HandoffReadiness.evaluate(legs: legs, active_executor: active)
+
+    assert_equal :ready, result[:status]
+    assert_equal true, result[:recovery]
+    assert_equal "w1", result[:next]["assignment"]
+  end
+
+  def test_commission_gate_still_refuses_other_or_live_evidence
+    # Evidence on a DIFFERENT assignment refuses even when the next leg
+    # is recovery-eligible ...
+    legs = [leg("worker", "w1", "failed").merge("recovery" => true), leg("reviewer", "r1", "paused")]
+    active = {active: true, evidence: {"assignment" => "r1", "state" => "running", "source" => "config"}}
+    result = Ace::Overseer::Atoms::HandoffReadiness.evaluate(legs: legs, active_executor: active)
+    assert_equal :refused, result[:status]
+
+    # ... and a failed leg WITHOUT a recorded retry is never exempt.
+    active = {active: true, evidence: {"assignment" => "w1", "state" => "failed", "source" => "config"}}
+    result = Ace::Overseer::Atoms::HandoffReadiness.evaluate(
+      legs: [leg("worker", "w1", "failed"), leg("reviewer", "r1", "paused")], active_executor: active)
+    assert_equal :refused, result[:status]
+  end
+
   def test_predecessor_not_terminal_refuses_instead_of_handing_off
     legs = [
       leg("worker", "w1", "running"),
