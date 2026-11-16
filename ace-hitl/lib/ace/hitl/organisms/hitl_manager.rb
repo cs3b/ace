@@ -783,8 +783,17 @@ module Ace
           Molecules::HitlConfigLoader.root_dir(@config)
         end
 
+        # HITL event roots hold private attention state: a fresh root is
+        # created PRIVATE 0700 at creation time (mkdir_p enforces the mode
+        # on every directory it creates), never world-traversable. The
+        # explicit chmod keeps the pinned mode umask-proof — the same
+        # pattern as the lifecycle store layout. Existing roots are
+        # untouched — no recursion, no mode flips.
         private def ensure_root_dir
-          FileUtils.mkdir_p(@root_dir) unless Dir.exist?(@root_dir)
+          return if Dir.exist?(@root_dir)
+
+          FileUtils.mkdir_p(@root_dir, mode: 0o700)
+          File.chmod(0o700, @root_dir)
         end
 
         private def resolve_for_mutation(ref, scope: nil)
