@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.4] - 2026-11-16
+
+### Fixed
+
+- A terminal aggregate containing failed steps now reports the `failed` assignment state instead of `completed`, so an unsuccessful leg can never masquerade as a finished predecessor. Expose managed-recovery eligibility (failed state with only pending linked retries of failed steps) through `QueueState#recovery_eligible?` and the `recovery` field of `ace-assign status --format json`; the compact status preview shows the failed history of a terminal failed aggregate.
+
 ## [0.73.3] - 2026-11-12
 
 ### Fixed
