@@ -1,12 +1,18 @@
 ---
 id: 8yf.t.1al
-status: pending
+status: in-progress
 priority: high
 created_at: "2026-11-16 00:51:47"
 estimate: 1d
 dependencies: []
 tags: [forgejo, config, git, hitl, lab-upgrade]
 roles: [worker, reviewer, integrator]
+worktree:
+  branch: 1al-lab-setup-followup-forgejo-canonical-provider-explicit-push-fork-policy-retire-native-routejson
+  path: .ace-wt/ace-t.1al
+  created_at: "2026-11-16 00:52:34"
+  updated_at: "2026-11-16 00:52:34"
+  target_branch: main
 ---
 
 # Lab setup followup: Forgejo canonical provider, explicit-push fork policy, retire native-route.json
