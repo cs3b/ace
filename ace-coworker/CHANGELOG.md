@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-16
+
+### Changed
+
+- `AssignmentSnapshot` carries the assignment owner's recovery eligibility (`recovery`) from `ace-assign status` JSON, and the worktree executor inventory projects it per assignment, so the overseer can select explicit managed recoveries without reinterpreting assignment state.
+
 ## [0.10.0] - 2026-11-12
 
 ### Changed
