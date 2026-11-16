@@ -168,13 +168,15 @@ module Ace
         # unsuccessful terminal state — failed steps, nothing active —
         # and the owner recorded a pending linked retry of a failed step
         # while every other pending step sorts strictly after the first
-        # pending linked retry in step-sequence order (downstream steps
-        # legitimately gated behind the retried work — they do not defeat
-        # recovery). Eligibility never reinterprets the aggregate: the
-        # failed history stays failed; the pending linked retry is the
-        # owner's explicit re-entry decision. Pending non-retry work
-        # before the retry point means the queue is not simply "failed
-        # step retried, downstream waiting" and defeats eligibility.
+        # pending linked retry in step-sequence order (canonical
+        # Atoms::StepSorter order — the same order the queue scanner
+        # establishes; downstream steps legitimately gated behind the
+        # retried work do not defeat recovery). Eligibility never
+        # reinterprets the aggregate: the failed history stays failed; the
+        # pending linked retry is the owner's explicit re-entry decision.
+        # Pending non-retry work before the retry point means the queue is
+        # not simply "failed step retried, downstream waiting" and defeats
+        # eligibility.
         #
         # @return [Boolean]
         def recovery_eligible?
@@ -184,9 +186,9 @@ module Ace
           linked = pending_linked_retries
           return false if linked.empty?
 
-          first_retry_number = linked.map(&:number).min
+          first_retry = linked.min_by { |step| Atoms::StepSorter.number_key(step.number) }
           pending.reject { |step| linked.include?(step) }
-                 .none? { |step| step.number <= first_retry_number }
+                 .none? { |step| Atoms::StepSorter.compare(step.number, first_retry.number) <= 0 }
         end
 
         # Check if any active step has recent activity.
