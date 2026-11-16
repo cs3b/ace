@@ -36,7 +36,8 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
   def test_installed_fixture_environment_restores_runtime_surface_for_subprocess_children
     skip "covers the installed runtime subprocess path; this runner booted from a checkout" unless installed_runtime?
 
-    observed_path = File.join(Dir.mktmpdir("t286-observed"), "observed.json")
+    observed_dir = Dir.mktmpdir("t286-observed")
+    observed_path = File.join(observed_dir, "observed.json")
     parent_env = {
       "PATH" => ENV["PATH"],
       "LANG" => ENV["LANG"],
@@ -86,7 +87,7 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
       assert observed.fetch("toolchain_gem_loaded"), "child could not resolve gems from the runtime surface"
     ensure
       fixture.cleanup
-      FileUtils.rm_f(observed_path)
+      FileUtils.rm_rf(observed_dir)
     end
   end
 
