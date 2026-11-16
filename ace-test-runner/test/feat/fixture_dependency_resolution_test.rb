@@ -92,7 +92,7 @@ class FixtureDependencyResolutionTest < Minitest::Test
 
         observed_path = File.join(root, "dep-observed.json")
         stdout, stderr, status = Open3.capture3(
-          env, RbConfig.ruby, "-e", probe_script(observed_path, root),
+          env, RbConfig.ruby, "-e", probe_script(observed_path),
           chdir: root, unsetenv_others: true
         )
         assert status.success?, "project-test child died before running tests:\n#{stdout}#{stderr}"
@@ -172,7 +172,7 @@ class FixtureDependencyResolutionTest < Minitest::Test
   # version-pins and requires the fixture-only dependency (absent from the
   # operational release), runs a minitest assertion against it, and reports
   # its resolution surface as JSON - no bundler, no ambient state.
-  def probe_script(observed_path, work_dir)
+  def probe_script(observed_path)
     <<~RUBY
       require "json"
       require "minitest/autorun"
