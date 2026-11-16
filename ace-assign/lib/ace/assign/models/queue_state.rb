@@ -174,9 +174,10 @@ module Ace
         # retried work do not defeat recovery). Eligibility never
         # reinterprets the aggregate: the failed history stays failed; the
         # pending linked retry is the owner's explicit re-entry decision.
-        # Pending non-retry work before the retry point means the queue is
-        # not simply "failed step retried, downstream waiting" and defeats
-        # eligibility.
+        # Pending work that is not a linked retry — including an unlinked
+        # retry of a done step — sorting at or before the retry point means
+        # the queue is not simply "failed step retried, downstream waiting"
+        # and defeats eligibility.
         #
         # @return [Boolean]
         def recovery_eligible?
