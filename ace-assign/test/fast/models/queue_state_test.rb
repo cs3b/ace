@@ -723,6 +723,22 @@ class QueueStateTest < AceAssignTestCase
     refute state.recovery_eligible?
   end
 
+  def test_recovery_eligible_with_unlinked_pending_retry_after_retry
+    # Positive control for the unlinked-retry boundary: an unlinked retry
+    # of a done step sorting strictly after the first pending linked retry
+    # is downstream work and does not defeat eligibility.
+    steps = [
+      make_step(number: "010", name: "done-step", status: :done),
+      make_step(number: "020", name: "failed-step", status: :failed),
+      make_step(number: "040", name: "linked-retry", status: :pending, added_by: "retry_of:020"),
+      make_step(number: "050", name: "unlinked-retry", status: :pending, added_by: "retry_of:010")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert state.recovery_eligible?
+  end
+
   def test_recovery_ineligible_with_pending_retry_of_done_step
     steps = [
       make_step(number: "010", name: "first", status: :done),
