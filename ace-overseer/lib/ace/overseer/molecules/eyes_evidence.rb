@@ -29,8 +29,12 @@ module Ace
 
           # A user prompt in the current branch followed by an assistant
           # completed assistant turn before the eyes entry proves more than
-          # an unrelated Herdr activity transition. Reject an intervening
-          # user turn or an assistant error during initialization.
+          # an unrelated Herdr activity transition. An intervening user turn
+          # (a wake or queued delivery injected mid-turn, possibly before the
+          # first assistant completion) does not invalidate observation by
+          # itself: it requires a subsequent completed assistant turn plus a
+          # binding-known healthy snapshot (recovery semantics below). An
+          # assistant error during initialization still fails closed.
           prefix = branch[0...eye_index]
           prompt_index = prefix.rindex do |entry|
             message = entry.is_a?(Hash) && entry["type"] == "message" ? entry["message"] : nil
@@ -69,7 +73,15 @@ module Ace
             end
             message = entry.is_a?(Hash) && entry["type"] == "message" ? entry["message"] : nil
             next unless message.is_a?(Hash)
-            return false if message["role"] == "user"
+            if message["role"] == "user"
+              # Continue the scan instead of rejecting outright: readiness
+              # then needs a completed assistant turn AFTER this user turn
+              # so the recovery rule can validate the current-binding
+              # healthy snapshot. Without that later proof the scan stays
+              # fail-closed (complete remains false at the eyes entry).
+              complete = false
+              next
+            end
             next unless message["role"] == "assistant"
             if message["stopReason"] == "stop"
               complete = true
