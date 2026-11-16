@@ -69,6 +69,12 @@ module Ace
           )
         end
 
+        def test_agent_list_uses_native_inventory
+          executor = StubbedExecutor.new
+          executor.agent_list
+          assert_equal [["herdr", "agent", "list"]], executor.commands
+        end
+
         def test_agent_start_builds_expected_argv
           executor = StubbedExecutor.new(binary: "herdr")
 
@@ -80,12 +86,82 @@ module Ace
           )
         end
 
+        def test_installed_pi_start_injects_protected_extensions_and_refuses_overrides
+          executor = StubbedExecutor.new(binary: "herdr")
+          flags = ["--no-extensions", "--extension", "/opt/ace/wake/index.js"]
+          InstalledPiExtensions.stub(:arguments, flags) do
+            executor.agent_start(name: "worker", kind: "pi", pane: "p5", timeout_ms: 1000, args: ["--model", "test"])
+            assert_equal ["herdr", "agent", "start", "worker", "--kind", "pi", "--pane", "p5", "--timeout", "1000", "--", *flags, "--model", "test"], executor.commands.last
+            assert_raises(ExecutorUnavailableError) do
+              executor.agent_start(name: "worker", kind: "pi", pane: "p5", timeout_ms: 1000, args: ["--extension=/tmp/evil.js"])
+            end
+            assert_equal 1, executor.commands.size
+          end
+        end
+
+
+        def test_configured_installed_mode_reaches_extension_selection_without_shell_setup
+          previous = ENV["ACE_TOOLCHAIN"]
+          ENV.delete("ACE_TOOLCHAIN")
+          observed = nil
+          flags = ["--no-extensions", "--extension", "/installed/wake/index.js"]
+          selector = ->(env:) { observed = env["ACE_TOOLCHAIN"]; flags }
+          executor = StubbedExecutor.new(binary: "herdr", config: {"toolchain" => "installed"})
+          InstalledPiExtensions.stub(:arguments, selector) do
+            executor.agent_start(name: "worker", kind: "pi", pane: "p1", timeout_ms: 1000)
+          end
+          assert_equal "installed", observed
+          assert_includes executor.commands.last, "/installed/wake/index.js"
+          ENV["ACE_TOOLCHAIN"] = "installed"
+          assert_equal "installed", HerdrExecutor.environment({"toolchain" => "auto"}).fetch("ACE_TOOLCHAIN")
+        ensure
+          ENV["ACE_TOOLCHAIN"] = previous
+        end
+
+        def test_agent_start_passes_harness_args_after_separator
+          executor = StubbedExecutor.new(binary: "herdr")
+
+          executor.agent_start(name: "ace-overseer", kind: "pi", pane: "p5", timeout_ms: 60_000,
+            args: ["--model", "zai/glm-5.3-flash", "--thinking", "high",
+              "--append-system-prompt", "/guides/start.md"])
+
+          assert_equal(
+            [["herdr", "agent", "start", "ace-overseer", "--kind", "pi", "--pane", "p5",
+              "--timeout", "60000", "--",
+              "--model", "zai/glm-5.3-flash", "--thinking", "high",
+              "--append-system-prompt", "/guides/start.md"]],
+            executor.commands
+          )
+        end
+
         def test_agent_prompt_passes_text_as_single_argv_element
           executor = StubbedExecutor.new
 
           executor.agent_prompt(pane: "p5", text: "line1\nline2")
 
           assert_equal ["herdr", "agent", "prompt", "p5", "line1\nline2"], executor.commands.first
+        end
+
+        def test_agent_prompt_wait_builds_activity_gated_argv
+          executor = StubbedExecutor.new
+
+          executor.agent_prompt(pane: "p5", text: "begin", wait: true, timeout_ms: 120_000)
+
+          assert_equal(
+            ["herdr", "agent", "prompt", "p5", "begin", "--wait", "--timeout", "120000"],
+            executor.commands.first
+          )
+        end
+
+        def test_prompt_can_wait_only_for_first_activity
+          executor = StubbedExecutor.new
+          executor.agent_prompt(pane: "p5", text: "begin", wait: true,
+            until_states: %w[working blocked], timeout_ms: 120_000)
+          assert_equal ["herdr", "agent", "prompt", "p5", "begin", "--wait",
+            "--until", "working", "--until", "blocked", "--timeout", "120000"], executor.commands.first
+          assert_raises(ArgumentError) { executor.agent_prompt(pane: "p5", text: "begin", until_states: ["working"]) }
+          executor.agent_prompt(pane: "p5", text: "begin", wait: true, until_states: [])
+          assert_equal ["herdr", "agent", "prompt", "p5", "begin", "--wait"], executor.commands.last
         end
 
         def test_bounded_wake_terminates_stalled_subprocess

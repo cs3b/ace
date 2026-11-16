@@ -5,11 +5,15 @@ require_relative "../molecules/install_manifest_loader"
 require_relative "../molecules/key_provisioner"
 require_relative "../molecules/role_verifier"
 require_relative "../molecules/gemset_provisioner"
+require_relative "../molecules/extension_provisioner"
 require_relative "../molecules/hitl_routes"
 require_relative "../molecules/caller_authorizer"
 require_relative "../atoms/topology_schema"
+require "ace/support/cli/toolchain"
 require "open3"
 require "yaml"
+require "json"
+require "fileutils"
 require "date"
 
 module Ace
@@ -85,6 +89,7 @@ module Ace
         #   as install/prepare
         def call
           manifest = Molecules::InstallManifestLoader.load(path: manifest_path, platform: platform)
+          @runtime_gem_home = manifest["gemset"]["gems"].empty? ? nil : manifest["gemset"]["gem_home"]
           entries = manifest["accounts"].to_h { |a| [a["username"], @account_lookup.call(a["username"])] }
           executors = target_executors(manifest, entries)
 
@@ -99,7 +104,8 @@ module Ace
             "overseer" => check_overseer(manifest),
             "adapters" => check_adapters(manifest, executors),
             "tools" => check_tools(manifest, executors),
-            "gems" => check_gems(manifest)
+            "gems" => check_gems(manifest),
+            "extensions" => check_extensions(manifest, entries)
           }
           flat = checks.values.flatten(1)
           {
@@ -195,9 +201,8 @@ module Ace
         # verified readiness. Protocol instructions are resolved with
         # ace-nav from every declared project root (the execution
         # contexts the executor works in); a role that fails resolution
-        # is a failed check, an environment without the resolver
-        # reports unknown (offline verifier posture, like network
-        # remotes) and does not block.
+        # is a failed check. In auto mode a missing resolver reports unknown;
+        # installed mode requires the installed executable and fails closed.
         def check_roles(manifest)
           verifier = Molecules::RoleVerifier.new(
             account_lookup: @account_lookup, group_source: @group_source
@@ -248,6 +253,8 @@ module Ace
             "'#{instructions}'; not probed by the read-only verifier"] if unresolved_resolver
 
           [PASS, nil]
+        rescue Ace::Support::Cli::Toolchain::Error => e
+          [FAIL, "ACE toolchain error: #{e.message}"]
         end
 
         def resolution_error(result)
@@ -255,20 +262,36 @@ module Ace
           detail ? detail : "ace-nav exited with status #{result['status']}"
         end
 
-        # Same binary choice the executor's resolver makes
-        # (Ace::Coworker::Molecules::InstructionResolver): the
-        # project's binstub when present, otherwise the PATH lookup.
-        # A privileged installer never executes repository-controlled
-        # binstubs (same trust posture as the LAB-1 symlink refusals):
-        # under root only the PATH-installed resolver is used.
+        # Match the executor's resolver: installed mode always resolves the
+        # installed launcher, and root never executes repository binstubs.
         def nav_binary(project_root)
+          if @runtime_gem_home
+            launcher = File.join(@runtime_gem_home, "bin", "ace-nav")
+            unless File.executable?(launcher)
+              raise Ace::Support::Cli::Toolchain::Error, "target runtime ace-nav launcher unavailable: #{launcher}"
+            end
+            return launcher
+          end
+          return Ace::Support::Cli::Toolchain.executable("ace-nav") if Ace::Support::Cli::Toolchain.installed?
+
           binstub = File.join(project_root, "bin", "ace-nav")
           use_binstub = !Process.uid.zero? && File.executable?(binstub)
           use_binstub ? binstub : "ace-nav"
         end
 
+        def nav_environment
+          return Ace::Support::Cli::Toolchain.child_environment unless @runtime_gem_home
+
+          ENV.keys.grep(/\ABUNDLER?_/).to_h { |key| [key, nil] }.merge(
+            "RUBYOPT" => nil, "RUBYLIB" => nil, "ACE_TOOLCHAIN" => "installed",
+            "GEM_HOME" => @runtime_gem_home, "GEM_PATH" => @runtime_gem_home,
+            "PATH" => [File.dirname(Gem.ruby), File.join(@runtime_gem_home, "bin"),
+                       ENV.fetch("PATH", "")].join(File::PATH_SEPARATOR)
+          )
+        end
+
         def run_nav(argv, cwd)
-          out, err, status = Open3.capture3(*argv, chdir: cwd)
+          out, err, status = Open3.capture3(nav_environment, *argv, chdir: cwd)
           {"status" => status.success? ? "ok" : (status.exitstatus || "signal #{status.termsig}"),
            "out" => out, "err" => err}
         rescue Errno::ENOENT
@@ -573,7 +596,12 @@ module Ace
 
           gem_home = gemset["gem_home"]
           runtime_reason = gem_runtime_reason(gem_home)
-          provisioner = Molecules::GemsetProvisioner.new(runner: @runner)
+          # All probes below are read-only and overlap heavily across root
+          # dependency graphs. Reuse identical command results only within
+          # this verification pass; a later call always reads the runtime again.
+          probes = {}
+          read_once = ->(argv) { probes.fetch(argv) { probes[argv] = @runner.call(argv) } }
+          provisioner = Molecules::GemsetProvisioner.new(runner: read_once)
           gems.map do |gem|
             if runtime_reason
               next {"gem" => gem["name"], "version" => gem["version"], "gem_home" => gem_home,
@@ -583,18 +611,185 @@ module Ace
             kind, versions_or_message = provisioner.runtime_versions(
               name: gem["name"], gem_home: gem_home
             )
-            reason = case kind
-            when :unknown, :failed then versions_or_message
-            when :ok then gem_version_reason(gem, versions_or_message, gem_home)
-            end
-            status = case kind
-            when :ok then reason ? FAIL : PASS
-            when :unknown then UNKNOWN
-            else FAIL
+            status, reason = if kind != :ok
+              [kind == :unknown ? UNKNOWN : FAIL, versions_or_message]
+            else
+              verify_present_gem(provisioner, gem, versions_or_message, gem_home)
             end
             {"gem" => gem["name"], "version" => gem["version"], "gem_home" => gem_home,
              "status" => status, "reason" => reason}
           end
+        end
+
+        # A gem whose exact declared version is present must ALSO prove
+        # (1) its runtime dependency closure resolves in the target
+        # runtime — a gem listed in `gem list` with a missing
+        # transitive dependency is NOT ready (task 8xs.t.pu0.0) — and
+        # (2) no NEWER version sits beside the declared one: RubyGems
+        # activates the highest installed version, so a newer sibling
+        # would silently take over the runtime's CLI.
+        def verify_present_gem(provisioner, gem, versions, gem_home)
+          reason = gem_version_reason(gem, versions, gem_home)
+          return [FAIL, reason] if reason
+
+          bundle = provisioner.bundle_status(name: gem["name"], version: gem["version"], gem_home: gem_home)
+          return [bundle.first == :ok ? PASS : FAIL, bundle.last] if bundle
+
+          newer_kind, newer_or_message = provisioner.newer_versions(
+            name: gem["name"], declared_version: gem["version"], gem_home: gem_home
+          )
+          if newer_kind != :ok
+            return [newer_kind == :unknown ? UNKNOWN : FAIL, newer_or_message]
+          end
+          unless newer_or_message.empty?
+            return [FAIL,
+              "gem '#{gem["name"]}' has newer version(s) #{newer_or_message.join(", ")} beside " \
+                "the declared #{gem["version"]} in '#{gem_home}'; the newer version would take " \
+                "over CLI activation; rerun ace-lab install"]
+          end
+
+          closure_kind, closure_or_message = provisioner.closure_failures(
+            name: gem["name"], version: gem["version"], gem_home: gem_home
+          )
+          return [closure_kind == :unknown ? UNKNOWN : FAIL, closure_or_message] if closure_kind != :ok
+          return [FAIL, closure_or_message.join("; ")] unless closure_or_message.empty?
+
+          [PASS, nil]
+        end
+
+        # Declared harness extension projections (task 8xs.t.pu0.0):
+        # re-derived from the same receipts and installed gem trees the
+        # provisioner converges (shared ExtensionProjection helpers) —
+        # the receipt must name the declared gem at its exact declared
+        # version, every projected file must match the installed gem's
+        # handbook/extensions content, the destination must not escape
+        # the extensions directory through a symlinked component, and
+        # the projected files must grant the declared account read.
+        def check_extensions(manifest, entries)
+          gemset = manifest["gemset"]
+          gemset["extensions"].map do |entry|
+            declared = gemset["gems"].find { |gem| gem["name"] == entry["gem"] }
+            reason = if declared.nil?
+              "extension source gem '#{entry["gem"]}' is not declared in the gemset"
+            else
+              extension_reason(entry, declared, gemset["gem_home"], entries[entry["account"]])
+            end
+            {"extension" => entry["gem"], "gem" => entry["gem"], "path" => entry["path"],
+             "account" => entry["account"], "status" => reason ? FAIL : PASS, "reason" => reason}
+          end
+        end
+
+        def extension_reason(entry, declared, gem_home, account_entry)
+          source_root = Molecules::ExtensionProjection.gem_source_root(
+            gem_home, entry["gem"], declared["version"]
+          )
+          return "gem '#{entry["gem"]}' #{declared["version"]} is not installed with a " \
+            "handbook/extensions tree in '#{gem_home}'; rerun ace-lab install" if source_root.nil?
+
+          if ENV["ACE_TOOLCHAIN"] == "installed"
+            begin
+              Molecules::ExtensionProjection.validate_protected_root!(source_root)
+              Molecules::ExtensionProjection.validate_protected_files!(entry["path"],
+                [Molecules::ExtensionProjection::RECEIPT_NAME])
+            rescue Ace::Lab::Error => e
+              return "#{e.message}; rerun ace-lab install"
+            end
+          end
+          receipt_path = File.join(entry["path"], Molecules::ExtensionProvisioner::RECEIPT_NAME)
+          unless File.file?(receipt_path)
+            return "extension projection receipt '#{receipt_path}' is missing; rerun ace-lab install"
+          end
+
+          begin
+            receipt = JSON.parse(File.read(receipt_path))
+          rescue JSON::ParserError
+            return "extension projection receipt '#{receipt_path}' is not valid JSON; rerun ace-lab install"
+          rescue Errno::EACCES, Errno::ENOENT
+            return "extension projection receipt '#{receipt_path}' is not readable; " \
+              "rerun ace-lab install"
+          end
+          unless Molecules::ExtensionProjection.valid_receipt?(receipt)
+            return "extension projection receipt '#{receipt_path}' has invalid files; rerun ace-lab install"
+          end
+          if receipt["gem"] != entry["gem"] || receipt["version"] != declared["version"]
+            return "extension projection at '#{entry["path"]}' was projected from " \
+              "'#{receipt["gem"]} #{receipt["version"]}' but the manifest declares " \
+              "'#{entry["gem"]} #{declared["version"]}'; rerun ace-lab install"
+          end
+
+          expected = Molecules::ExtensionProjection.source_files(source_root)
+          listed = receipt.fetch("files", [])
+          if listed.sort != expected.keys.sort
+            return "extension projection at '#{entry["path"]}' lists different files than " \
+              "gem '#{entry["gem"]}' #{declared["version"]} carries; rerun ace-lab install"
+          end
+
+          # A destination that escapes the extensions directory through
+          # a symlinked component is refused before any comparison (the
+          # same validate_destination posture convergence applies).
+          begin
+            expected.each_key do |relative|
+              Molecules::ExtensionProjection.validate_destination!(entry["path"], relative)
+            end
+            if ENV["ACE_TOOLCHAIN"] == "installed"
+              Molecules::ExtensionProjection.validate_protected_files!(source_root, expected.keys)
+              Molecules::ExtensionProjection.validate_protected_files!(entry["path"],
+                expected.keys + [Molecules::ExtensionProjection::RECEIPT_NAME])
+            end
+          rescue Ace::Lab::Error => e
+            return "#{e.message}; rerun ace-lab install"
+          end
+
+          mismatch = expected.find do |relative, source|
+            target = File.join(entry["path"], relative)
+            !File.file?(target) || !FileUtils.compare_file(source, target)
+          end
+          return "extension projection file '#{mismatch.first}' differs from gem " \
+            "'#{entry["gem"]}' #{declared["version"]}; rerun ace-lab install" if mismatch
+
+          # Declared-account readability (stat-based — the verifier
+          # does not run as the declared account): a projected file is
+          # readable when it is world-readable, or owner-readable AND
+          # owned by the declared account's uid.
+          unreadable = expected.keys.find do |relative|
+            unreadable_reason(File.join(entry["path"], relative), account_entry)
+          end
+          return "extension projection file '#{unreadable}' is not readable by the declared " \
+            "account '#{entry["account"]}'; rerun ace-lab install" if unreadable
+
+          directories = [entry["path"]] + expected.keys.flat_map do |relative|
+            segments = relative.split("/")[0...-1]
+            segments.each_index.map { |i| File.join(entry["path"], *segments[0..i]) }
+          end
+          if ENV["ACE_TOOLCHAIN"] == "installed"
+            parent = File.dirname(entry["path"])
+            loop do
+              directories << parent
+              break if parent == "/"
+              parent = File.dirname(parent)
+            end
+          end
+          inaccessible = directories.uniq.find do |dir|
+            stat = lstat(dir)
+            !stat || !stat.directory? || stat.symlink? ||
+              ((stat.mode & 0o001).zero? && !((stat.mode & 0o100) != 0 && account_entry && stat.uid == account_entry.uid))
+          end
+          return "extension projection directory '#{inaccessible}' is not traversable by the declared account '#{entry["account"]}'" if inaccessible
+
+          nil
+        rescue SystemCallError => e
+          "extension projection at '#{entry["path"]}' cannot be inspected (#{e.class.name}); rerun ace-lab install"
+        end
+
+        def unreadable_reason(path, account_entry)
+          stat = lstat(path)
+          return true if stat.nil? || !stat.file? || stat.symlink?
+
+          mode = stat.mode & 0o777
+          return false if (mode & 0o004) != 0 # world-readable
+          return false if (mode & 0o400) != 0 && account_entry && stat.uid == account_entry.uid
+
+          true
         end
 
         def gem_version_reason(gem, versions, gem_home)

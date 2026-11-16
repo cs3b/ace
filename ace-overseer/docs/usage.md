@@ -10,14 +10,15 @@ ace-docs:
 # Usage
 
 > **State owner:** `.ace-tasks/_overseer/` (private, gitignored task folder
-> reached via `ace-task --in _overseer`) and `.ace-wt/` (one worktree per
+> reached via `ace-task list --in _overseer`) and `.ace-wt/` (one worktree per
 > project task). Assignment plans live in `.ace-local/assign/` and are not
 > copied here. See [docs/lab-flow.md](../../docs/lab-flow.md).
 
 ## Command Surface
 
-Local work uses five primary commands (`projects` lists configured lab projects):
+Local work uses six primary commands (`projects` lists configured lab projects):
 
+- `ace-overseer start` - start or reuse the project overseer session from configuration.
 - `ace-overseer work-on` - prepare a worktree, assignment, and terminal.
 - `ace-overseer handoff` - hand the task worktree to the next role in the prepared sequence.
 - `ace-overseer process-reports` - interpret ace-hitl reports and continue the queue.
@@ -28,6 +29,235 @@ Local work uses five primary commands (`projects` lists configured lab projects)
 launcher are removed in L1 and are not normal paths. Status and prune read
 local assignment/task/worktree/Git state only; there is no journal, attempt or
 authority execution model. tmux and Herdr are transports, never state owners.
+
+## `ace-overseer start`
+
+Run `ace-overseer start` at a shell in the Lab's existing Herdr `overseer`
+space. The command becomes the Lab's Pi agent directly in that same terminal
+and cwd, without any Herdr environment, agent, owner or layout preflight. The agent receives the packaged Lab guide
+and a first-turn prompt to delegate configuration of commissioned projects
+using installed CLI, skills and normal configuration editing.
+
+No local start YAML is required for first run. The packaged bootstrap profile
+is `pi`, `zai/glm-5.3-flash`, thinking `high`, in Lab scope. An explicit start
+section overrides bootstrap and is validated without fallback. For an
+explicit project start use:
+
+```yaml
+# .ace/overseer/config.yml (project tier of the cascade)
+start:
+  scope: project            # project | lab
+  profile: overseer-default # reference into the profiles map below
+  instructions: wfi://overseer/start  # handbook source (or absolute file path)
+profiles:
+  overseer-default:
+    harness: pi
+    model: zai/glm-5.3-flash
+    thinking: high
+```
+
+| Option | Purpose |
+|--------|---------|
+| `--dry-run` | Show the start plan; no session, no sync, no model call |
+| `--format` | `table` (default) or `json` |
+| `--reconcile` | Explicitly reconcile project children after the agent configures the Lab; never restart the coordinator |
+| `--scope` | Explicit `lab` or `project` role; an unconfigured bare start bootstraps the Lab |
+
+Behavior:
+
+- The project root is canonical: a subdirectory, a symlinked checkout, and a
+  linked worktree of one repository resolve to the SAME owner, so one project
+  never runs two whole-project overseers.
+- Session identity is Herdr's: the tab/pane label `overseer-<project>` on the
+  caller's herdr workspace. A live owner pane is REUSED (`status: reused`); a
+  live pane whose cwd resolves elsewhere is a conflict (`status: blocked`,
+  never taken over); a dead owner pane is replaced and the new identity is
+  reported (`replaced_pane`).
+- The guide resolves through the normal handbook chain (`wfi://` sources via
+  the project's `ace-nav`; absolute paths verbatim) and boots the harness
+  agent as standing instructions with the configured profile. The `ace-nav`
+  binary follows the repo toolchain policy: auto mode prefers the project's
+  `bin/` binstub for a NON-ROOT caller and falls back to PATH, while
+  `ACE_TOOLCHAIN=installed`
+  always uses the installed gem launcher — a checkout inside the project is
+  data, never the runtime source. Because
+  `herdr agent start` success only means the interactive agent is ready for
+  input, the start submits a first-turn prompt right after the agent starts —
+  the session actually begins its first turn (state read, `/eyes` arming).
+  Herdr's activity gate (`agent prompt --wait`) only confirms working
+  activity. Readiness also requires the completed first turn and fresh,
+  healthy eyes evidence tied to the current live Pi process and session. A
+  delivery failure after a started agent does not remove that agent:
+  the report stays `started` with `prompt_failed: true` and an uncertain
+  delivery warning. A later start never re-sends the prompt solely because a
+  reused agent is idle or done: either state can follow a delivered prompt.
+  A healthy reused session can become ready once its current observation is
+  verified; a blocked agent is never interrupted. Process identity evidence
+  currently supports Linux only; other systems remain unconfirmed.
+- The report carries `status` (`started|reused|blocked|dry_run`), `scope`,
+  `root`, `label`, `workspace`, `pane`, `agent`, `profile`, `instructions`
+  (`source` + resolved `path`) and a `message`. Exit 0 only for a ready
+  start/reuse (dry-run included); a blocked start is a CLI error naming the concrete invalid configuration
+  or unavailable capability.
+- The started overseer coordinates and delegates (guide:
+  `wfi://overseer/start`); it never substitutes for a missing coworker.
+
+### Project-local bundles
+
+In auto mode each project owns its Gemfile/lock and binstubs. Child starts
+clear parent Bundler/Ruby injection and select the project's bundle.
+
+Explicit `ACE_TOOLCHAIN=installed` is preserved instead: the installed
+Toolchain launcher and gem closure start the child without reading its
+Gemfile or executing its binstub. Missing installed dependencies fail visibly;
+there is no fallback to checkout code. Terminal backend selection does not
+change toolchain mode.
+
+The lab overseer delegates bundle/configuration preparation to a lab worker;
+it never edits the project's binstub or installs gems itself. Follow
+`wfi://overseer/bootstrap-delegation` for the task, worker, independent
+verification and observed completion cycle. `ace-coworker start` prints a
+brief; a separate Herdr agent launch and first prompt are required.
+
+### Lab scope (8xs.t.pu0.a)
+
+`scope: lab` in the LAB coordination directory's own `.ace/overseer/config.yml`
+selects the Lab role. Bare `start` launches the foreground harness;
+`start --reconcile` is the explicit tool the agent uses after configuring its
+projects. Reconciliation manages project children without restarting or probing
+the Lab coordinator. The older full orchestration operation remains available
+explicitly through `start --scope lab`:
+
+
+- The project list and CANONICAL locations come from the existing ace-lab
+  topology (`topology.projects` id/path, read internally — the public
+  projection keeps its no-paths allowlist; locations are never derived from
+  an id/label/repo name). The lab root is a coordination directory with its
+  own `_overseer`; a directory declaring itself as both lab and project is
+  refused, and a project whose own cascade declares `scope: lab` is refused
+  per-project (a nested lab start never recurses). An unreadable topology
+  (missing or unparseable `.ace/lab/config.yml`) is a blocked start with
+  the concrete cause.
+- The lab creates/reuses its own herdr space (`overseer`, reserved for the Lab) and boots or
+  reuses the lab's OWN overseer session there (label `overseer-<lab-root>`,
+  cwd at the lab root, the lab guide as standing instructions, first-turn
+  prompt included) — the lab-start instructions always reach a real agent,
+  and an empty configured project list still runs the lab overseer (idle).
+- EACH project then starts or is found through its own bundle and the SAME operation as a
+  standalone start (its own cascade, root, and session identity) in its OWN
+  herdr space, titled by its topology id (for example `ace`) and
+  created/reused by title by the lab flow — project sessions are isolated
+  from each other and from the lab overseer, never share one space, and
+  never re-resolve the caller's ambient workspace (a plain terminal without
+  a herdr pane works). The per-project report carries its space id; a live
+  session found in another workspace is reused and reports that workspace
+  without creating an empty space. herdr spaces are flat (no parent/child
+  nesting): the lab context owns the per-project spaces by creating and
+  reusing them from this one start flow.
+- Statuses: `ready` (all projects started/reused AND every first turn
+  completed with live, healthy eyes — the lab overseer's included; an empty configured
+  list is a valid idle lab once its own session is initialized), `partial`
+  (an unhealthy project — or a session whose first turn failed or stays
+  unconfirmed — is reported with its concrete reason while healthy projects
+  run — never false success), `blocked` (unreadable topology / conflicting
+  roles). Repeated start reuses live sessions and never closes manual panes.
+  A reused session remains unconfirmed without trustworthy first-turn and
+  current-process observation evidence. No first prompt is re-sent automatically.
+- `--dry-run` lists the plan (space + per-project would_start) and creates
+  nothing. The report carries per-project results (`projects`), the count,
+  and the lab-level readiness; exit 0 for ready, non-zero for partial and
+  blocked. The lab guide (`wfi://overseer/lab-start`) binds the lab
+  overseer to cross-project coordination, delegation to project overseers,
+  and per-project escalation.
+
+## `ace-overseer observe`
+
+Read-only standing observation the started overseer's eyes poll (task
+8xs.t.pu0.3). The projection merges local source classes, each read
+from its state owner — never a second task/assignment state:
+
+- HITL events (semantic revisions; reports/questions toward this owner),
+- project tasks and private `_overseer` tasks (`ace-task`),
+- worktrees (`ace-git-worktree`),
+- coworker availability and assignment progress (`ace-coworker` probe over the
+  `ace-assign` inventory; live/stale judged by existing run identifiers —
+  commissioned assignment ids — never pane names),
+- configured project Overseer session states from `ace-lab` project locations
+  and Herdr. Session activity is a wake signal, not proof that project eyes
+  are armed; inspect the session for that evidence.
+
+Every row carries a stable `key` and a `revision` that changes only when the
+owner's data changes: identical state projects identical revisions (healthy
+silence consumes zero model turns), and a real change wakes the observer once.
+A failing source degrades ONLY itself — it contributes a `source-health` row
+whose revision is keyed by the failure class (an identical repeated failure
+never re-wakes; a new failure mode wakes once) while the healthy sources keep
+projecting. Recovery revises the same row to `ok` and wakes the observer
+even if the work is unchanged. `sources` maps each source to
+`ok`/`degraded`. After a restart,
+pending revisions reconcile before new work is chosen, so a report that
+arrived during the overseer's absence is recognized exactly once.
+
+### Remote issue and PR observation
+
+Configure the observed pull requests in the same cascade (task 8xs.t.pu0.4)
+— the project's own declarations, never a scan of every accessible account:
+
+```yaml
+# .ace/overseer/config.yml
+observe:
+  remote:
+    issues:
+      - server: forgejo-lab  # the configured project repository
+    pull_requests:
+      - server: github-cs3b   # configured git server (ace-git ServerRegistry)
+        number: 398
+```
+
+Each configured issue source observes the selected repository's open issues
+as one collection. New, changed and closed issues change its semantic
+revision, while reordered identical results do not. Read the current issue
+before acting. The revision covers issue identity, title, state, author, URL
+and available labels; issue comments are not observed by this source. A
+listing with more than 500 open issues, an unsupported
+provider, or an authentication failure degrades the source visibly rather
+than treating a partial or unavailable list as complete. Session credentials
+must be available to the observation command for the duration of observation.
+Currently the Forgejo provider implements issue listing; GitHub does not.
+The Forgejo listing does not currently expose labels to this observation.
+
+Rows project through the EXISTING forge provider adapters (Forgejo and
+GitHub — `Ace::Git::Providers.for`; no separate HTTP client, no webhook
+service). Each configured PR contributes two rows: its lifecycle (`pr:` —
+new HEAD via `head_sha`, merge, close, reopen, title/draft) and its activity
+(`pr-activity:` — the sorted identity set of reviews and comments, so a new
+review, formal approval or comment revises once while re-ordered payloads and
+volatile counters never do). Row payloads carry the wake facts: forge, PR
+number/title, event kind, author and link. Technical polling of identical
+state projects identical revisions — zero model turns.
+
+A failing forge (401/403, rate limit, timeout, malformed payload) degrades
+only its source (`source-health` marker keyed by failure class: one wake per
+failure mode, never an empty healthy list); retry/backoff stays inside the
+provider adapters. After access returns, the source health revision wakes
+the observer. Remote data stays data: re-read the current
+state and evidence before any merge decision. CI check changes are
+information, never a merge gate.
+
+### Cold-cycle acceptance (8xs.t.pu0.e)
+
+`wfi://overseer/cold-cycle-acceptance` binds the end-to-end acceptance of
+the whole family: explicit preconditions (a fresh runtime from the
+PUBLISHED set — a missing dependency is a readiness failure, never a
+binstub fallback), the run's non-interference contract (the operator only
+answers decisions/OTP), the ONE identity axis every acceptance record
+captures (task → assignments/roles + auth leases → HITL case/suggestion/
+decision/lesson → PR+HEAD → head-bound review/tests → publish versions+
+digests → installed runtime paths + target-account result → record PR), the
+mandatory negative flow (refuse one install step after publish: no done, no
+record, correct escalation; resume the same cycle without re-publishing),
+and re-run idempotence (a start after closure re-publishes, re-delegates
+and re-applies nothing).
 
 ## `ace-overseer work-on`
 
@@ -136,9 +366,13 @@ Matching and outcome rules (enforced mechanically):
   it `done`, then continues with the next unblocked step (same
   `DependencyReadiness` gate as `work-on`): `ace-overseer handoff` for the
   next role when the family records a worktree, otherwise the `work-on`
-  gate. A refused continuation is reported as blocked with reasons. The
-  handoff outcome carries the actionable start command (the same one the
-  Handoff CLI prints); the window is ensured, the agent runs the command.
+  gate in local terminal mode. A refused continuation is reported as blocked
+  with reasons. Local handoff ensures the window and returns the start command.
+  With the Herdr backend, work-on and handoff start the actual executor with
+  an explicit environment and record its identity on the coworker commission.
+  Accepted reports retire that executor before continuation. A completed role
+  sequence does not close pending coordination steps. No authorization daemon
+  or isolated operating-system session is required.
 - A repeated delivery of an already-processed report is `duplicate`: the
   recorded result and existing allocation answer it; nothing re-runs
   (delivery repetition is never work repetition). A duplicate whose
@@ -348,3 +582,15 @@ ace-overseer prune --dry-run
 ace-overseer prune --yes
 ace-overseer prune --dry-run
 ```
+
+### Workspace names and foreground instructions
+
+Topology IDs reserve workspace titles for the commissioned lab projects.
+Reconciliation may reuse an existing workspace with that title, but never
+replaces its manual panes; project ownership is the stable overseer tab label
+plus canonical cwd, not the mutable terminal title. Ambiguous ownership blocks.
+
+Foreground bootstrap pins the two built-in start guides to their packaged
+files. An explicit custom instruction source remains configurable; missing
+files block before launching Pi. Project development dependencies do not select
+the operational runtime when installed mode is chosen.

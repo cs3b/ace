@@ -147,7 +147,7 @@ module Organisms
                        remote: File.join(dir, "origin.git"), label: nil, owner: nil,
                        hitl_adapters: [], dry_run: false}],
           project_add.calls
-        assert_equal true, report["verify"]["ready"]
+        assert_nil report["verify"]["ready"]
         assert_empty report["adapters"]
         assert_empty report["tools"]
         assert_equal "created", report["grants"]["status"]
@@ -193,7 +193,7 @@ module Organisms
 
         assert_equal true, report["ok"]
         assert_equal({"gem_home" => "/opt/lab/gems",
-          "gems" => [{"name" => "ace-lab", "version" => "0.13.0"}]}, report["gemset"])
+          "gems" => [{"name" => "ace-lab", "version" => "0.13.0"}], "extensions" => []}, report["gemset"])
       end
     end
 
@@ -403,6 +403,22 @@ module Organisms
       end
     end
 
+    def test_reinstall_accepts_declared_coordinator_grants
+      manifest = manifest_yaml("/tmp/install-coordinator") + "coordinator:\n  id: lab\n  path: /lab\n"
+      manifest = manifest.sub("[atlas, borealis]", "[atlas, borealis, lab]")
+      authorization = YAML.dump({"principals" => {"ace-overseer" => {"projects" => %w[atlas borealis lab]}}})
+      prepare = FakePrepare.new(OK_PREPARE)
+      project_add = FakeProjectAdd.new("atlas" => ok_project("atlas"), "borealis" => ok_project("borealis"))
+      with_install(manifest: manifest, authorization: authorization, prepare: prepare,
+        project_add: project_add) do |organism, _dir, auth_path|
+        report = organism.call
+        assert_equal true, report["ok"], report.inspect
+        assert_equal "exists", report["grants"]["status"]
+        assert_equal authorization, File.read(auth_path)
+        assert_equal %w[atlas borealis], project_add.calls.map { |call| call[:id] }
+      end
+    end
+
     def test_invalid_manifest_is_a_classified_error
       with_install(manifest: "---\nschema_version: 2\nmachine: lab01\n") do |organism|
         error = assert_raises(Ace::Lab::InvalidConfigurationError) do
@@ -535,14 +551,14 @@ module Organisms
     end
   end
 
-  def test_unexpected_verify_crash_is_a_classified_failed_stage_not_a_raw_error
-    with_install(verify: CrashingVerify.new) do |organism, _dir, _auth|
+  def test_successful_install_does_not_invoke_diagnostics
+    with_install(verify: CrashingVerify.new, prepare: FakePrepare.new(OK_PREPARE),
+      project_add: FakeProjectAdd.new("atlas" => ok_project("atlas"), "borealis" => ok_project("borealis"))) do |organism, _dir, _auth|
       report = organism.call
 
-      refute report["ok"]
-      assert_equal false, report["verify"]["ready"]
-      assert_equal "failed", report["verify"]["status"]
-      assert_match(/RuntimeError: boom from verify internals/, report["verify"]["message"])
+      assert report["ok"]
+      assert_nil report["verify"]["ready"]
+      assert_equal "not_run", report["verify"]["status"]
     end
   end
   end

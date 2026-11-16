@@ -5,6 +5,7 @@ require "open3"
 require "json"
 require "timeout"
 require_relative "bounded_process"
+require_relative "installed_pi_extensions"
 
 module Ace
   module Herdr
@@ -18,9 +19,31 @@ module Ace
         WAKE_OUTPUT_LIMIT = 65_536
         DEFAULT_PROBE_TIMEOUT_S = 60
 
-        def initialize(binary: DEFAULT_BINARY, process: BoundedProcess)
-          @binary = binary
+        def self.environment(config)
+          {"socket" => "HERDR_SOCKET_PATH", "native_config" => "HERDR_CONFIG_PATH", "toolchain" => "ACE_TOOLCHAIN"}
+            .each_with_object({}) do |(key, variable), environment|
+              next unless config.key?(key)
+              value = config.fetch(key)
+              unless value.is_a?(String) && !value.empty? && !value.include?("\0")
+                raise ExecutorUnavailableError, "invalid Herdr configuration: #{key}"
+              end
+              if key == "toolchain"
+                raise ExecutorUnavailableError, "toolchain must be auto or installed" unless %w[auto installed].include?(value)
+                value = "installed" if ENV["ACE_TOOLCHAIN"] == "installed"
+              end
+              environment[variable] = value
+            end
+        end
+
+        def initialize(binary: nil, process: BoundedProcess, config: nil)
+          config ||= Ace::Herdr.config
+          @binary = binary || config.fetch("binary", DEFAULT_BINARY)
+          @environment = self.class.environment(config)
           @process = process
+        end
+
+        def agent_list
+          run!([@binary, "agent", "list"])
         end
 
         # Probe the agent living in a pane (raises AgentNotFoundError when none)
@@ -33,7 +56,7 @@ module Ace
         # killed at the deadline and the timeout classifies as a retryable
         # pre-submission failure.
         def pane_get_bounded(pane, timeout_s: DEFAULT_PROBE_TIMEOUT_S)
-          result = @process.call([@binary, "pane", "get", pane], stdin_data: "",
+          result = @process.call(native_command([@binary, "pane", "get", pane]), stdin_data: "",
             timeout_s: timeout_s, output_limit: WAKE_OUTPUT_LIMIT)
           execution = ExecutionResult.new(
             stdout: result.stdout.strip, stderr: result.stderr.strip,
@@ -52,15 +75,34 @@ module Ace
 
         # Start an agent in a pane at an interactive shell prompt.
         # Success means the agent was detected and is ready for input.
-        def agent_start(name:, kind:, pane:, timeout_ms:)
-          run!([@binary, "agent", "start", name, "--kind", kind,
-            "--pane", pane, "--timeout", timeout_ms.to_s])
+        # `args` are harness passthrough arguments forwarded verbatim
+        # after `--` (e.g. pi's --model/--thinking/--append-system-prompt;
+        # the overseer start contract, 8xs.t.pu0.1).
+        def agent_start(name:, kind:, pane:, timeout_ms:, args: [], env_file: nil)
+          managed = kind == "pi" ? InstalledPiExtensions.arguments(env: ENV.to_h.merge(@environment)) : []
+          InstalledPiExtensions.reject_override!(args) unless managed.empty?
+          args = managed + args
+          cmd = [@binary, "agent", "start", name, "--kind", kind,
+            "--pane", pane, "--timeout", timeout_ms.to_s]
+          cmd += ["--env-file", env_file] if env_file
+          cmd += ["--", *args] unless args.empty?
+          run!(cmd)
         end
 
         # Submit a prompt to the agent in a pane (push delivery). herdr
-        # rejects blocked agents pre-send with agent_blocked.
-        def agent_prompt(pane:, text:)
-          run!([@binary, "agent", "prompt", pane, text])
+        # rejects blocked agents pre-send with agent_blocked. With
+        # wait: herdr's activity gate applies — a prompt sent from a
+        # non-working state must produce observed working/blocked
+        # activity before waiting for the requested state. With no explicit
+        # states the native default waits for idle, done or blocked.
+        def agent_prompt(pane:, text:, wait: false, timeout_ms: nil, until_states: nil)
+          raise ArgumentError, "until_states requires wait" if until_states && !wait
+
+          cmd = [@binary, "agent", "prompt", pane, text]
+          cmd += ["--wait"] if wait
+          Array(until_states).each { |state| cmd += ["--until", state] }
+          cmd += ["--timeout", timeout_ms.to_s] if timeout_ms
+          run!(cmd)
         end
 
         # A bounded, payload-free wake. The child deadline is managed by
@@ -68,7 +110,7 @@ module Ace
         # keep the inbox event lock through Open3.capture3 cleanup.
         def agent_prompt_bounded(pane:, text:, timeout_ms:)
           cmd = [@binary, "agent", "prompt", pane, text]
-          result = @process.call(cmd, stdin_data: "",
+          result = @process.call(native_command(cmd), stdin_data: "",
             timeout_s: timeout_ms / 1000.0, output_limit: WAKE_OUTPUT_LIMIT)
           execution = ExecutionResult.new(
             stdout: result.stdout.strip, stderr: result.stderr.strip,
@@ -233,6 +275,11 @@ module Ace
 
         private
 
+        def native_command(command)
+          return command if @environment.empty?
+          ["env", *@environment.map { |key, value| "#{key}=#{value}" }, *command]
+        end
+
         def run!(cmd)
           result = run(cmd)
           raise classify(result, cmd) unless result.success?
@@ -250,7 +297,7 @@ module Ace
         end
 
         def run(cmd)
-          stdout, stderr, status = Open3.capture3(*cmd)
+          stdout, stderr, status = Open3.capture3(*native_command(cmd))
           ExecutionResult.new(
             stdout: stdout.strip, stderr: stderr.strip,
             success: status.success?, exit_code: status.exitstatus || -1
@@ -260,7 +307,7 @@ module Ace
         end
 
         def run_raw_stdout(cmd)
-          stdout, stderr, status = Open3.capture3(*cmd)
+          stdout, stderr, status = Open3.capture3(*native_command(cmd))
           ExecutionResult.new(
             stdout: stdout, stderr: stderr.strip,
             success: status.success?, exit_code: status.exitstatus || -1

@@ -15,13 +15,13 @@ module Ace
         SCHEMA_VERSION = 1
         TOP_LEVEL_KEYS =
           %w[schema_version machine accounts directories keys roles projects grants
-             adapters tools gemset].freeze
+             adapters tools gemset session_runtime coordinator].freeze
         ENTRY_KEYS = {
           "accounts" => %w[username role create home],
           "directories" => %w[path owner mode],
           "keys" => %w[account type path],
           "roles" => %w[id account instructions],
-          "projects" => %w[id path remote label],
+          "projects" => %w[id path remote label environment_files],
           "adapters" => %w[id kind command config]
         }.freeze
         USERNAME_PATTERN = /\A[a-z_][a-z0-9_-]{0,31}\z/
@@ -31,9 +31,10 @@ module Ace
         DEFAULT_MODE = "0755"
         DEFAULT_KEY_TYPE = "ed25519"
         KEY_TYPES = [DEFAULT_KEY_TYPE].freeze
-        GEMSET_KEYS = %w[gem_home gems].freeze
+        GEMSET_KEYS = %w[gem_home gems extensions bin_dir].freeze
         GEM_KEYS = %w[name version].freeze
         GEM_NAME_PATTERN = /\A[A-Za-z0-9._-]+\z/
+        EXTENSION_KEYS = %w[gem path account].freeze
 
         class << self
           # @param document [Object] parsed YAML document
@@ -65,6 +66,7 @@ module Ace
             accounts = normalize_accounts(document["accounts"], os)
             usernames = accounts.map { |account| account["username"] }
             projects = normalize_projects(document["projects"])
+            coordinator = normalize_coordinator(document["coordinator"], projects)
 
             {
               "schema_version" => SCHEMA_VERSION,
@@ -74,14 +76,77 @@ module Ace
               "keys" => normalize_keys(document["keys"], accounts),
               "roles" => normalize_roles(document["roles"], usernames),
               "projects" => projects,
-              "grants" => normalize_grants(document["grants"], projects.map { |p| p["id"] }),
+              "coordinator" => coordinator,
+              "grants" => normalize_grants(document["grants"], projects.map { |p| p["id"] } + [coordinator&.fetch("id")].compact),
               "adapters" => normalize_adapters(document["adapters"]),
               "tools" => normalize_tools(document["tools"]),
-              "gemset" => normalize_gemset(document["gemset"])
+              "gemset" => normalize_gemset(document["gemset"], accounts.map { |a| a["username"] }),
+              "session_runtime" => normalize_session_runtime(document["session_runtime"])
             }
           end
 
           private
+
+          def normalize_coordinator(raw, projects)
+            return nil if raw.nil?
+            unless raw.is_a?(Hash) && (raw.keys - %w[id path environment_files]).empty? && (%w[id path] - raw.keys).empty? &&
+                raw["id"].is_a?(String) && ROLE_ID_PATTERN.match?(raw["id"]) &&
+                raw["path"].is_a?(String) && raw["path"].match?(%r{\A/lab(?:/[a-zA-Z0-9][a-zA-Z0-9_.-]*)?\z}) &&
+                File.expand_path(raw["path"]) == raw["path"] && !raw["path"].match?(/[[:cntrl:]]/)
+              raise_invalid "coordinator requires an id and canonical absolute path"
+            end
+            if projects.any? { |project| project["id"] == raw["id"] || project["path"] == raw["path"] }
+              raise_invalid "coordinator must be distinct from projects"
+            end
+            raw.key?("environment_files") ? raw.merge("environment_files" => normalize_environment_files(raw["environment_files"])) : raw.dup
+          end
+
+          def normalize_environment_files(raw)
+            return {} if raw.nil?
+            roles = %w[lab-overseer project-overseer worker verifier integrator second-captain]
+            unless raw.is_a?(Hash) && raw.all? { |role, path|
+              roles.include?(role) && path.is_a?(String) && path.start_with?("/") &&
+                File.expand_path(path) == path && !path.match?(/[[:cntrl:]]/)
+            }
+              raise_invalid "environment_files must map execution roles to canonical absolute paths"
+            end
+            raw.dup
+          end
+
+          def normalize_session_runtime(raw)
+            return nil if raw.nil?
+            keys = %w[node pi path provider model credentials]
+            unless raw.is_a?(Hash) && (raw.keys - keys - ["herdr"]).empty? && (keys - raw.keys).empty?
+              raise_invalid "session_runtime requires exactly node, pi, path, provider, model and credentials"
+            end
+            %w[node pi credentials].each do |key|
+              path = raw[key]
+              unless path.is_a?(String) && path.start_with?("/") && File.expand_path(path) == path && !path.match?(/[[:cntrl:]]/)
+                raise_invalid "session_runtime #{key} must be a canonical absolute path"
+              end
+            end
+            paths = raw["path"]
+            unless paths.is_a?(Array) && !paths.empty? && paths.uniq == paths && paths.all? { |path|
+              path.is_a?(String) && path.start_with?("/") && File.expand_path(path) == path && !path.match?(/[[:cntrl:]:]/)
+            }
+              raise_invalid "session_runtime path must contain unique canonical absolute directories"
+            end
+            %w[provider model].each do |key|
+              unless raw[key].is_a?(String) && raw[key].match?(%r{\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}\z})
+                raise_invalid "session_runtime #{key} is invalid"
+              end
+            end
+            if raw.key?("herdr")
+              endpoint = raw["herdr"]
+              unless endpoint.is_a?(Hash) && endpoint.keys.sort == %w[account socket] &&
+                  endpoint["account"].is_a?(String) && endpoint["account"].match?(/\A[a-z_][a-z0-9_-]*\z/) &&
+                  endpoint["socket"].is_a?(String) && endpoint["socket"].start_with?("/") &&
+                  File.expand_path(endpoint["socket"]) == endpoint["socket"] && !endpoint["socket"].match?(/[[:cntrl:]]/)
+                raise_invalid "session_runtime herdr requires an account and canonical socket path"
+              end
+            end
+            raw.transform_values { |value| value.is_a?(Array) ? value.map(&:dup) : value.dup }
+          end
 
           def raise_invalid(reason)
             raise Ace::Lab::InvalidConfigurationError,
@@ -228,7 +293,9 @@ module Ace
               remote = optional_string(entry, "projects", "remote")
               label = optional_string(entry, "projects", "label")
 
-              {"id" => id, "path" => path, "remote" => remote, "label" => label}
+              normalized = {"id" => id, "path" => path, "remote" => remote, "label" => label}
+              normalized["environment_files"] = normalize_environment_files(entry["environment_files"]) if entry.key?("environment_files")
+              normalized
             end.tap do |projects|
               duplicates_of(projects.map { |project| project["id"] }) do |_id|
                 raise_invalid_entry("projects", "id is declared more than once")
@@ -323,16 +390,22 @@ module Ace
             tools.map(&:strip).uniq
           end
 
-          # Target lab runtime and required gem set (gad.2 gap #1, owner
-          # spec 8xg.t.sbz.7): a sibling of `tools` declaring WHERE the
+          # Target lab runtime, required gem set and harness extension
+          # projections (gad.2 gap #1, owner spec 8xg.t.sbz.7; task
+          # 8xs.t.pu0.0): a sibling of `tools` declaring WHERE the
           # lab's gems must live (`gem_home`, converged as GEM_HOME/
-          # GEM_PATH) and WHICH gems at WHICH exact versions. Absent =
-          # no runtime declared, behavior unchanged. Names must be real
+          # GEM_PATH), WHICH gems at WHICH exact versions, and WHICH
+          # installed gems' handbook/extensions trees are projected
+          # into WHICH target extension directories. Absent = no
+          # runtime declared, behavior unchanged. Names must be real
           # gem names; versions must parse as exact Gem versions (the
           # same parser the runtime uses) — ranges and bare names are
-          # rejected so convergence is always exact-version.
-          def normalize_gemset(raw)
-            return {"gem_home" => nil, "gems" => []} if raw.nil?
+          # rejected so convergence is always exact-version. An
+          # extension entry must reference a declared gem and a
+          # declared account (the executor whose harness loads the
+          # projection) and carries an absolute target path.
+          def normalize_gemset(raw, usernames)
+            return {"gem_home" => nil, "gems" => [], "extensions" => []} if raw.nil?
             unless raw.is_a?(Hash)
               raise_invalid "gemset must be a mapping"
             end
@@ -347,7 +420,67 @@ module Ace
               raise_invalid "gemset gem_home is required and must be an absolute path"
             end
 
-            {"gem_home" => gem_home.strip, "gems" => normalize_gems(raw["gems"])}
+            normalized = {"gem_home" => gem_home.strip, "gems" => normalize_gems(raw["gems"]),
+              "extensions" => normalize_extensions(raw["extensions"], raw["gems"], usernames)}
+            if raw.key?("bin_dir")
+              bin_dir = required_string(raw, "gemset", "bin_dir")
+              raise_invalid "gemset bin_dir must be an absolute path" unless absolute_path?(bin_dir)
+              normalized["bin_dir"] = bin_dir
+            end
+            normalized
+          end
+
+          # Harness extension projections: each entry names a DECLARED
+          # gem (the projection source — the gem's handbook/extensions
+          # tree at its exact declared version), an absolute target
+          # path (the harness extension directory) and the declared
+          # account whose executor loads it. The manifest stays the
+          # single owner of the declaration; the projection itself is
+          # re-derived from the installed gem on every run.
+          def normalize_extensions(raw, gems, usernames)
+            entries = raw.nil? ? [] : raw
+            unless entries.is_a?(Array)
+              raise_invalid "gemset extensions must be a list"
+            end
+            entries.each_with_index do |entry, index|
+              unless entry.is_a?(Hash)
+                raise_invalid "gemset extensions entry ##{index} must be a mapping"
+              end
+              unknown = entry.keys - EXTENSION_KEYS
+              unless unknown.empty?
+                raise_invalid "gemset extensions entry ##{index} has unknown key '#{unknown.sort.first}'"
+              end
+            end
+
+            declared = (gems || []).filter_map do |gem|
+              gem.is_a?(Hash) && gem["name"].is_a?(String) ? gem["name"].strip : nil
+            end
+            entries.map do |entry|
+              gem = required_string(entry, "gemset extensions", "gem")
+              unless declared.include?(gem)
+                raise_invalid_entry("gemset extensions",
+                  "gem '#{gem}' must be declared in gemset gems before it can project an extension")
+              end
+
+              path = required_string(entry, "gemset extensions", "path")
+              unless absolute_path?(path)
+                raise_invalid_entry("gemset extensions", "path must be an absolute path")
+              end
+
+              account = required_string(entry, "gemset extensions", "account")
+              unless usernames.include?(account)
+                raise_invalid_entry("gemset extensions",
+                  "account must reference a declared account")
+              end
+
+              {"gem" => gem, "path" => path, "account" => account}
+            end.tap do |extensions|
+              duplicates_of(extensions.map { |extension| extension["path"] }) do |_path|
+                raise_invalid_entry("gemset extensions",
+                  "path is declared more than once — a duplicate projection path would overwrite " \
+                    "another entry's receipt")
+              end
+            end
           end
 
           def normalize_gems(raw)
@@ -401,7 +534,7 @@ module Ace
             unless value.is_a?(String) && !value.strip.empty?
               raise_invalid_entry(section_name, "#{field} is required and must be a non-empty string")
             end
-            value
+            value.strip
           end
 
           def normalize_mode(raw)

@@ -62,6 +62,48 @@ module Ace
           assert_equal :incomplete, snapshot.completion_verdict
           assert_includes snapshot.incomplete_reasons.join("; "), "active step"
         end
+
+        def test_snapshot_carries_recovery_eligibility
+          eligible = CoworkerFixture.status_json(state: "failed", recovery: true,
+            steps: [{number: 1, name: "a", status: "failed"}, {number: 2, name: "a-retry", status: "pending"}])
+          snapshot = probe_with(eligible).snapshot("x")
+          assert_equal true, snapshot.recovery
+          assert snapshot.recovery?
+          assert_equal true, snapshot.to_h.fetch("recovery")
+
+          plain = CoworkerFixture.status_json(state: "paused",
+            steps: [{number: 1, name: "a", status: "pending"}])
+          snapshot = probe_with(plain).snapshot("x")
+          refute snapshot.recovery
+          refute snapshot.recovery?
+          assert_equal false, snapshot.to_h.fetch("recovery")
+        end
+
+        def test_snapshot_completion_verdict_honors_recovered_failures
+          # Review fix (8yf.t.3ew, 8yf6u7i1): a recovered aggregate — the
+          # owner reports completed and every failed step has a done
+          # linked retry — is a truthful complete verdict, so the
+          # recovered executor can report success. The failed row itself
+          # stays failed for history.
+          recovered = CoworkerFixture.status_json(state: "completed", steps: [
+            {number: "1", name: "a", status: "done"},
+            {number: "2", name: "b", status: "failed"},
+            {number: "3", name: "b-retry", status: "done", added_by: "retry_of:2"}
+          ])
+          snapshot = probe_with(recovered).snapshot("x")
+          assert_equal :complete, snapshot.completion_verdict
+          assert snapshot.to_h.fetch("complete")
+          assert_equal [{"number" => "2", "name" => "b", "status" => "failed", "added_by" => nil}],
+            snapshot.to_h.fetch("steps").select { |s| s["status"] == "failed" }
+
+          unrecovered = CoworkerFixture.status_json(state: "completed", steps: [
+            {number: "1", name: "a", status: "done"},
+            {number: "2", name: "b", status: "failed"}
+          ])
+          snapshot = probe_with(unrecovered).snapshot("x")
+          assert_equal :incomplete, snapshot.completion_verdict
+          assert_includes snapshot.incomplete_reasons.join("; "), "1 failed step(s)"
+        end
       end
     end
   end

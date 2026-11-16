@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.4] - 2026-11-16
+
+### Fixed
+
+- A terminal aggregate containing failed steps now reports the `failed` assignment state instead of `completed`, so an unsuccessful leg can never masquerade as a finished predecessor (terminal-failed assignments therefore reappear in `ace-assign list`, which hides completed work, and stay fail-closed non-prunable — `assignment still failed` — until recovered). Expose managed-recovery eligibility (failed state whose only pending steps are linked retries of failed steps — recovery is per-retry, so a second unresolved failure keeps the aggregate `failed` after one recovery run until it too is retried) through `QueueState#recovery_eligible?` and the `recovery` field of `ace-assign status --format json`; the compact status preview shows the failed history of a terminal failed aggregate. A recovered aggregate — every step terminal and every failed step holding a done linked retry — truthfully reports `completed` again (recovered-success exit; failed step rows stay failed), and `status --format json` steps now carry `added_by` for linkage verification. Under `status --scope`, the reported `state` and `recovery` reflect the scoped subtree (the endpoint's pre-existing scoped semantics). Retrying a retry is refused with the original step named, keeping retry linkage one-level by construction.
+
+## [0.73.3] - 2026-11-12
+
+### Fixed
+
+- Allow exact step numbers with explicit assignment selection in start and finish, preserving subtree checks and avoiding accidental completion of another active step.
+
+## [0.73.2] - 2026-11-10
+
+### Fixed
+
+- Expose assignment discovery through its owner API with per-project configuration and typed read errors.
+
 ## [0.73.1] - 2026-10-20
 
 ### Fixed

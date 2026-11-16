@@ -96,13 +96,28 @@ module Organisms
       ->(name) { name == "ace-worker" ? entry : nil }
     end
 
-    def install_run(fixture, lookup)
+    # install_run drives a REAL install as the fixture for these Verify
+    # tests; each test then exercises the REAL Verify organism itself
+    # (verify_run below). Install's own final verification stage would
+    # run that same Verify a second time per test (~0.3s each), so it is
+    # delegated away here. Install's real final-verify integration stays
+    # covered in install_test.rb (real Verify injected) and
+    # install_resume_test.rb.
+    class DelegatedVerify
+      def call
+        {"ready" => true, "status" => "skipped",
+         "message" => "verify_test runs the real Verify organism itself"}
+      end
+    end
+
+    def install_run(fixture, lookup, real_verify: false)
       documents = {fixture["manifest"] => File.read(fixture["manifest"])}
       documents[fixture["auth"]] = File.read(fixture["auth"]) if File.exist?(fixture["auth"])
       Ace::Lab::Molecules::GrantResolver.stub :read_verified,
         ->(path) { documents.fetch(path) { File.file?(path) ? File.read(path) : nil } } do
         Ace::Lab::Organisms::Install.new(
           manifest_path: fixture["manifest"], account_lookup: lookup, platform: "linux",
+          verify: real_verify ? nil : DelegatedVerify.new,
           grants: Ace::Lab::Molecules::GrantProvisioner.new(
             resolver: StubResolver.new(documents), authorization_path: fixture["auth"]
           )
@@ -606,26 +621,27 @@ module Organisms
       end
     end
 
-    def test_install_reports_adapter_and_tool_declarations_and_runs_final_verify
+    def test_install_reports_declarations_and_diagnostics_are_explicit
       with_lab(extra_manifest: "tools:\n  - git\nadapters:\n  - id: hermes\n    kind: communication\n    command: git") do |fixture|
-        report = install_run(fixture, lookup_for(fixture))
+        report = install_run(fixture, lookup_for(fixture), real_verify: true)
 
         assert report["ok"], report["verify"].inspect
         assert_equal %w[hermes], report["adapters"].map { |a| a["id"] }
         assert_equal %w[git], report["tools"]
-        assert_equal true, report["verify"]["ready"]
-        assert_equal "pass", report["verify"]["checks"]["adapters"].first["status"]
-        assert_equal "pass", report["verify"]["checks"]["tools"].first["status"]
+        assert_equal "not_run", report["verify"]["status"]
+        assert_equal true, verify_run(fixture)["ready"]
+        assert_equal "pass", verify_run(fixture)["checks"]["adapters"].first["status"]
+        assert_equal "pass", verify_run(fixture)["checks"]["tools"].first["status"]
       end
     end
 
-    def test_install_with_a_missing_tool_reports_not_ok_through_final_verify
+    def test_missing_tool_is_reported_by_explicit_verify
       with_lab(extra_manifest: "tools:\n  - definitely-not-a-lab-tool-xyz") do |fixture|
-        report = install_run(fixture, lookup_for(fixture))
+        report = install_run(fixture, lookup_for(fixture), real_verify: true)
 
-        refute report["ok"], "missing tool must block install success"
-        assert_equal false, report["verify"]["ready"]
-        assert_equal "fail", report["verify"]["checks"]["tools"].first["status"]
+        assert report["ok"], "installation must not run diagnostic tools"
+        assert_equal false, verify_run(fixture)["ready"]
+        assert_equal "fail", verify_run(fixture)["checks"]["tools"].first["status"]
       end
     end
 
@@ -641,7 +657,7 @@ module Organisms
 
     def test_hitl_adapter_declarations_become_runtime_routes_in_every_project
       with_lab(extra_manifest: "adapters:\n  - id: console\n    kind: hitl\n    config:\n      runtime: tmux") do |fixture|
-        report = install_run(fixture, lookup_for(fixture))
+        report = install_run(fixture, lookup_for(fixture), real_verify: true)
 
         assert report["ok"], report["verify"].inspect
         %w[atlas borealis].each do |project|
@@ -650,7 +666,7 @@ module Organisms
           document = YAML.safe_load_file(path)
           assert_equal [{"adapter" => "console", "runtime" => "tmux"}],
             document.dig("hitl", "adapters", "routes")
-          assert_equal "pass", report["verify"]["checks"]["adapters"].first["status"]
+          assert_equal "pass", verify_run(fixture)["checks"]["adapters"].first["status"]
         end
       end
     end
@@ -757,9 +773,9 @@ module Organisms
         gem_home = build_and_install_gem(gemdir, "ace-lab-probe", "0.13.0")
 
         with_lab(extra_manifest: gemset_manifest(gem_home)) do |fixture|
-          install_report = install_run(fixture, lookup_for(fixture))
+          install_report = with_local_gem_source(gem_home) { install_run(fixture, lookup_for(fixture), real_verify: true) }
           assert_equal true, install_report["ok"], install_report["verify"].inspect
-          assert_equal "exists", install_report["prepare"]["gems"].first["status"]
+          assert_equal "installed", install_report["prepare"]["gems"].first["status"]
 
           report = verify_run(fixture)
 
@@ -769,6 +785,40 @@ module Organisms
           assert_equal "ace-lab-probe", gem_check["gem"]
           assert_equal gem_home, gem_check["gem_home"]
         end
+      end
+    end
+
+    def test_gem_verification_reuses_shared_probes_only_within_a_pass
+      Dir.mktmpdir do |gem_home|
+        calls = Hash.new(0)
+        missing_shared = false
+        runner = lambda do |argv|
+          index = argv.index("gem")
+          command, name = argv[index + 1, 2]
+          calls[[command, name]] += 1
+          out = case command
+          when "list"
+            name == "shared" && missing_shared ? "" : "#{name} (1.0.0)\n"
+          when "dependency"
+            name == "shared" ? "Gem shared-1.0.0\n" : "Gem #{name}-1.0.0\n  shared (>= 0, runtime)\n"
+          else
+            raise "unexpected command #{argv.inspect}"
+          end
+          {"status" => "ok", "out" => out, "err" => ""}
+        end
+        verifier = Ace::Lab::Organisms::Verify.new(runner: runner)
+        manifest = {"gemset" => {"gem_home" => gem_home, "gems" => [
+          {"name" => "first", "version" => "1.0.0"}, {"name" => "second", "version" => "1.0.0"}
+        ]}}
+        first = verifier.send(:check_gems, manifest)
+        assert_equal ["pass", "pass"], first.map { |row| row["status"] }
+        assert_equal 1, calls[["list", "shared"]]
+        assert_equal 1, calls[["list", "first"]], "presence and version checks must reuse the same probe"
+        assert_equal 1, calls[["dependency", "shared"]]
+        missing_shared = true
+        second = verifier.send(:check_gems, manifest)
+        assert_equal ["fail", "fail"], second.map { |row| row["status"] }
+        assert_equal 2, calls[["list", "shared"]], "the next verification must probe again"
       end
     end
 
@@ -834,6 +884,175 @@ module Organisms
       end
     end
 
+    # 8xs.t.pu0.0: a gem whose version figures in `gem list` but whose
+    # transitive runtime dependency is missing is NOT ready.
+    def test_missing_transitive_dependency_blocks_readiness_even_when_gem_listed
+      Dir.mktmpdir do |gemdir|
+        gem_home = build_and_install_gem(gemdir, "ace-lab-probe", "0.13.0",
+          dependencies: {"lab-missing-dep" => ">= 0"}, ignore_dependencies: true)
+
+        with_lab(extra_manifest: gemset_manifest(gem_home, "ace-lab-probe", "0.13.0")) do |fixture|
+          report = verify_run(fixture)
+
+          assert_equal false, report["ready"]
+          gem_check = check(report, "gems")
+          assert_equal "fail", gem_check["status"]
+          assert_match(/dependency 'lab-missing-dep \(>= 0\)'.*not satisfied/, gem_check["reason"])
+        end
+      end
+    end
+
+    # 8xs.t.pu0.0: a newer version beside the declared one would win
+    # activation and take over the CLI — not ready.
+    def test_newer_version_beside_the_declared_one_blocks_readiness
+      Dir.mktmpdir do |gemdir|
+        gem_home = build_and_install_gem(gemdir, "ace-lab-probe", "0.13.0")
+        build_and_install_gem(gemdir, "ace-lab-probe", "0.14.0")
+
+        with_lab(extra_manifest: gemset_manifest(gem_home, "ace-lab-probe", "0.13.0")) do |fixture|
+          report = verify_run(fixture)
+
+          assert_equal false, report["ready"]
+          gem_check = check(report, "gems")
+          assert_equal "fail", gem_check["status"]
+          assert_match(/newer version\(s\) 0\.14\.0 beside the declared 0\.13\.0.*take over CLI activation/,
+            gem_check["reason"])
+        end
+      end
+    end
+
+    # 8xs.t.pu0.0: declared extension projections are re-derived from
+    # the installed gem tree and the projection receipt.
+    def extension_manifest(gem_home, target)
+      <<~YAML
+        gemset:
+          gem_home: #{gem_home}
+          gems:
+            - name: ace-wake-probe
+              version: 0.1.0
+          extensions:
+            - gem: ace-wake-probe
+              path: #{target}
+              account: ace-worker
+      YAML
+    end
+
+    def test_missing_extension_source_is_a_classified_failure
+      Dir.mktmpdir do |dir|
+        reason = Ace::Lab::Organisms::Verify.new.send(:extension_reason,
+          {"gem" => "missing", "path" => File.join(dir, "extensions"), "account" => "worker"},
+          {"version" => "0.1.0"}, dir, nil)
+        assert_match(/not installed/, reason)
+      end
+    end
+
+    def test_malformed_extension_receipt_is_a_classified_failure
+      Dir.mktmpdir do |dir|
+        source = File.join(dir, "gems", "wake-0.1.0", "handbook", "extensions", "wake")
+        FileUtils.mkdir_p(source)
+        File.write(File.join(source, "index.js"), "entry")
+        target = File.join(dir, "extensions")
+        FileUtils.mkdir_p(target)
+        File.write(File.join(target, ".ace-lab-extension-projection.json"), JSON.generate({"gem" => "wake", "version" => "0.1.0", "files" => "invalid"}))
+        reason = Ace::Lab::Organisms::Verify.new.send(:extension_reason,
+          {"gem" => "wake", "path" => target, "account" => "worker"}, {"version" => "0.1.0"}, dir, nil)
+        assert_match(/invalid files/, reason)
+      end
+    end
+
+    def test_projection_directory_must_be_traversable_for_the_declared_account
+      Dir.mktmpdir do |dir|
+        source = File.join(dir, "gems", "wake-0.1.0", "handbook", "extensions", "wake")
+        FileUtils.mkdir_p(source)
+        File.write(File.join(source, "index.js"), "entry")
+        target = File.join(dir, "extensions")
+        entry = {"gem" => "wake", "path" => target, "account" => "worker"}
+        gem = {"name" => "wake", "version" => "0.1.0"}
+        Ace::Lab::Molecules::ExtensionProvisioner.new(gem_home: dir).call(extensions: [entry], gems: [gem])
+        File.chmod(0o700, target)
+        reason = Ace::Lab::Organisms::Verify.new.send(:extension_reason, entry, gem, dir, nil)
+        assert_match(/not traversable/, reason)
+        Ace::Lab::Molecules::ExtensionProvisioner.new(gem_home: dir).call(extensions: [entry], gems: [gem])
+        assert_equal 0o755, File.stat(target).mode & 0o777
+      end
+    end
+
+    def test_extension_projection_check_fails_without_a_receipt_and_passes_after_projection
+      Dir.mktmpdir do |gemdir|
+        gem_home = File.join(gemdir, "runtime")
+        source = File.join(gem_home, "gems", "ace-wake-probe-0.1.0", "handbook", "extensions")
+        FileUtils.mkdir_p(File.join(source, "ace-wake-probe"))
+        File.write(File.join(source, "ace-wake-probe", "index.js"), "// entry\n")
+        target = File.join(gemdir, "pi-extensions")
+
+        with_lab(extra_manifest: extension_manifest(gem_home, target)) do |fixture|
+          before = verify_run(fixture)
+          assert_equal false, before["ready"]
+          ext_check = check(before, "extensions")
+          assert_equal "fail", ext_check["status"]
+          assert_match(/receipt .* is missing; rerun ace-lab install/, ext_check["reason"])
+
+          Ace::Lab::Molecules::ExtensionProvisioner.new(gem_home: gem_home).call(
+            extensions: [{"gem" => "ace-wake-probe", "path" => target, "account" => "ace-worker"}],
+            gems: [{"name" => "ace-wake-probe", "version" => "0.1.0"}]
+          )
+
+          after = verify_run(fixture)
+          assert_equal "pass", check(after, "extensions")["status"]
+        end
+      end
+    end
+
+    def test_extension_projection_version_mismatch_blocks_readiness
+      Dir.mktmpdir do |gemdir|
+        gem_home = File.join(gemdir, "runtime")
+        %w[0.1.0 0.2.0].each do |probe_version|
+          source = File.join(gem_home, "gems", "ace-wake-probe-#{probe_version}", "handbook", "extensions")
+          FileUtils.mkdir_p(File.join(source, "ace-wake-probe"))
+          File.write(File.join(source, "ace-wake-probe", "index.js"), "// entry #{probe_version}\n")
+        end
+        target = File.join(gemdir, "pi-extensions")
+
+        with_lab(extra_manifest: extension_manifest(gem_home, target)) do |fixture|
+          Ace::Lab::Molecules::ExtensionProvisioner.new(gem_home: gem_home).call(
+            extensions: [{"gem" => "ace-wake-probe", "path" => target, "account" => "ace-worker"}],
+            gems: [{"name" => "ace-wake-probe", "version" => "0.1.0"}]
+          )
+          # the manifest now declares a newer version than projected
+          document = YAML.safe_load_file(fixture["manifest"])
+          document["gemset"]["gems"].first["version"] = "0.2.0"
+          File.write(fixture["manifest"], YAML.dump(document))
+
+          report = verify_run(fixture)
+          ext_check = check(report, "extensions")
+          assert_equal "fail", ext_check["status"]
+          assert_match(/was projected from 'ace-wake-probe 0\.1\.0' but the manifest declares 'ace-wake-probe 0\.2\.0'/,
+            ext_check["reason"])
+        end
+      end
+    end
+
+    def test_installed_extension_verification_refuses_unprotected_path_before_reading_receipt
+      previous = ENV["ACE_TOOLCHAIN"]
+      Dir.mktmpdir do |dir|
+        gem_home = File.join(dir, "runtime")
+        source = File.join(gem_home, "gems", "ace-wake-probe-0.1.0", "handbook", "extensions", "ace-wake-probe")
+        FileUtils.mkdir_p(source)
+        File.write(File.join(source, "index.js"), "// entry\n")
+        target = File.join(dir, "extensions")
+        FileUtils.mkdir_p(target)
+        File.write(File.join(target, ".ace-lab-extension-projection.json"), "not-json")
+        ENV["ACE_TOOLCHAIN"] = "installed"
+        reason = Ace::Lab::Organisms::Verify.new.send(:extension_reason,
+          {"gem" => "ace-wake-probe", "path" => target, "account" => "ace-worker"},
+          {"name" => "ace-wake-probe", "version" => "0.1.0"}, gem_home, nil)
+        assert_match(/not root-controlled/, reason)
+        refute_match(/not valid JSON/, reason)
+      end
+    ensure
+      previous.nil? ? ENV.delete("ACE_TOOLCHAIN") : ENV["ACE_TOOLCHAIN"] = previous
+    end
+
     def test_manifest_without_gemset_reports_no_gem_checks
       with_lab do |fixture|
         assert install_run(fixture, lookup_for(fixture))["ok"]
@@ -842,6 +1061,90 @@ module Organisms
 
         assert_equal true, report["ready"]
         assert_empty report["checks"]["gems"]
+      end
+    end
+
+    # 8xth38bv: projected extension files must grant the DECLARED
+    # account read — judged stat-based (mode bits), never by running
+    # as the declared account.
+    def test_extension_projection_unreadable_for_declared_account_blocks_readiness
+      Dir.mktmpdir do |gemdir|
+        gem_home = File.join(gemdir, "runtime")
+        source = File.join(gem_home, "gems", "ace-wake-probe-0.1.0", "handbook", "extensions")
+        FileUtils.mkdir_p(File.join(source, "ace-wake-probe"))
+        File.write(File.join(source, "ace-wake-probe", "index.js"), "// entry\n")
+        target = File.join(gemdir, "pi-extensions")
+
+        with_lab(extra_manifest: extension_manifest(gem_home, target)) do |fixture|
+          Ace::Lab::Molecules::ExtensionProvisioner.new(gem_home: gem_home).call(
+            extensions: [{"gem" => "ace-wake-probe", "path" => target, "account" => "ace-worker"}],
+            gems: [{"name" => "ace-wake-probe", "version" => "0.1.0"}]
+          )
+          # owner-only read, and the declared account is NOT the owner
+          # (verify must judge from the mode bits, not its own uid)
+          foreign = FakeEntry.new(name: "ace-worker", uid: Process.uid + 99, gid: Process.gid,
+            dir: fixture["home"], shell: "/bin/zsh")
+          FileUtils.chmod(0o600, File.join(target, "ace-wake-probe", "index.js"))
+
+          report = verify_run(fixture, lookup: ->(name) { name == "ace-worker" ? foreign : nil })
+
+          ext_check = check(report, "extensions")
+          assert_equal "fail", ext_check["status"]
+          assert_match(/is not readable by the declared account 'ace-worker'/, ext_check["reason"])
+        end
+      end
+    end
+
+    # 8xth38bt: a projection destination that escapes the extensions
+    # directory through a symlinked component fails the check before
+    # any content comparison.
+    def test_extension_projection_symlink_escape_blocks_readiness
+      Dir.mktmpdir do |gemdir|
+        gem_home = File.join(gemdir, "runtime")
+        source = File.join(gem_home, "gems", "ace-wake-probe-0.1.0", "handbook", "extensions")
+        FileUtils.mkdir_p(File.join(source, "ace-wake-probe"))
+        File.write(File.join(source, "ace-wake-probe", "index.js"), "// entry\n")
+        target = File.join(gemdir, "pi-extensions")
+
+        with_lab(extra_manifest: extension_manifest(gem_home, target)) do |fixture|
+          Ace::Lab::Molecules::ExtensionProvisioner.new(gem_home: gem_home).call(
+            extensions: [{"gem" => "ace-wake-probe", "path" => target, "account" => "ace-worker"}],
+            gems: [{"name" => "ace-wake-probe", "version" => "0.1.0"}]
+          )
+          FileUtils.rm_rf(File.join(target, "ace-wake-probe"))
+          File.symlink(source, File.join(target, "ace-wake-probe")) # same content, escapes anyway
+
+          report = verify_run(fixture)
+          ext_check = check(report, "extensions")
+          assert_equal "fail", ext_check["status"]
+          assert_match(/symlinked path component would escape the projection directory/, ext_check["reason"])
+        end
+      end
+    end
+
+    # 8xth38bz: an unreadable receipt (EACCES) degrades to a classified
+    # verify failure, never a crash.
+    def test_extension_projection_unreadable_receipt_is_a_classified_failure
+      Dir.mktmpdir do |gemdir|
+        gem_home = File.join(gemdir, "runtime")
+        source = File.join(gem_home, "gems", "ace-wake-probe-0.1.0", "handbook", "extensions")
+        FileUtils.mkdir_p(File.join(source, "ace-wake-probe"))
+        File.write(File.join(source, "ace-wake-probe", "index.js"), "// entry\n")
+        target = File.join(gemdir, "pi-extensions")
+
+        with_lab(extra_manifest: extension_manifest(gem_home, target)) do |fixture|
+          Ace::Lab::Molecules::ExtensionProvisioner.new(gem_home: gem_home).call(
+            extensions: [{"gem" => "ace-wake-probe", "path" => target, "account" => "ace-worker"}],
+            gems: [{"name" => "ace-wake-probe", "version" => "0.1.0"}]
+          )
+          FileUtils.chmod(0o000, File.join(target,
+            Ace::Lab::Molecules::ExtensionProvisioner::RECEIPT_NAME))
+
+          report = verify_run(fixture)
+          ext_check = check(report, "extensions")
+          assert_equal "fail", ext_check["status"]
+          assert_match(/receipt .* is not readable/, ext_check["reason"])
+        end
       end
     end
 
@@ -917,6 +1220,112 @@ class VerifyProbeTest < Minitest::Test
     end
     assert_equal :pass, organism.send(:availability_probe, "git", []).first
     assert_equal :fail, organism.send(:availability_probe, "definitely-not-a-lab-tool-xyz", []).first
+  end
+
+  def test_installed_mode_resolves_nav_from_the_installed_toolchain
+    require "ace/support/cli/toolchain"
+    verify = Ace::Lab::Organisms::Verify.new
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "bin"))
+      binstub = File.join(dir, "bin", "ace-nav")
+      FileUtils.touch(binstub)
+      File.chmod(0o755, binstub)
+      toolchain = Ace::Support::Cli::Toolchain
+      toolchain.stub(:installed?, true) do
+        toolchain.stub(:executable, ->(name) { "/installed/bin/#{name}" }) do
+          [501, 0].each do |uid|
+            Process.stub(:uid, uid) do
+              assert_equal "/installed/bin/ace-nav", verify.send(:nav_binary, dir)
+            end
+          end
+        end
+      end
+    end
+  end
+
+  def test_missing_installed_nav_is_a_readiness_failure
+    require "ace/support/cli/toolchain"
+    toolchain = Ace::Support::Cli::Toolchain
+    missing = ->(_name) { raise toolchain::Error, "installed ace-nav unavailable" }
+    toolchain.stub(:installed?, true) do
+      toolchain.stub(:executable, missing) do
+        status, reason = Ace::Lab::Organisms::Verify.new.send(:protocol_resolution,
+          "wfi://assign/work", {"projects" => [{"path" => "/project"}]})
+        assert_equal "fail", status
+        assert_match(/ACE toolchain error/, reason)
+      end
+    end
+  end
+
+  def test_installed_nav_subprocess_does_not_inherit_checkout_ruby_injection
+    require "rbconfig"
+    previous = ENV.to_h.slice("ACE_TOOLCHAIN", "BUNDLE_GEMFILE", "RUBYOPT", "RUBYLIB")
+    ENV["ACE_TOOLCHAIN"] = "installed"
+    ENV["BUNDLE_GEMFILE"] = "/project/Gemfile"
+    ENV["RUBYOPT"] = "-r/project/injected.rb"
+    ENV["RUBYLIB"] = "/project/lib"
+    script = 'require "json"; puts JSON.generate(ENV.to_h.slice("ACE_TOOLCHAIN", "BUNDLE_GEMFILE", "RUBYOPT", "RUBYLIB"))'
+    result = Ace::Lab::Organisms::Verify.new.send(:run_nav, [RbConfig.ruby, "-e", script], Dir.pwd)
+    assert_equal "ok", result["status"]
+    assert_equal({"ACE_TOOLCHAIN" => "installed"}, JSON.parse(result["out"]))
+  ensure
+    %w[ACE_TOOLCHAIN BUNDLE_GEMFILE RUBYOPT RUBYLIB].each { |key| ENV.delete(key) }
+    previous&.each { |key, value| ENV[key] = value }
+  end
+
+  def test_target_runtime_nav_ignores_project_binstub_and_sparse_shell_context
+    keys = %w[PATH ACE_TOOLCHAIN BUNDLE_GEMFILE RUBYOPT RUBYLIB]
+    previous = ENV.to_h.slice(*keys)
+    ENV["PATH"] = "/usr/bin:/bin"
+    ENV["ACE_TOOLCHAIN"] = "auto"
+    ENV["BUNDLE_GEMFILE"] = "/untrusted/Gemfile"
+    ENV["RUBYOPT"] = "-r/untrusted/injection.rb"
+    ENV["RUBYLIB"] = "/untrusted/lib"
+    before = ENV.to_h.slice(*keys)
+    Dir.mktmpdir do |dir|
+      home = File.join(dir, "runtime")
+      project = File.join(dir, "project")
+      FileUtils.mkdir_p([File.join(home, "bin"), File.join(project, "bin")])
+      launcher = File.join(home, "bin", "ace-nav")
+      File.write(launcher, "#!/usr/bin/env ruby\nrequire 'json'\nputs JSON.generate(ENV.to_h.slice('ACE_TOOLCHAIN','GEM_HOME','GEM_PATH','RUBYOPT','RUBYLIB','BUNDLE_GEMFILE'))\n")
+      File.chmod(0755, launcher)
+      File.write(File.join(project, "bin", "ace-nav"), "#!/bin/sh\nexit 99\n")
+      File.chmod(0755, File.join(project, "bin", "ace-nav"))
+      verify = Ace::Lab::Organisms::Verify.new
+      verify.instance_variable_set(:@runtime_gem_home, home)
+      selected = verify.send(:nav_binary, project)
+      assert_equal launcher, selected
+      result = verify.send(:run_nav, [selected], project)
+      assert_equal "ok", result["status"], result["err"]
+      assert_equal({"ACE_TOOLCHAIN" => "installed", "GEM_HOME" => home, "GEM_PATH" => home}, JSON.parse(result["out"]))
+      assert_equal before, ENV.to_h.slice(*keys)
+      File.unlink(launcher)
+      assert_raises(Ace::Support::Cli::Toolchain::Error) { verify.send(:nav_binary, project) }
+    end
+  ensure
+    keys&.each { |key| ENV.delete(key) }
+    previous&.each { |key, value| ENV[key] = value }
+  end
+
+  def test_auto_mode_nav_subprocess_inherits_project_environment
+    require "rbconfig"
+    previous = ENV.to_h.slice("ACE_TOOLCHAIN", "BUNDLE_GEMFILE", "RUBYOPT", "RUBYLIB")
+    ENV["ACE_TOOLCHAIN"] = "auto"
+    project_gemfile = File.expand_path("../../../Gemfile", __dir__)
+    ENV["BUNDLE_GEMFILE"] = project_gemfile
+    ENV["RUBYOPT"] = "-W0"
+    ENV["RUBYLIB"] = "/project/lib"
+    script = 'puts %w[ACE_TOOLCHAIN BUNDLE_GEMFILE RUBYOPT RUBYLIB].map { |key| "#{key}=#{ENV[key]}" }'
+    result = Ace::Lab::Organisms::Verify.new.send(:run_nav, [RbConfig.ruby, "-e", script], Dir.pwd)
+    assert_equal "ok", result["status"], result["err"]
+    observed = result["out"].lines.map { |line| line.strip.split("=", 2) }.to_h
+    assert_equal "auto", observed["ACE_TOOLCHAIN"]
+    assert_equal project_gemfile, observed["BUNDLE_GEMFILE"]
+    assert_includes observed.fetch("RUBYOPT").split, "-W0"
+    assert_includes observed.fetch("RUBYLIB").split(File::PATH_SEPARATOR), "/project/lib"
+  ensure
+    %w[ACE_TOOLCHAIN BUNDLE_GEMFILE RUBYOPT RUBYLIB].each { |key| ENV.delete(key) }
+    previous&.each { |key, value| ENV[key] = value }
   end
 
   def test_root_installer_never_executes_the_project_binstub
