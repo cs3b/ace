@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- **ace-overseer v0.31.3 / ace-assign v0.73.4 / ace-coworker v0.10.1**: managed recovery re-entry for an honestly-failed delegation leg whose blocker was resolved — the failed aggregate is no longer summarized as completed, a leg with a pending linked retry is selected as an explicit recovery routed through the launcher's recovery mode on the SAME assignment (failed history, manager binding and linked-retry semantics preserved), with the full seeded session environment and no duplicate executor; a recovered aggregate (every failed step holding a done linked retry) truthfully reports completed again so the role sequence continues through the ordinary lifecycle, and cross-gem dependency floors pin the recovery-capable pairing.
 - **ace-overseer v0.31.2 / ace-runtime v0.4.3**: recover refused executor launches on their existing assignments after verifying orphan terminal and OS-session retirement.
 - **ace-lab v0.16.2**: use the RubyGems source URI when generating the runtime Gemfile; fresh installs no longer fail with an invalid source address. Normalize shared runtime permissions for unprivileged executors.
 - **ace-overseer v0.31.1 / ace-herdr v0.11.3**: keep long-lived Pi sessions ready without loading their complete history into memory; use configured native Herdr paths and session environments for readiness checks.

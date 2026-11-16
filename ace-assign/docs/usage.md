@@ -142,7 +142,9 @@ ace-assign add --yaml add-task.yml --after 010 --child
 
 ### `ace-assign retry STEP_REF`
 
-Retry a failed step by creating a new linked step.
+Retry a failed step by creating a new linked step (a pending sibling linked by
+`added_by: retry_of:NNN`; the failed original is preserved). Retrying a retry is
+refused — retry the original step named in the error.
 
 ```bash
 ace-assign retry 040
@@ -191,6 +193,17 @@ ace-assign finish 020 --message report.md --assignment abc123
 
 Keep the failed step intact; add a retry or a fix step, then continue. Do not
 delete steps to hide a failure.
+
+Aggregate states and managed recovery: a terminal aggregate containing failed
+steps reports `failed`, never `completed` (so it also stays visible in `list`
+and fail-closed non-prunable). Once the only pending work is a linked retry of
+a failed step, the assignment is recovery-eligible (`status --format json`
+exposes `assignment.recovery`) and the overseer may re-enter it as an explicit
+managed recovery on the SAME assignment. When every failed step holds a done
+linked retry, the aggregate reports `completed` again (recovered success — the
+failed rows stay `failed` for history) and `status --format json` steps carry
+`added_by` for linkage verification. Under `--scope`, `state` and `recovery`
+reflect the scoped subtree, matching the endpoint's scoped semantics.
 
 ### Multi-assignment management
 

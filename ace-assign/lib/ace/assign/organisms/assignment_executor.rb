@@ -414,6 +414,15 @@ module Ace
           # Find the step to retry
           original = state.find_by_number(step_ref.to_s)
           raise StepErrors::NotFound, "Step #{step_ref} not found in queue" unless original
+          # Keep retry linkage one-level by construction: a retry of a
+          # retry would create transitive chains the managed-recovery
+          # linkage (and the recovered-success verdict) cannot see. The
+          # original failed step is the unit of failure — point the
+          # operator at it.
+          if original.retry?
+            raise StepErrors::InvalidState,
+              "Step #{original.number} is itself a retry of #{original.retry_of}; retry the original step #{original.retry_of} instead"
+          end
           validate_retry_scope!(state, original, fork_root)
 
           # Get existing numbers
