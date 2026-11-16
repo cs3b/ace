@@ -63,3 +63,29 @@ intentionally not started: the candidate must not be published against an unmet 
 Impediment for the overseer: the installed test toolchain cannot execute subprocess-mode suites on
 this host (fixture × installed-runtime collision) — a lab/toolchain fix (runner fixture dependency
 surface or equivalent) is required before ANY package's `all`/suite gate can go green here.
+
+## FACTUAL CORRECTION (appended 2026-11-16, host commission clarification 8yf242; appended —
+## original text above preserved unedited as the historical record)
+
+One factual claim in this evidence file is UNSUPPORTED and is corrected by the host (routed by the
+Lab coordinator; diagnostics: `/usr/local/share/lab/diagnostics/20261116-test-environment/`):
+
+- **Corrected claim.** The root-cause section's assertion that "`environment.overrides` for `GEM_*`
+  keys is documented as never allowed" (and the earlier "all explicit GEM_*/BUNDLE_* overrides
+  forbidden" framing) is wrong for published ace-test-runner 0.28.2. The published runner rejects
+  only the AMBIENT preservation of such keys — `preserve:` of `GEM_*`/`BUNDLE_*` raises
+  EnvironmentSetupError. EXPLICIT fixture overrides are applied AFTER sanitization and work: the
+  host proved the published subprocess builder green with fixture-owned Gemfile/lock plus a separate
+  dependency home (1 test, 4 assertions; operational parent environment unchanged).
+- **What this correction changes.** A sanctioned mechanism EXISTS for seeding a fixture dependency
+  surface into hermetic children via explicit per-fixture overrides. It is the sanctioned approach
+  for the separate runner commission 8yf.t.286 (generic hermetic-children defect), not a
+  re-qualification path for this task.
+- **What it does NOT change.** The executed RED evidence above remains valid and untouched: both
+  full runs (base a0d549c98 / candidate aafdc8b4e) genuinely died at bundler activation with zero
+  test execution, and the per-failure baseline equivalence stands. This correction does not
+  establish ACE's project dependency closure under explicit overrides, does not resolve the
+  baseline failures, and does not alter BOUNDED ACCEPTANCE (HITL 8yf242): executed
+  candidate-vs-unchanged-baseline checks + focused changed-surface checks with no new regression,
+  per-failure baseline equivalence validated by the independent reviewer, never claiming green
+  full-suite, and PR/review/approval/integrator gates intact.
