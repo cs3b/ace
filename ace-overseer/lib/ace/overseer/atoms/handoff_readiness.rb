@@ -101,7 +101,7 @@ module Ace
           "assignment #{leg["assignment"]} has no usable start config " \
             "(.ace-local/coworker/prepare/<role>.yml); re-run ace-coworker prepare (idempotent)"
         end
-        private_class_method :next_leg_reason
+        private_class_method :next_leg_reason, :recovery_eligible?
       end
     end
   end
