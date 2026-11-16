@@ -439,6 +439,43 @@ class StatusCommandTest < AceAssignTestCase
     end
   end
 
+  def test_status_json_marks_failed_assignment_with_downstream_pending_work_recovery_eligible
+    # Review finding 8yfyb7an: pin the fg3/8yfgs61 shape at the command
+    # level where the commissioned defect was observed live — a failed step
+    # with a pending linked retry plus a legitimate downstream pending step
+    # (e.g. a publish-approval gate) reports recovery:true.
+    with_temp_cache do |cache_dir|
+      config_path = create_test_config(cache_dir, steps: [
+        {"name" => "init", "instructions" => "Initialize project"},
+        {"name" => "build", "instructions" => "Build the project"},
+        {"name" => "publish-approval", "instructions" => "Publish approval gate"}
+      ])
+      Ace::Assign.config["cache_dir"] = cache_dir
+
+      executor = build_fast_executor(cache_base: cache_dir)
+      result = executor.start(config_path)
+      executor.start_step
+      executor.advance(create_report(cache_dir, "done"))
+      executor.start_step
+      executor.fail(create_report(cache_dir, "blocked: needs decision"))
+
+      before_retry = JSON.parse(capture_status_command(cache_base: cache_dir,
+        format: "json", assignment: result[:assignment].id).first)
+      refute before_retry.dig("assignment", "recovery"),
+        "failed without a linked retry is not recovery-eligible even with downstream pending work"
+
+      Ace::Assign::CLI::Commands::RetryCmd.new.call(step_ref: "020", assignment: result[:assignment].id)
+
+      payload = JSON.parse(capture_status_command(cache_base: cache_dir,
+        format: "json", assignment: result[:assignment].id).first)
+      assert_equal "failed", payload.dig("assignment", "state")
+      assert payload.dig("assignment", "recovery"),
+        "pending linked retry with downstream gated work (publish-approval) stays recovery-eligible"
+    ensure
+      Ace::Assign.reset_config!
+    end
+  end
+
   def test_status_json_with_scope_uses_scope_root_fork_provider_for_next_step
     with_temp_cache do |cache_dir|
       steps = [

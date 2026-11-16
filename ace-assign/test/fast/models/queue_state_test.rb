@@ -676,6 +676,36 @@ class QueueStateTest < AceAssignTestCase
     refute state.recovery_eligible?
   end
 
+  def test_recovery_ineligible_with_unpadded_pending_step_before_retry
+    # Mixed-padding regression (review finding 8yfyb7am): verbatim job.yaml
+    # numbers pass through unpadded, so ordering must use the canonical
+    # StepSorter numeric order — "10" sorts BEFORE the "040" retry (raw
+    # String comparison would wrongly classify it as downstream).
+    steps = [
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020"),
+      make_step(number: "10", name: "verbatim-unpadded", status: :pending)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    refute state.recovery_eligible?
+  end
+
+  def test_recovery_eligible_with_unpadded_pending_step_after_retry
+    # Unpadded pending work that sorts after the retry point in canonical
+    # step-sequence order stays downstream and keeps eligibility.
+    steps = [
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020"),
+      make_step(number: "45", name: "verbatim-unpadded", status: :pending)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert state.recovery_eligible?
+  end
+
   def test_recovery_ineligible_with_pending_retry_of_done_step
     steps = [
       make_step(number: "010", name: "first", status: :done),
