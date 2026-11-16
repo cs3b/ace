@@ -163,6 +163,9 @@ it("does not queue a stale wake for work handled during an active turn", async()
     host.setIdle(false);await session.agentStart();
     rows=[{key,revision,id:"task1"}];host.clock.advance(30000);await flush();
     assert.equal(host.sends.length,0,"active turns must not accumulate stale follow-ups");
+    // The agent reads the presented digest to learn the pending id, then acks.
+    const seen=await tool.execute("status",{action:"status"});
+    assert.match(seen.content[0].text,/task1 changed/);
     await tool.execute("ack",{action:"ack",id:"task1"});
     host.setIdle(true);await session.settle();host.clock.advance(30000);await flush();
     assert.equal(host.sends.length,0,"handled changes do not start another turn");
@@ -609,5 +612,56 @@ it("refuses report processing while an observation source is degraded", async ()
     await tool.execute("start", {action: "start", configPath: file}, null, null, host.commandContext);
     await assert.rejects(tool.execute("process", {action: "process-reports"}, null, null, host.commandContext), /observation.*degraded/);
     assert.equal(calls, 0);
+  } finally { await session.shutdown(); fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+it("holds ref acknowledgement to the presented revision across wake, status and reload", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ace-eyes-presented-"));
+  const host = createFakeHost(), tools = new Map();
+  host.pi.registerTool = tool => tools.set(tool.name, tool);
+  let rows = [];
+  const session = await startSession(host, {eyes: {
+    now: host.clock.now, schedule: host.setIntervalFn, cancel: host.clearIntervalFn,
+    observe: async () => ({schema: "ace.hitl.observation/v1", events: rows,
+      sources: {tasks: {status: "ok"}}}),
+  }});
+  try {
+    const file = path.join(dir, "eyes.json"); fs.writeFileSync(file, "{}");
+    const tool = tools.get("ace_eyes");
+    const call = (args) => tool.execute("call", args, null, null, host.commandContext);
+    await call({action: "start", configPath: file});
+    // The wake presents revision b of the t1 task to the model.
+    rows = [{key: "a".repeat(64), revision: "b".repeat(64), id: "a".repeat(64),
+      type: "task", source_id: "t1", status: "pending"}];
+    host.clock.advance(30000); await flush(); await session.settle();
+    assert.equal(host.sends.length, 1);
+    assert.match(host.sends[0].text, /task t1 → pending/);
+    // A newer revision c arrives while the model cannot be woken: unseen.
+    host.setIdle(false);
+    rows = [{key: "a".repeat(64), revision: "c".repeat(64), id: "a".repeat(64),
+      type: "task", source_id: "t1", status: "failed"}];
+    host.clock.advance(30000); await flush(); await session.settle();
+    // Acking the ref from the stale wake acknowledges exactly the presented
+    // revision and keeps the unseen newer revision pending.
+    const stale = await call({action: "ack", id: "task:t1"});
+    assert.match(stale.content[0].text, /acknowledged t1; 1 pending change\(s\) remain/);
+    assert.equal(stale.details.pending, 1);
+    // The preserved revision re-reports once delivery is possible again.
+    host.setIdle(true);
+    host.clock.advance(30000); await flush(); await session.settle();
+    assert.equal(host.sends.length, 2);
+    assert.match(host.sends[1].text, /task t1 → failed/);
+    await call({action: "ack", id: "task:t1"});
+    // After a reload nothing is presented yet: the stale-transcript ref refuses.
+    host.setIdle(false);
+    rows = [{key: "a".repeat(64), revision: "d".repeat(64), id: "a".repeat(64),
+      type: "task", source_id: "t1", status: "reopened"}];
+    await session.reload(); await flush(); await session.settle();
+    await assert.rejects(call({action: "ack", id: "task:t1"}), /No revision of task:t1 was presented in this session/);
+    // Reading status presents the current revision; the ack then resolves.
+    const status = await call({action: "status"});
+    assert.match(status.content[0].text, /task t1 → reopened/);
+    const ack = await call({action: "ack", id: "task:t1"});
+    assert.match(ack.content[0].text, /acknowledged t1; 0 pending change\(s\) remain/);
   } finally { await session.shutdown(); fs.rmSync(dir, {recursive: true, force: true}); }
 });

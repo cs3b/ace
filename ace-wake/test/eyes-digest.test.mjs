@@ -10,6 +10,8 @@ import {
   renderProcessing,
   renderStatus,
   renderWake,
+  statusPresentation,
+  wakePresentation,
 } from "../handbook/extensions/ace-wake/wake/eyes-digest.js";
 
 const NO_HASH = /[a-f0-9]{40,}/;
@@ -43,6 +45,10 @@ describe("describeEvent", () => {
       "overseer-task 8yt → in-progress");
     assert.equal(describeEvent({ ...base, type: "assignment", status: "running", progress: "1/3 done", source_id: "8yfx6h" }).note,
       "assignment 8yfx6h running (1/3 done)");
+    assert.equal(describeEvent({ ...base, type: "assignment", state: "running", progress: "1/3 done", source_id: "8yfx6h" }).note,
+      "assignment 8yfx6h running (1/3 done)");
+    assert.equal(describeEvent({ ...base, type: "assignment", state: "paused", progress: "1/2 done", source_id: "8yfx6h" }).note,
+      "assignment 8yfx6h paused (1/2 done)");
     assert.equal(describeEvent({ ...base, type: "worktree", path: "/lab/ace/.ace-wt/ace-t.imq", branch: "imq-digest", source_key: "worktree:ab12" }).note,
       "worktree ace-t.imq (imq-digest) changed");
     assert.equal(describeEvent({ ...base, type: "executor", path: "/lab/ace/.ace-wt/ace-t.imq", active: true }).ref, "ace-t.imq");
@@ -58,6 +64,27 @@ describe("describeEvent", () => {
       "project session ace unavailable");
     assert.equal(describeEvent({ ...base, type: "project-ready", project: "ace" }).note,
       "project ace overseer session ready");
+  });
+
+  it("describes remote pr, pr-activity and issues rows with ackable refs", () => {
+    // After wire_events these rows carry a 64-hex id and no source_id.
+    const remote = { ...hitlEvent(), id: "c".repeat(64) };
+    const pr = describeEvent({ ...remote, type: "pr", forge: "forgejo-lab", number: 93,
+      state: "open", title: "Render bounded digests for eyes output", draft: false });
+    assert.equal(pr.ref, "forgejo-lab#93");
+    assert.equal(pr.note, 'pr forgejo-lab#93 open "Render bounded digests for eyes output"');
+    const activity = describeEvent({ ...remote, type: "pr-activity", forge: "forgejo-lab", number: 93,
+      event_kind: "review", author: "amy", title: "Render bounded digests for eyes output" });
+    assert.equal(activity.ref, "forgejo-lab#93");
+    assert.equal(activity.note, 'pr activity forgejo-lab#93 review by amy "Render bounded digests for eyes output"');
+    const draft = describeEvent({ ...remote, type: "pr", forge: "forgejo-lab", number: 94, state: "open", draft: true });
+    assert.equal(draft.note, "pr forgejo-lab#94 open (draft)");
+    const issues = describeEvent({ ...remote, type: "issues", forge: "forgejo-lab", count: 3 });
+    assert.equal(issues.ref, "forgejo-lab");
+    assert.equal(issues.note, "issues forgejo-lab: 3 open");
+    const broken = describeEvent({ ...remote, type: "issues", count: 3 });
+    assert.equal(broken.ref, undefined);
+    assert.equal(broken.note, "issues changed");
   });
 
   it("describes source health, degraded failures included", () => {
@@ -116,6 +143,16 @@ describe("renderWake", () => {
     const text = renderWake(batch([["deadline:review", { id: "review", revision: "r", kind: "deadline", ref: "review", note: "deadline:review reached" }]]));
     assert.match(text, /deadline:review reached/);
     assert.match(text, /ack id deadline:review/);
+  });
+
+  it("never suggests acking an undefined id for ref-less entries", () => {
+    const text = renderWake(batch([
+      ["k1", { id: "x", revision: "r", kind: "question", note: "question awaiting answer (restored)" }],
+      ["k2", { id: "y", revision: "r", kind: "deadline", note: "deadline reached (restored)" }],
+    ]));
+    assert.match(text, /answer via ace-hitl, then run ace_eyes action status for details/);
+    assert.match(text, /handle it, then run ace_eyes action status for details/);
+    assert.doesNotMatch(text, /undefined/);
   });
 
   it("marks batch overflow and pending overflow with counts", () => {
@@ -196,6 +233,27 @@ describe("renderStatus", () => {
     const miss = renderStatus({ summary: summary({ pending: 2 }), sources, pending }, { filter: "nope" });
     assert.match(miss, /no pending event matches "nope"/);
   });
+
+  it("groups degraded sources beyond the line budget behind an omitted marker", () => {
+    const degradedSources = Object.fromEntries(Array.from({ length: 12 }, (_, index) =>
+      [`source${index}`, { status: "degraded", error: `RuntimeError: source ${index} failed` }]));
+    const text = renderStatus({ summary: summary(), sources: degradedSources, pending: [] });
+    const lines = text.split("\n");
+    assert.equal(lines.length, MAX_STATUS_LINES);
+    assert.match(lines.at(-1), /\(\+4 degraded sources omitted — ace_eyes action status filter source-health\)/);
+    assert.equal(lines.slice(1, -1).filter((line) => line.startsWith("- source ")).length, 8);
+  });
+
+  it("shows both omitted markers when degraded sources and backlogs overflow", () => {
+    const degradedSources = Object.fromEntries(Array.from({ length: 9 }, (_, index) =>
+      [`source${index}`, { status: "degraded", error: `RuntimeError: source ${index}` }]));
+    const pending = Array.from({ length: 2 }, (_, index) => entry(`report ev${index} success`, "report", `ev${index}`));
+    const text = renderStatus({ summary: summary({ pending: 2 }), sources: degradedSources, pending });
+    const lines = text.split("\n");
+    assert.equal(lines.length, MAX_STATUS_LINES);
+    assert.match(lines.at(-2), /\(\+2 degraded sources omitted — ace_eyes action status filter source-health\)/);
+    assert.match(lines.at(-1), /\(\+2 omitted — ace_eyes action status filter report\)/);
+  });
 });
 
 describe("renderProcessing", () => {
@@ -244,5 +302,37 @@ describe("boundText", () => {
     const long = boundText("y".repeat(MAX_STATUS_CHARS + 100));
     assert.equal(long.length, MAX_STATUS_CHARS);
     assert.ok(long.endsWith("[ace-eyes: truncated]"));
+  });
+});
+
+describe("presentation records", () => {
+  it("wakePresentation covers exactly the rendered batch prefix", () => {
+    const entries = Array.from({ length: 12 }, (_, index) => [`k${index}`, {
+      id: `ev${index}`, revision: `r${index}`, kind: "event", ref: `ev${index}`, note: `change ${index}`,
+    }]);
+    assert.deepEqual(wakePresentation(entries, 7), [
+      { key: "k0", revision: "r0" }, { key: "k1", revision: "r1" }, { key: "k2", revision: "r2" },
+      { key: "k3", revision: "r3" }, { key: "k4", revision: "r4" }, { key: "k5", revision: "r5" },
+    ]);
+    assert.deepEqual(wakePresentation(entries.slice(0, 1), 0), [{ key: "k0", revision: "r0" }]);
+    assert.deepEqual(wakePresentation(undefined, 0), []);
+  });
+
+  it("statusPresentation covers the rendered entries, degraded rows included", () => {
+    const summary = { enabled: true, retired: false, pending: 3, breaker: null, errors: 0,
+      observationUnavailable: false, observations: 1, wakes: 0, wakeLimit: 20 };
+    const pending = [
+      ["task:8xs", { kind: "task", ref: "8xs", revision: "r1", note: "task 8xs → in_progress" }],
+      ["question:8xj", { kind: "question", ref: "8xj", revision: "r2", note: "question 8xj awaiting answer" }],
+      ["source:hitl", { kind: "source-health", ref: "hitl", revision: "r3", note: "source hitl degraded — RuntimeError: sync failed" }],
+    ];
+    const sources = { hitl: { status: "degraded", error: "RuntimeError: sync failed" }, tasks: { status: "ok" } };
+    assert.deepEqual(statusPresentation({ summary, sources, pending }), [
+      { key: "question:8xj", revision: "r2" },
+      { key: "task:8xs", revision: "r1" },
+      { key: "source:hitl", revision: "r3" },
+    ]);
+    const filtered = statusPresentation({ summary, sources: {}, pending }, { filter: "8xs" });
+    assert.deepEqual(filtered, [{ key: "task:8xs", revision: "r1" }]);
   });
 });

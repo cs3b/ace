@@ -68,8 +68,11 @@ Every model-visible eyes surface renders bounded readable text; internal
 - Acknowledgement resolves short ids inside the tool: `ace_eyes action ack`
   with `id` (also `/eyes ack ID`) matches exactly one pending event —
   `deadline:<name>` for deadlines, `kind:id` when a bare id is ambiguous —
-  and refuses unknown or ambiguous targets without side effects. Exact
-  revision matching remains internal; display never acknowledges.
+  and refuses unknown or ambiguous targets without side effects. Acks are
+  held to the revision the model was actually shown (wake or status): a
+  stale id acknowledges its presented revision and keeps any newer unseen
+  revision pending to re-report. Exact revision matching remains internal;
+  display never acknowledges.
 
 ## Mount-aware poll fallback
 
