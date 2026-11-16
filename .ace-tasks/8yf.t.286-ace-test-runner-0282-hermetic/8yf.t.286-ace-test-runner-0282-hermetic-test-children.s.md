@@ -1,12 +1,18 @@
 ---
 id: 8yf.t.286
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-11-16 00:51:47"
 estimate: TBD
 dependencies: []
 tags: [ace-test-runner, bug, toolchain, hermetic-fixture]
 roles: [worker, reviewer, integrator]
+worktree:
+  branch: 286-ace-test-runner-0282-hermetic-test-children-cannot-resolve-bundler-gembundle-stripped-subprocess-test-workers-die-pre-test-on-installed-runtime
+  path: .ace-wt/ace-t.286
+  created_at: "2026-11-16 20:48:02"
+  updated_at: "2026-11-16 20:48:02"
+  target_branch: main
 ---
 
 # ace-test-runner 0.28.2: hermetic test children cannot resolve bundler (GEM_*/BUNDLE_* stripped) — subprocess test workers die pre-test on installed runtime
