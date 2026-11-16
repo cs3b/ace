@@ -1,12 +1,18 @@
 ---
 id: 8yf.t.xnx
-status: pending
+status: in-progress
 priority: high
 created_at: "2026-11-16 22:26:36"
 estimate: 
 dependencies: []
 tags: [ace-assign, bug, managed-recovery, process-defect]
 roles: [worker, reviewer, integrator]
+worktree:
+  branch: xnx-ace-assign-recoveryeligible-normal-pending-steps-downstream-of-a-linked-retry-wrongly-defeat-recovery-eligibility-queuestate-modelsqueuestaterb175
+  path: .ace-wt/ace-t.xnx
+  created_at: "2026-11-16 22:27:23"
+  updated_at: "2026-11-16 22:27:23"
+  target_branch: main
 ---
 
 # ace-assign recovery_eligible?: normal pending steps downstream of a linked retry wrongly defeat recovery eligibility (QueueState models/queue_state.rb:175)
