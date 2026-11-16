@@ -59,7 +59,8 @@ module CoworkerFixture
   def status_json(state:, steps:, id: "fix001", name: "fixture-work", recovery: false)
     require "json"
     steps_payload = steps.map do |s|
-      {"number" => s.fetch(:number), "name" => s.fetch(:name), "status" => s.fetch(:status)}
+      {"number" => s.fetch(:number), "name" => s.fetch(:name), "status" => s.fetch(:status),
+       "added_by" => s[:added_by]}
     end
     done = steps_payload.count { |s| s["status"] == "done" }
     JSON.generate({

@@ -5,9 +5,15 @@ module Ace
     module Models
       # Pure view of `ace-assign status --format json` for one assignment.
       class AssignmentSnapshot
-        Step = Struct.new(:number, :name, :status, keyword_init: true) do
+        Step = Struct.new(:number, :name, :status, :added_by, keyword_init: true) do
           def done?
             status == "done"
+          end
+
+          # Linked-retry provenance from the assignment owner
+          # (added_by "retry_of:NNN"); nil for ordinary steps.
+          def retry_of
+            added_by.to_s.sub(/\Aretry_of:/, "") if added_by.to_s.start_with?("retry_of:")
           end
         end
 
@@ -17,14 +23,16 @@ module Ace
           @id = id.freeze
           @name = name.freeze
           @state = state.freeze
-          @steps = steps.map { |s| Step.new(number: s[:number], name: s[:name], status: s[:status]) }.freeze
+          @steps = steps.map { |s| Step.new(number: s[:number], name: s[:name], status: s[:status], added_by: s[:added_by]) }.freeze
           @progress = progress.freeze
           @recovery = recovery == true
         end
 
         def self.from_status_json(payload)
           assignment = payload["assignment"] || {}
-          steps = (payload["steps"] || []).map { |s| {number: s["number"], name: s["name"], status: s["status"]} }
+          steps = (payload["steps"] || []).map do |s|
+            {number: s["number"], name: s["name"], status: s["status"], added_by: s["added_by"]}
+          end
           new(
             id: assignment["id"].to_s,
             name: assignment["name"].to_s,
@@ -45,10 +53,14 @@ module Ace
         end
 
         # Deterministic completion verdict: complete only when the assignment
-        # state is completed, the plan is non-empty, and every step is done.
-        # Empty plans, failed steps, or pending/active steps are not complete.
+        # state is completed, the plan is non-empty, and every step is done —
+        # or its recorded failure was recovered by a done linked retry (the
+        # failed row itself stays failed for history). Empty plans, pending
+        # or active steps, and failures without a done linked retry are not
+        # complete.
         def completion_verdict
-          return :complete if state == "completed" && !steps.empty? && steps.all?(&:done?)
+          return :incomplete if state != "completed" || steps.empty?
+          return :complete if steps.all? { |s| s.done? || recovered_numbers.include?(s.number) }
 
           :incomplete
         end
@@ -57,7 +69,8 @@ module Ace
           reasons = []
           reasons << "assignment state is '#{state}' (not completed)" if state != "completed"
           reasons << "assignment plan is empty" if steps.empty?
-          reasons << "#{steps.count { |s| s.status == 'failed' }} failed step(s)" if steps.any? { |s| s.status == "failed" }
+          unrecovered = steps.count { |s| s.status == "failed" && !recovered_numbers.include?(s.number) }
+          reasons << "#{unrecovered} failed step(s)" if unrecovered.positive?
           pending = steps.count { |s| s.status == "pending" }
           active = steps.count { |s| s.status == "active" }
           reasons << "#{pending} pending step(s)" if pending.positive?
@@ -68,8 +81,16 @@ module Ace
         def to_h
           {"id" => id, "name" => name, "state" => state, "progress" => progress,
            "recovery" => recovery,
-           "steps" => steps.map { |s| {"number" => s.number, "name" => s.name, "status" => s.status} },
+           "steps" => steps.map { |s| {"number" => s.number, "name" => s.name, "status" => s.status, "added_by" => s.added_by} },
            "complete" => completion_verdict == :complete}
+        end
+
+        private
+
+        # Numbers of failed steps that have a done linked retry in this
+        # snapshot (the owner's own recovered-success linkage).
+        def recovered_numbers
+          steps.select { |s| s.done? && s.retry_of }.map(&:retry_of)
         end
       end
     end
