@@ -23,9 +23,14 @@ class HandoffReadinessTest < AceOverseerTestCase
   end
 
   def test_all_legs_completed_means_sequence_complete
+    # Review fix (8yf.t.3ew, 8yf7y9ld): sequence-complete precedes the
+    # active-executor gate — nothing is left to start, so a fully
+    # completed sequence reports complete even while the last leg's
+    # executor still holds the worktree (process-reports retires it).
     legs = [leg("worker", "w1", "completed"), leg("reviewer", "r1", "completed")]
+    active = {active: true, evidence: {"assignment" => "r1", "state" => "running", "source" => "config"}}
 
-    result = Ace::Overseer::Atoms::HandoffReadiness.evaluate(legs: legs)
+    result = Ace::Overseer::Atoms::HandoffReadiness.evaluate(legs: legs, active_executor: active)
 
     assert_equal :sequence_complete, result[:status]
   end
