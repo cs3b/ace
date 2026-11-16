@@ -1,12 +1,18 @@
 ---
 id: 8yf.t.imq
-status: pending
+status: in-progress
 priority: high
 created_at: "2026-11-16 12:25:16"
 estimate: 
 dependencies: []
 tags: [ace-eyes, ace-overseer, process-defect, context-budget, captain-commission]
 roles: [worker, reviewer, integrator]
+worktree:
+  branch: imq-ace-eyes-wake-process-reports-output-delta-digest-instead-of-full-pending-map-json-dump-context-burn-on-coordinator-sessions
+  path: .ace-wt/ace-t.imq
+  created_at: "2026-11-16 22:07:11"
+  updated_at: "2026-11-16 22:07:11"
+  target_branch: main
 ---
 
 # ace-eyes wake + process-reports output: delta digest instead of full pending-map JSON dump (context burn on coordinator sessions)
