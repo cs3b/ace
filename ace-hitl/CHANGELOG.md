@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Create fresh HITL event roots PRIVATE 0700 at creation time: `HitlManager.ensure_root_dir` now builds the root with `mkdir_p mode: 0o700` instead of the umask default (0755), so new-worktree event roots are never world-traversable. Existing roots stay untouched (no recursion, no mode flips).
+
 ## [0.27.0] - 2026-11-12
 
 ### Changed
