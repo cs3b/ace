@@ -90,6 +90,64 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
     end
   end
 
+  def test_inner_fixture_contract_supersedes_the_released_0282_worker_only_preservation
+    skip "covers the installed runtime subprocess path; this runner booted from a checkout" unless installed_runtime?
+
+    # origin/main acb22a288 (released in ace-test-runner 0.28.2) restores the
+    # selected runtime for suite workers only and asserts, in
+    # test_installed_suite_worker_uses_selected_runtime_without_loading_project_gemfile,
+    # that the inner fixture environment for a worker's own test children
+    # carries NO ACE_TOOLCHAIN/GEM_HOME/GEM_PATH. The host factual correction
+    # on 8yf.t.1al supersedes that contract for installed runtimes: every
+    # hermetic child needs the restored surface, otherwise it dies on bundler
+    # activation before the first test runs. This pins the corrected contract
+    # in the exact conflict scenario - a suite-worker child (runtime surface
+    # restored by the suite monitor) builds the inner fixture for its own
+    # test children - so the merge-time reconciliation with main replaces the
+    # upstream assertion instead of re-introducing it.
+    worker_observed = File.join(Dir.mktmpdir("t286-worker"), "worker.json")
+    inner_observed = File.join(Dir.mktmpdir("t286-inner"), "inner.json")
+    poison_env = {
+      "LAB_SOCKET" => "/tmp/lab-poison.sock",
+      "ACE_RUNTIME_ENDPOINT" => "http://10.9.8.7:9999",
+      "ANTHROPIC_API_KEY" => "poison-key",
+      "BUNDLE_GEMFILE" => "/nonexistent/Gemfile"
+    }
+
+    worker_fixture = nil
+    Ace::Support::Cli::Toolchain.stub(:installed?, true) do
+      worker_fixture = Ace::TestRunner::Molecules::FixtureEnvironment.new(
+        policy: Ace::TestRunner::Models::EnvironmentPolicy.new,
+        parent_env: ENV.to_h.merge(poison_env)
+      ).build
+    end
+
+    begin
+      worker_env = worker_fixture.env
+      assert_equal "installed", worker_env["ACE_TOOLCHAIN"]
+      assert_equal Gem.dir, worker_env["GEM_HOME"]
+      poison_env.each_key { |key| refute worker_env.key?(key), "#{key} leaked into the worker env" }
+
+      stdout, stderr, status = Open3.capture3(
+        worker_env, RbConfig.ruby, "-e", inner_fixture_probe_script(inner_observed),
+        chdir: Dir.tmpdir, unsetenv_others: true
+      )
+      assert status.success?, "worker child died before building the inner fixture:\n#{stdout}#{stderr}"
+
+      inner = JSON.parse(File.read(inner_observed))
+      assert_equal "installed", inner.fetch("ace_toolchain"),
+        "inner fixture must carry the restored runtime surface (supersedes the 0.28.2 no-GEM_HOME assertion)"
+      assert_equal Gem.dir, inner.fetch("gem_home"),
+        "inner fixture must carry the restored GEM_HOME (supersedes the 0.28.2 no-GEM_HOME assertion)"
+      assert_equal Gem.path.join(File::PATH_SEPARATOR), inner.fetch("gem_path")
+      assert_empty inner.fetch("poison_keys"), "ambient configuration leaked through the worker into the inner fixture"
+      assert inner.fetch("home").start_with?(Dir.tmpdir), "inner fixture HOME is not fixture-owned"
+    ensure
+      worker_fixture&.cleanup
+      FileUtils.rm_rf([File.dirname(worker_observed), File.dirname(inner_observed)])
+    end
+  end
+
   private
 
   # Ruby feature matching keeps the first-loaded definition live: in-process
@@ -106,6 +164,42 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
   def installed_runtime?
     spec = Gem.loaded_specs["ace-test-runner"]
     spec && Ace::Support::Cli::Toolchain.installed_spec?(spec)
+  end
+
+  # Runs inside the suite-worker child: builds the inner fixture environment
+  # for the worker's own test children (default policy, no overrides) from
+  # the inherited, runtime-surfaced worker env and reports the resulting
+  # surface as JSON.
+  def inner_fixture_probe_script(observed_path)
+    checkout_root = File.expand_path("../..", __dir__)
+    <<~RUBY
+      require "json"
+      require "tmpdir"
+      require "ace/support/cli/toolchain"
+      module Ace
+        module TestRunner
+          class Error < StandardError; end
+        end
+      end
+      load #{File.join(checkout_root, "lib/ace/test_runner/models/environment_policy.rb").inspect}
+      load #{File.join(checkout_root, "lib/ace/test_runner/atoms/environment_sanitizer.rb").inspect}
+      load #{File.join(checkout_root, "lib/ace/test_runner/molecules/fixture_environment.rb").inspect}
+
+      fixture = Ace::TestRunner::Molecules::FixtureEnvironment.new(
+        policy: Ace::TestRunner::Models::EnvironmentPolicy.new,
+        parent_env: ENV.to_h
+      ).build
+      env = fixture.env
+      observed = {
+        "ace_toolchain" => env["ACE_TOOLCHAIN"],
+        "gem_home" => env["GEM_HOME"],
+        "gem_path" => env["GEM_PATH"],
+        "home" => env["HOME"],
+        "poison_keys" => env.keys.grep(/\\A(LAB_|ACE_RUNTIME|ANTHROPIC_|HTTP_PROXY|BUNDLE_GEMFILE)/).sort
+      }
+      File.write(#{observed_path.inspect}, JSON.generate(observed))
+      fixture.cleanup
+    RUBY
   end
 
   # The child is the deterministic test process the runner would spawn: it
