@@ -159,6 +159,33 @@ class AssignmentExecutorTest < AceAssignTestCase
     end
   end
 
+  def test_retry_refuses_a_retry_of_a_retry_with_actionable_remedy
+    # Review fix (8yf.t.3ew, 8yf8cnsx): retry linkage stays one-level by
+    # construction — a retry of a retry would create transitive chains
+    # the managed-recovery linkage and the recovered-success verdict
+    # cannot see. The refusal names the remedy: retry the original.
+    with_temp_cache do |cache_dir|
+      config_path = create_test_config(cache_dir)
+      report_path = create_report(cache_dir)
+
+      executor = Ace::Assign::Organisms::AssignmentExecutor.new(cache_base: cache_dir)
+      executor.start(config_path)
+      executor.start_step
+      executor.advance(report_path) # Complete init
+      executor.start_step
+      executor.fail("Tests failed") # Fail build
+
+      first_retry = executor.retry_step("020")
+      number = first_retry[:retry].number
+
+      error = assert_raises(Ace::Assign::StepErrors::InvalidState) do
+        executor.retry_step(number)
+      end
+      assert_includes error.message, "is itself a retry of 020"
+      assert_includes error.message, "retry the original step 020 instead"
+    end
+  end
+
   def test_start_persists_skill_in_step_files
     with_temp_cache do |cache_dir|
       steps = [
