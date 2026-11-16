@@ -335,13 +335,16 @@ describe("pending descriptors and short-id acknowledgement (8yf.t.imq)", () => {
     f.rows = [typed("a", "b", { type: "task", source_id: "8xs" }), typed("c", "b", { type: "task", source_id: "8xs" })];
     await f.eyes.tick();
     assert.throws(() => f.eyes.ackByRef("missing"), /No pending event matches/);
-    assert.throws(() => f.eyes.ackByRef("task:8xs"), /Ambiguous id task:8xs matches 2 pending events; ack each by its unique kind:id/);
-    assert.match(f.eyes.ackByRef.name, /^ackByRef$/);
-    let message;
-    try { f.eyes.ackByRef("task:8xs"); } catch (error) { message = error.message; }
-    assert.match(message, /task 8xs/);
-    assert.doesNotMatch(message, /[a-f0-9]{40,}/);
-    assert.equal(Object.keys(f.saved.pending).length, 2, "refusals never ack");
+    assert.throws(() => f.eyes.ackByRef("task:8xs"), /no id form disambiguates identical identities/);
+    let ambiguousMessage;
+    try { f.eyes.ackByRef("task:8xs"); } catch (error) { ambiguousMessage = error.message; }
+    assert.match(ambiguousMessage, /task 8xs/);
+    assert.doesNotMatch(ambiguousMessage, /[a-f0-9]{40,}/);
+    f.rows = [typed("e", "b", { type: "report", result: "success", task: "148", id: "r1" }), typed("f", "b", { type: "report", result: "success", task: "148", id: "r1" })];
+    await f.eyes.tick();
+    assert.throws(() => f.eyes.ackByRef("r1"), /ack each by its unique kind:id/);
+    assert.throws(() => f.eyes.ackByRef("report:r1"), /no id form disambiguates identical identities/);
+    assert.equal(Object.keys(f.eyes.s.pending).length, 4, "refusals never ack");
     f.rows = [typed("a", "b", { type: "task", source_id: "8xs" }), typed("c", "b", { type: "task", source_id: "8yt" })];
     await f.eyes.tick();
     f.eyes.ackByRef("task:8yt");
@@ -400,7 +403,8 @@ describe("pending descriptors and short-id acknowledgement (8yf.t.imq)", () => {
     f.rows = [typed("a", "c", { type: "task", source_id: "t1", status: "failed" })];
     await f.eyes.tick();
     assert.equal(f.eyes.s.pending[key].revision, "c".repeat(64), "the newer revision replaced the entry unseen");
-    f.eyes.ackByRef("task:t1");
+    const staleEntry = f.eyes.ackByRef("task:t1");
+    assert.equal(staleEntry.stale, true, "the stale branch is visible to the caller");
     assert.equal(f.saved.acknowledged[key], "b".repeat(64), "only the presented revision is acknowledged");
     assert.equal(f.saved.pending[key].revision, "c".repeat(64), "the newer unseen revision stays pending");
     f.eyes.canDeliver = () => true;

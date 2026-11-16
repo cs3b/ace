@@ -56,6 +56,17 @@ export class Eyes {
       if (typeof key === "string" && key && typeof revision === "string" && revision) this.presented.set(key, revision);
     }
   }
+  /** Bind raw receipt rows to current pending entries: only a row whose
+   * exact revision is still pending becomes presented, so a report digest
+   * authorizes nothing beyond the outcomes it actually names. */
+  markReceiptPresented(rows) {
+    for (const { key, revision } of Array.isArray(rows) ? rows : []) {
+      if (typeof key === "string" && key && typeof revision === "string" && revision &&
+          this.s.pending[key]?.revision === revision) {
+        this.presented.set(key, this.s.pending[key].revision);
+      }
+    }
+  }
   persist() { this.save(structuredClone(this.s)); this.status(this.summary()); }
   summary() { return { enabled: this.s.enabled, retired: this.s.retired, pending: Object.keys(this.s.pending).length,
     deadlines: Object.keys(this.s.deadlines).length,
@@ -146,7 +157,10 @@ export class Eyes {
     if (candidates.length > 1) {
       const named = candidates.slice(0, 3).map(([, value]) => clip(value.note ?? `${value.kind ?? "event"}:${value.ref ?? ""}`, 60));
       const more = candidates.length > named.length ? ` (+${candidates.length - named.length} more)` : "";
-      throw new Error(`Ambiguous id ${wanted} matches ${candidates.length} pending events; ack each by its unique kind:id — ${named.join(" | ")}${more}`);
+      const advice = wanted.includes(":")
+        ? "no id form disambiguates identical identities; handle one at its owner, the other stays pending"
+        : "ack each by its unique kind:id";
+      throw new Error(`Ambiguous id ${wanted} matches ${candidates.length} pending events — ${named.join(" | ")}${more}; ${advice}`);
     }
     const [key, value] = candidates[0];
     const presented = this.presented.get(key);
@@ -160,10 +174,10 @@ export class Eyes {
       this.sent.delete(key);
       this.inflight = this.sent.size > 0;
       this.persist();
-      return value;
+      return { ...value, stale: true };
     }
     this.ack(key, value.revision);
-    return value;
+    return { ...value };
   }
   validate(result) {
     if (result?.schema !== "ace.hitl.observation/v1" || !Array.isArray(result.events) || result.events.length > this.s.config.maxEvents)
