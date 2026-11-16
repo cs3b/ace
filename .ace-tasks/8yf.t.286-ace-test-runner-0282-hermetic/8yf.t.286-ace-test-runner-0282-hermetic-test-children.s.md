@@ -6,6 +6,7 @@ created_at: "2026-11-16 00:51:47"
 estimate: TBD
 dependencies: []
 tags: [ace-test-runner, bug, toolchain, hermetic-fixture]
+roles: [worker, reviewer, integrator]
 ---
 
 # ace-test-runner 0.28.2: hermetic test children cannot resolve bundler (GEM_*/BUNDLE_* stripped) — subprocess test workers die pre-test on installed runtime
