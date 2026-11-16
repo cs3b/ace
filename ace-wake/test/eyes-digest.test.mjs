@@ -8,6 +8,7 @@ import {
   describeEntry,
   describeEvent,
   renderProcessing,
+  processingPresentation,
   renderStatus,
   renderWake,
   statusPresentation,
@@ -316,6 +317,31 @@ describe("presentation records", () => {
     ]);
     assert.deepEqual(wakePresentation(entries.slice(0, 1), 0), [{ key: "k0", revision: "r0" }]);
     assert.deepEqual(wakePresentation(undefined, 0), []);
+  });
+
+  it("entries whose line the character bound cuts are not presented", () => {
+    const entries = Array.from({ length: 6 }, (_, index) => [`k${index}`, {
+      id: `ev${index}`, revision: `r${index}`, kind: "event", ref: `ev${index}`, note: "x".repeat(600),
+    }]);
+    const presented = wakePresentation(entries, 0);
+    assert.deepEqual(presented.map((row) => row.key), ["k0", "k1", "k2"],
+      "lines truncated by the 2048-char bound present nothing");
+  });
+
+  it("processingPresentation covers only fully rendered receipt rows", () => {
+    const outcomes = Array.from({ length: 5 }, (_, index) => ({
+      key: `k${index}`, revision: `r${index}`, event_id: `ev${index}`, status: "success",
+      message: "m".repeat(300), acknowledge: false, accepted: false, cleanup: "pending",
+    }));
+    assert.deepEqual(processingPresentation({ dry_run: false, counts: { success: 5 }, outcomes }), [
+      { key: "k0", revision: "r0" }, { key: "k1", revision: "r1" }, { key: "k2", revision: "r2" },
+      { key: "k3", revision: "r3" }, { key: "k4", revision: "r4" },
+    ]);
+    // Rows beyond the digest's own detail budget are not presented at all.
+    const many = outcomes.concat(outcomes.map((row, index) => ({ ...row, key: `x${index}`, revision: `s${index}` })));
+    const presented = processingPresentation({ dry_run: false, counts: { success: 10 }, outcomes: many });
+    assert.ok(presented.length <= 8, "only the rendered row prefix is presented");
+    assert.deepEqual(presented.at(-1), { key: "x1", revision: "s1" });
   });
 
   it("statusPresentation covers the rendered entries, degraded rows included", () => {

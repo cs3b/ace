@@ -644,7 +644,7 @@ it("holds ref acknowledgement to the presented revision across wake, status and 
     // Acking the ref from the stale wake acknowledges exactly the presented
     // revision and keeps the unseen newer revision pending.
     const stale = await call({action: "ack", id: "task:t1"});
-    assert.match(stale.content[0].text, /acknowledged t1; 1 pending change\(s\) remain/);
+    assert.match(stale.content[0].text, /acknowledged t1 at the presented revision; a newer revision is pending and will re-report; 1 pending change\(s\) remain/);
     assert.equal(stale.details.pending, 1);
     // The preserved revision re-reports once delivery is possible again.
     host.setIdle(true);
@@ -663,5 +663,90 @@ it("holds ref acknowledgement to the presented revision across wake, status and 
     assert.match(status.content[0].text, /task t1 → reopened/);
     const ack = await call({action: "ack", id: "task:t1"});
     assert.match(ack.content[0].text, /acknowledged t1; 0 pending change\(s\) remain/);
+  } finally { await session.shutdown(); fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+it("process-reports presents only its rendered receipt rows (overseer repro, task 8yf.t.imq)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ace-eyes-receipt-"));
+  const host = createFakeHost(), tools = new Map();
+  host.pi.registerTool = tool => tools.set(tool.name, tool);
+  const report = { key: "a".repeat(64), revision: "b".repeat(64), id: "r1" };
+  const task = { key: "c".repeat(64), revision: "d".repeat(64), id: "c".repeat(64),
+    type: "task", source_id: "t1", status: "pending" };
+  let rows = [];
+  const session = await startSession(host, {eyes: {
+    now: host.clock.now, schedule: host.setIntervalFn, cancel: host.clearIntervalFn,
+    observe: async () => ({schema: "ace.hitl.observation/v1", events: rows,
+      sources: {tasks: {status: "ok"}}}),
+    processReports: async () => ({dry_run: false,
+      counts: {success: 1, needs_answer: 0, error: 0, duplicate: 0, unmatched: 0},
+      outcomes: [{key: report.key, revision: report.revision, event_id: "r1",
+        status: "success", message: "report recorded", acknowledge: true, accepted: true, cleanup: "complete"}]}),
+  }});
+  try {
+    const file = path.join(dir, "eyes.json"); fs.writeFileSync(file, "{}");
+    const tool = tools.get("ace_eyes");
+    const call = (args) => tool.execute("call", args, null, null, host.commandContext);
+    await call({action: "start", configPath: file});
+    rows = [report, task];
+    host.clock.advance(30000); await flush(); await session.settle();
+    assert.equal(host.sends.length, 1, "wake delivered the seen revisions");
+    // A newer UNDELIVERED revision of the previously seen t1 ref arrives.
+    host.setIdle(false);
+    rows = [{...task, revision: "e".repeat(64), status: "failed"}];
+    host.clock.advance(30000); await flush(); await session.settle();
+    // process-reports: the receipt names only r1 (completed); the t1 failure
+    // revision is unseen and must stay pending.
+    const receipt = await call({action: "process-reports"});
+    assert.match(receipt.content[0].text, /process-reports: 1 outcome/);
+    const ack = await call({action: "ack", id: "task:t1"});
+    assert.match(ack.content[0].text, /1 pending change\(s\) remain/);
+    host.setIdle(true);
+    host.clock.advance(30000); await flush(); await session.settle();
+    assert.equal(host.sends.length, 2, "the preserved revision re-reports");
+    assert.match(host.sends[1].text, /task t1 → failed/);
+  } finally { await session.shutdown(); fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+it("a receipt row presents its named pending event; unnamed events stay unacked (overseer verification 2)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ace-eyes-receipt-q-"));
+  const host = createFakeHost(), tools = new Map();
+  host.pi.registerTool = tool => tools.set(tool.name, tool);
+  const named = { key: "a".repeat(64), revision: "b".repeat(64), id: "q1", type: "question" };
+  const unnamed = { key: "c".repeat(64), revision: "d".repeat(64), id: "q2", type: "question" };
+  let rows = [];
+  const session = await startSession(host, {eyes: {
+    now: host.clock.now, schedule: host.setIntervalFn, cancel: host.clearIntervalFn,
+    observe: async () => ({schema: "ace.hitl.observation/v1", events: rows,
+      sources: {tasks: {status: "ok"}}}),
+    processReports: async () => ({dry_run: false,
+      counts: {success: 0, needs_answer: 1, error: 0, duplicate: 0, unmatched: 0},
+      outcomes: [{key: named.key, revision: named.revision, event_id: "q1",
+        status: "needs_answer", message: "kept for clarification - not treated as success",
+        acknowledge: false, accepted: false, cleanup: "pending"}]}),
+  }});
+  try {
+    const file = path.join(dir, "eyes.json"); fs.writeFileSync(file, "{}");
+    const tool = tools.get("ace_eyes");
+    const call = (args) => tool.execute("call", args, null, null, host.commandContext);
+    await call({action: "start", configPath: file});
+    // Both questions arrive while delivery is blocked and no rendering runs:
+    // they are pending but the model has been shown nothing about them.
+    host.setIdle(false);
+    rows = [named, unnamed];
+    host.clock.advance(30000); await flush(); await session.settle();
+    // The receipt names only q1.
+    const receipt = await call({action: "process-reports"});
+    assert.match(receipt.content[0].text, /- q1 needs_answer/);
+    // The receipt genuinely presents q1: direct ack resolves.
+    const ack = await call({action: "ack", id: "q1"});
+    assert.match(ack.content[0].text, /acknowledged q1; 1 pending change\(s\) remain/);
+    // The unnamed question was never presented: ack refuses until a status or wake shows it.
+    await assert.rejects(call({action: "ack", id: "q2"}), /No revision of q2 was presented in this session/);
+    // Reading status presents it; the ack then resolves.
+    const status = await call({action: "status"});
+    assert.match(status.content[0].text, /question q2 awaiting answer/);
+    const lateAck = await call({action: "ack", id: "q2"});
+    assert.match(lateAck.content[0].text, /acknowledged q2; 0 pending change\(s\) remain/);
   } finally { await session.shutdown(); fs.rmSync(dir, {recursive: true, force: true}); }
 });

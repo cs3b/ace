@@ -29,11 +29,35 @@ export const clip = (value, max) => {
 const countable = (value) => value !== undefined && value !== null && value !== "" &&
   Number.isInteger(Number(value));
 
+const TRUNCATION_MARKER = "… [ace-eyes: truncated]";
+
 /** Enforce the hard character bound, reserving room for the marker. */
 export function boundText(text, max = MAX_STATUS_CHARS) {
-  const marker = "… [ace-eyes: truncated]";
   const source = String(text ?? "");
-  return source.length <= max ? source : `${source.slice(0, Math.max(0, max - marker.length))}${marker}`;
+  return source.length <= max ? source : `${source.slice(0, Math.max(0, max - TRUNCATION_MARKER.length))}${TRUNCATION_MARKER}`;
+}
+
+/** How many of `lines` land fully inside boundText's preserved prefix: a line
+ * cut at the character bound no longer presents what it carries. */
+function fullyVisibleLines(lines, max = MAX_STATUS_CHARS) {
+  const limit = Math.max(0, max - TRUNCATION_MARKER.length);
+  let used = 0;
+  let count = 0;
+  for (const line of lines) {
+    const add = line.length + (count > 0 ? 1 : 0);
+    if (used + add > limit) break;
+    used += add;
+    count += 1;
+  }
+  return count;
+}
+
+/** Keep only candidates whose presenting line is fully inside the text. */
+function presentedWithinCharBound(candidates, lines, max = MAX_STATUS_CHARS) {
+  const visible = fullyVisibleLines(lines, max);
+  return candidates
+    .filter((entry) => entry.line < visible)
+    .map(({ key, revision }) => ({ key, revision }));
 }
 
 const basename = (value) =>
@@ -180,12 +204,24 @@ function nextAction(entry) {
 }
 
 /** The entries actually included in renderWake's text: the delivery budget
- * prefix of the batch. The runtime records exactly these revisions as
- * "presented to the model" so acknowledgement stays revision-honest. */
+ * prefix of the batch, exactly within the character bound. The runtime
+ * records these revisions as presented so acknowledgement stays honest. */
 export function wakePresentation(batch, omitted = 0) {
-  const entries = (Array.isArray(batch) ? batch : []).map(([key, value]) =>
-    ({ key: String(key ?? ""), revision: String(value?.revision ?? "") }));
-  return entries.slice(0, wakeDetailBudget(entries.length, omitted));
+  const { lines, rows } = wakeLayout(batch, omitted);
+  return presentedWithinCharBound(
+    rows.map((row, index) => ({ ...row, line: index + 1 })), lines.slice(0, MAX_STATUS_LINES));
+}
+
+function wakeLayout(batch, omitted = 0) {
+  const pairs = (Array.isArray(batch) ? batch : []).slice(0, wakeDetailBudget(Array.isArray(batch) ? batch.length : 0, omitted));
+  const pendingOverflow = Number(omitted) > 0;
+  const entries = pairs.map(([, value]) => describeEntry(value));
+  const lines = [`[ace-eyes] ${entries.length} pending change${entries.length === 1 ? "" : "s"}:`];
+  for (const entry of entries) lines.push(`- ${entry.note} — ${nextAction(entry)}`);
+  if (pairs.length < (Array.isArray(batch) ? batch.length : 0)) lines.push(`(+${(Array.isArray(batch) ? batch.length : 0) - pairs.length} more in this batch — run ace_eyes action status)`);
+  if (pendingOverflow) lines.push(`(+${Number(omitted)} more pending — run ace_eyes action status)`);
+  lines.push(WAKE_GUIDANCE);
+  return { lines, rows: pairs.map(([key, value]) => ({ key: String(key ?? ""), revision: String(value?.revision ?? "") })) };
 }
 
 const wakeDetailBudget = (count, omitted = 0) => {
@@ -202,16 +238,7 @@ const wakeDetailBudget = (count, omitted = 0) => {
  * @returns {string}
  */
 export function renderWake(batch, omitted = 0) {
-  const entries = (Array.isArray(batch) ? batch : []).map(([, value]) => describeEntry(value));
-  const detailBudget = wakeDetailBudget(entries.length, omitted);
-  const pendingOverflow = Number(omitted) > 0;
-  const shown = entries.slice(0, detailBudget);
-  const lines = [`[ace-eyes] ${entries.length} pending change${entries.length === 1 ? "" : "s"}:`];
-  for (const entry of shown) lines.push(`- ${entry.note} — ${nextAction(entry)}`);
-  if (entries.length > shown.length) lines.push(`(+${entries.length - shown.length} more in this batch — run ace_eyes action status)`);
-  if (pendingOverflow) lines.push(`(+${Number(omitted)} more pending — run ace_eyes action status)`);
-  lines.push(WAKE_GUIDANCE);
-  return boundText(lines.slice(0, MAX_STATUS_LINES).join("\n"));
+  return boundText(wakeLayout(batch, omitted).lines.slice(0, MAX_STATUS_LINES).join("\n"));
 }
 
 function sourcesHealth(sources) {
@@ -291,6 +318,7 @@ function statusLayout(snapshot, { filter } = {}) {
   const finalHiddenDegraded = degradedRows.length - Math.min(degradedRows.length, shown);
   const shownVisible = Math.max(0, shown - degradedRows.length);
   const renderedDegradedNames = new Set(health.degraded.slice(0, Math.min(degradedRows.length, shown)).map(([name]) => name));
+  const detailStart = lines.length;
   for (const text of detailTexts.slice(0, shown)) lines.push(text);
   if (finalHiddenDegraded > 0) {
     lines.push(`(+${finalHiddenDegraded} degraded sources omitted — ace_eyes action status filter source-health)`);
@@ -305,12 +333,16 @@ function statusLayout(snapshot, { filter } = {}) {
   return {
     lines,
     presented: [
-      ...visible.slice(0, shownVisible),
+      ...visible.slice(0, shownVisible).map((entry, position) => (
+        { key: entry.key, revision: entry.revision, line: detailStart + Math.min(degradedRows.length, shown) + position })),
       // A degraded source's pending entry renders through the live degraded
       // row (same name and note) — that row presents it just as honestly.
       ...all.filter((entry) => entry.kind === "source-health" && entry.note.includes("degraded") &&
-        renderedDegradedNames.has(entry.ref)),
-    ].map((entry) => ({ key: entry.key, revision: entry.revision })),
+        renderedDegradedNames.has(entry.ref)).map((entry) => ({
+          key: entry.key, revision: entry.revision,
+          line: detailStart + health.degraded.findIndex(([name]) => name === entry.ref),
+        })),
+    ],
   };
 }
 
@@ -330,7 +362,8 @@ export function renderStatus(snapshot, options = {}) {
 
 /** The pending entries actually included in renderStatus's text. */
 export function statusPresentation(snapshot, options = {}) {
-  return statusLayout(snapshot, options).presented;
+  const { lines, presented } = statusLayout(snapshot, options);
+  return presentedWithinCharBound(presented, lines.slice(0, MAX_STATUS_LINES));
 }
 
 function countsPhrase(counts) {
@@ -340,16 +373,7 @@ function countsPhrase(counts) {
   return phrase || "none";
 }
 
-/**
- * Outcome digest for one process-reports receipt: statuses, per-event lines
- * with bounded messages, and the acknowledgement tail. Operational failures
- * never reach this renderer — they surface as tool errors.
- *
- * @param {object} processing Validated process-reports receipt.
- * @param {number} [pendingAfter] Pending change count after acknowledgements.
- * @returns {string}
- */
-export function renderProcessing(processing, pendingAfter = 0) {
+function processingLayout(processing, pendingAfter = 0) {
   const outcomes = Array.isArray(processing?.outcomes) ? processing.outcomes : [];
   const acknowledged = outcomes.filter((row) =>
     row.acknowledge === true && row.accepted === true && row.cleanup === "complete").length;
@@ -362,5 +386,28 @@ export function renderProcessing(processing, pendingAfter = 0) {
   }
   if (outcomes.length > shown.length) lines.push(`(+${outcomes.length - shown.length} more outcomes)`);
   lines.push(`acknowledged ${acknowledged} completed report revision(s); ${Number(pendingAfter)} pending change(s) remain`);
-  return boundText(lines.slice(0, MAX_STATUS_LINES).join("\n"));
+  return { lines, rows: shown.map((row) => ({ key: row.key, revision: row.revision })) };
+}
+
+/** The receipt rows actually rendered, with their exact key/revision: the
+ * runtime binds them against current pending entries so the digest presents
+ * nothing it does not name. */
+export function processingPresentation(processing) {
+  const { lines, rows } = processingLayout(processing);
+  return presentedWithinCharBound(
+    rows.filter((row) => typeof row.key === "string" && typeof row.revision === "string")
+      .map((row, index) => ({ ...row, line: index + 1 })), lines.slice(0, MAX_STATUS_LINES));
+}
+
+/**
+ * Outcome digest for one process-reports receipt: statuses, per-event lines
+ * with bounded messages, and the acknowledgement tail. Operational failures
+ * never reach this renderer — they surface as tool errors.
+ *
+ * @param {object} processing Validated process-reports receipt.
+ * @param {number} [pendingAfter] Pending change count after acknowledgements.
+ * @returns {string}
+ */
+export function renderProcessing(processing, pendingAfter = 0) {
+  return boundText(processingLayout(processing, pendingAfter).lines.slice(0, MAX_STATUS_LINES).join("\n"));
 }

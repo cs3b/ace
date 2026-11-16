@@ -3,7 +3,7 @@ import path from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { Eyes, EYES_ENTRY } from "./eyes.js";
-import { renderWake, renderStatus, renderProcessing, wakePresentation, statusPresentation } from "./eyes-digest.js";
+import { renderWake, renderStatus, renderProcessing, wakePresentation, statusPresentation, processingPresentation } from "./eyes-digest.js";
 
 const execute = promisify(execFile);
 export const EYES_BINDING = "ace-wake-eyes-binding";
@@ -254,7 +254,8 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
       }
       else if (args.action === "ack") {
         const entry = eyes.ackByRef(args.id);
-        text = `acknowledged ${entry?.ref ?? args.id}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`;
+        const staleNote = entry?.stale ? " at the presented revision; a newer revision is pending and will re-report" : "";
+        text = `acknowledged ${entry?.ref ?? args.id}${staleNote}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`;
       }
       else if (args.action === "deadline") {
         if (typeof args.id !== "string" || !args.id.trim()) throw new Error("Deadline requires an operation id");
@@ -269,8 +270,14 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
       else if (args.action !== "status") throw new Error("Unknown eyes action");
       // Do not send a second wake from inside the running model turn. The next
       // observation delivers remaining coalesced revisions through the same owner.
-      if (text === undefined) text = statusText(args.filter);
-      if (args.action === "process-reports") text = renderProcessing(processing, Object.keys(eyes.s.pending).length);
+      if (args.action === "process-reports") {
+        // The receipt digest is the model-visible surface here: only its
+        // rendered rows — bound to still-pending exact revisions — become
+        // presented. An event the receipt does not name still requires a
+        // visible status or wake before it can be acknowledged.
+        eyes.markReceiptPresented(processingPresentation(processing));
+        text = renderProcessing(processing, Object.keys(eyes.s.pending).length);
+      } else if (text === undefined) text = statusText(args.filter);
       return { content: [{ type: "text", text }], details: boundedDetails(processing) };
     }
   });
@@ -292,7 +299,8 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
           case "status": ctx.ui?.notify?.(statusText(a), "info"); break;
           case "ack": {
             const entry = eyes.ackByRef(a);
-            ctx.ui?.notify?.(`acknowledged ${entry?.ref ?? a}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`, "info");
+            const staleNote = entry?.stale ? " at the presented revision; a newer revision is pending and will re-report" : "";
+            ctx.ui?.notify?.(`acknowledged ${entry?.ref ?? a}${staleNote}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`, "info");
             await eyes.tick(); break;
           }
           case "deadline":
