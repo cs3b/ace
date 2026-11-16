@@ -27,8 +27,7 @@ module Ace
           # Review fix (8yf.t.3ew, 8yf6u7i1): the executor of a recovered
           # leg can report success — the aggregate is complete because
           # every failed step has a done linked retry. The failed row
-          # stays failed (history), and the success step reference is the
-          # done linked retry.
+          # stays failed (history).
           snap = snapshot(state: "completed", steps: [
             ["010", "impl", "done", nil],
             ["020", "impl", "failed", nil],
@@ -39,6 +38,25 @@ module Ace
           assert outcome.success?
           assert_equal :complete, outcome.verdict
           assert_equal "021", outcome.step.number
+        end
+
+        def test_success_reference_survives_production_retry_numbering
+          # Review fix (8yf.t.3ew, 8yf8qb7d): production retry numbering
+          # (next_after last_done) sorts the linked retry BEFORE its
+          # failed original, so steps.last is the FAILED row in the
+          # realistic shape — the success report must reference the last
+          # done outcome, never the failed history.
+          snap = snapshot(state: "completed", steps: [
+            ["010", "analyze", "done", nil],
+            ["020", "implement", "done", nil],
+            ["021", "implement-retry", "done", "retry_of:030"],
+            ["030", "implement", "failed", nil]
+          ])
+          outcome = OutcomePlanner.plan(snap)
+
+          assert outcome.success?
+          assert_equal "021", outcome.step.number
+          assert_equal "implement-retry", outcome.step.name
         end
 
         def test_incomplete_snapshot_without_result_flag_derives_error

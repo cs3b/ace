@@ -38,7 +38,11 @@ module Ace
           step = if step_override
             Models::Outcome::StepRef.new(number: step_override, name: step_name(snapshot, step_override))
           else
-            last = snapshot.steps.last
+            # The success reference is the last DONE step — production
+            # retry numbering (next_after last_done) sorts a linked retry
+            # BEFORE its failed original, so steps.last can be the failed
+            # row; the done outcome is what the report names.
+            last = snapshot.steps.reverse.find(&:done?) || snapshot.steps.last
             Models::Outcome::StepRef.new(number: last&.number, name: last&.name)
           end
 
