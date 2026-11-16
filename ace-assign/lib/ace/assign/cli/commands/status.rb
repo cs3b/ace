@@ -112,6 +112,7 @@ module Ace
               number: step.number,
               name: step.name,
               status: step.status.to_s,
+              added_by: step.added_by,
               skill: step.skill,
               workflow: step.workflow,
               context: step.context,
