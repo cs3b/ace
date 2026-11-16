@@ -668,6 +668,59 @@ class CoworkerLauncherTest < AceOverseerTestCase
     assert_empty @executor.starts
   end
 
+  def test_recovery_with_still_running_receipt_refuses_instead_of_silent_reuse
+    # Review fix (8yf.t.3ew, 8yf7y9l9): a recovery launch must replace an
+    # ENDED executor. A still-running receipt with a live idle agent is
+    # silently reused by the ordinary path (no prompt, no retry dispatch
+    # — a no-op recovery loop), so managed recovery refuses it: the
+    # manager reconciles the live executor via process-reports/retire
+    # first. No second executor starts either way.
+    launch
+    @state.state = "failed"
+    @state.recovery = true
+    saved = YAML.safe_load_file(@path).fetch("execution")
+    assert_equal "running", saved.fetch("state")
+    starts_before = @executor.starts.size
+
+    error = assert_raises(Ace::Overseer::Error) { launch(recovery: true) }
+
+    assert_includes error.message, "recorded executor is still running; retire it via process-reports before managed recovery"
+    assert_equal starts_before, @executor.starts.size, "no duplicate executor"
+    assert_equal 1, @executor.prompts.size, "no repeated prompt on the live agent"
+  end
+
+  def test_recovery_with_running_receipt_and_dead_agent_refuses_too
+    # The dead-agent variant: the receipt claims running but the agent
+    # is gone — still not a recovery launch (resume/recovery semantics
+    # stay separated); the manager retires it first.
+    launch
+    @state.state = "failed"
+    @state.recovery = true
+    @executor.dead = true
+    starts_before = @executor.starts.size
+
+    error = assert_raises(Ace::Overseer::Error) { launch(recovery: true) }
+
+    assert_includes error.message, "recorded executor is still running"
+    assert_equal starts_before, @executor.starts.size
+  ensure
+    @executor.dead = false
+  end
+
+  def test_recovery_never_bypasses_an_uncertain_start
+    # Review fix (8yf.t.3ew, 8yf7y9lc): a recovery launch while the
+    # commission receipt is launching/started keeps the uncertain-start
+    # refusal — a recorded uncertain start is a blocker, never permission
+    # to duplicate it.
+    File.write(@path, YAML.safe_dump(@config.to_h.merge(
+      "execution" => {"agent" => "coworker-assignment-1", "state" => "launching"})))
+    @state.state = "failed"
+    @state.recovery = true
+    error = assert_raises(Ace::Overseer::Error) { launch(recovery: true) }
+    assert_includes error.message, "unconfirmed executor already has assignment activity"
+    assert_empty @executor.starts
+  end
+
   def test_retired_executor_with_linked_retry_starts_replacement_on_same_assignment
     launch
     launcher.retire(worktree_path: @root, assignment: "assignment-1")

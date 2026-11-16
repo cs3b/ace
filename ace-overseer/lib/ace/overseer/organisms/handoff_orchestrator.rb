@@ -111,8 +111,7 @@ module Ace
               # recovery is a launcher mode, and the window transport has
               # no commission binding, receipt or seeded session
               # environment to carry it.
-              selected = Atoms::RuntimeSetting.normalize(runtime || @config["runtime"]) || ENV["ACE_RUNTIME"]
-              native = selected == "herdr" || selected.to_s.empty? && Ace::Runtime::Atoms::Detector.detect == :herdr
+              native = native_transport?(runtime)
               if verdict.dig(:next, "recovery") == true && !native
                 raise Error, "managed recovery of assignment #{verdict[:next]["assignment"]} requires the herdr launcher transport"
               end
@@ -140,10 +139,7 @@ module Ace
           if next_leg
             progress.call("Next leg: role #{next_leg['role']} (assignment #{next_leg['assignment']})")
             unless dry_run
-              unless native
-                selected = Atoms::RuntimeSetting.normalize(runtime || @config["runtime"]) || ENV["ACE_RUNTIME"]
-                native = selected == "herdr" || selected.to_s.empty? && Ace::Runtime::Atoms::Detector.detect == :herdr
-              end
+              native = native_transport?(runtime) if native.nil?
               if native
                 launcher = @coworker_launcher || Molecules::CoworkerLauncher.new
                 execution = launcher.call(worktree_path: worktree_path, config_path: next_leg.fetch("start_config"),
@@ -178,6 +174,15 @@ module Ace
 
         def worktree_finder
           @worktree_finder || Ace::Git::Worktree::Organisms::WorktreeManager.new
+        end
+
+        private
+
+        # The herdr launcher transport — the only carrier of managed
+        # recovery (commission binding, receipts, seeded session env).
+        def native_transport?(runtime)
+          selected = Atoms::RuntimeSetting.normalize(runtime || @config["runtime"]) || ENV["ACE_RUNTIME"]
+          selected == "herdr" || selected.to_s.empty? && Ace::Runtime::Atoms::Detector.detect == :herdr
         end
 
         def probe

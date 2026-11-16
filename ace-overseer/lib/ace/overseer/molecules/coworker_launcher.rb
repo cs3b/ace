@@ -89,6 +89,14 @@ module Ace::Overseer::Molecules
             document.delete("execution")
             save.call
           else
+            # Managed recovery replaces an ENDED executor (retired or
+            # absent receipt). A still-running receipt means the prior
+            # executor is live: silently reusing it would no-op the
+            # recovery (the retry would never be dispatched), so the
+            # manager reconciles it first via process-reports/retire.
+            if recovery_launch && execution["state"] == "running"
+              raise Ace::Overseer::Error, "recorded executor is still running; retire it via process-reports before managed recovery"
+            end
             next reuse(execution, brief, worktree_path, save)
           end
         end
