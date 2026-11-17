@@ -177,15 +177,15 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
     if (message?.role === "assistant" && message.stopReason === "error") eyes?.quota(message.errorMessage);
   });
   // Shared by the ace_eyes tool and the /eyes command: both close over this
-  // registerEyes scope (eyes, observedSources). Rendering status records the
-  // presented revisions at session level — whichever surface renders (tool
-  // result or operator notification) shows the CURRENT pending notes, so the
-  // stale-ack guard can never discard a revision nobody has seen.
+  // registerEyes scope (eyes, observedSources). Only MODEL-visible renders
+  // (the tool's status result) record presented revisions; an operator
+  // notification must never authorize a model acknowledgement.
   const statusSnapshot = () => ({
     summary: eyes.summary(), sources: observedSources,
     pending: Object.entries(eyes.s.pending), deadlines: Object.keys(eyes.s.deadlines).length,
   });
-  const statusText = (filter) => {
+  const statusText = (filter) => renderStatus(statusSnapshot(), { filter });
+  const presentStatus = (filter) => {
     const snapshot = statusSnapshot();
     eyes.markPresented(statusPresentation(snapshot, { filter }));
     return renderStatus(snapshot, { filter });
@@ -279,7 +279,7 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
         // visible status or wake before it can be acknowledged.
         eyes.markReceiptPresented(processingPresentation(processing));
         text = renderProcessing(processing, Object.keys(eyes.s.pending).length);
-      } else if (text === undefined) text = statusText(args.filter);
+      } else if (text === undefined) text = presentStatus(args.filter);
       return { content: [{ type: "text", text }], details: boundedDetails(processing) };
     }
   });
@@ -300,7 +300,9 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
           }
           case "status": ctx.ui?.notify?.(statusText(a), "info"); break;
           case "ack": {
-            const entry = eyes.ackByRef(a);
+            // Operator authority: the human just viewed /eyes status and is
+            // acknowledging the current revision themselves.
+            const entry = eyes.ackByRef(a, { presentationRequired: false });
             const staleNote = entry?.stale ? " at the presented revision; a newer revision is pending and will re-report" : "";
             ctx.ui?.notify?.(`acknowledged ${clip(entry?.ref ?? a, 64)}${staleNote}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`, "info");
             await eyes.tick(); break;

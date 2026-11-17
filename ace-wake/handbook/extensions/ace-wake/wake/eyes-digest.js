@@ -24,7 +24,7 @@ const WAKE_GUIDANCE = "Read the original state owners. Reconcile uncertain effec
 
 export const clip = (value, max) => {
   const text = String(value ?? "")
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
     .replace(/\s+/g, " ").trim();
   return text.length > max ? `${text.slice(0, Math.max(0, max - 1))}…` : text;
 };
