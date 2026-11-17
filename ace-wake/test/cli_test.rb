@@ -93,7 +93,8 @@ class WatchCliTest < Minitest::Test
   def test_operator_status_never_presents_a_model_revision
     start; observe([event])
     call("--target", "pi:one", "delivery", "ready")
-    call("--target", "pi:one", "eyes", "observe")
+    sent = call("--target", "pi:one", "eyes", "observe")
+    call("--target", "pi:one", "delivery", "confirm", sent.fetch("events").first.fetch("id"))
     observe([event("c", "failed")])
     call("--target", "pi:one", "delivery", "busy")
     call("--target", "pi:one", "eyes", "observe")
@@ -231,6 +232,7 @@ class WatchCliTest < Minitest::Test
     assert_equal "notification-unconfirmed", state.dig("eyes", "breaker", "reason")
     retry_result = call("--target", "pi:one", "eyes", "resume", "--quota-verified")
     assert_equal 1, retry_result["events"].length
+    assert_equal retry_result["events"].first["text"], retry_result["text"]
     refute_equal first["events"].first["id"], retry_result["events"].first["id"]
     call("eyes", "ack", "t1", "--revision", "b" * 64)
     assert_empty call("--target", "pi:one", "eyes", "observe")["events"]

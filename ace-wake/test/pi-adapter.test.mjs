@@ -49,7 +49,7 @@ it("Pi registers the full adapter surface and stores only an actor binding",asyn
 });
 
 it("operator commands use the same CLI parser and a separate presentation target",async t=>{
-  const h=await host(t);await h.f.start();h.f.events=[event()];await h.f.call(["eyes","observe"],h.target);
+  const h=await host(t);await h.f.start();h.f.events=[event()];const wake=await h.f.call(["eyes","observe"],h.target);await h.f.confirm(wake,h.target);
   await h.commands.get("eyes").handler("status",h.ctx);
   assert.ok(h.calls.some(argv=>argv.includes("operator:session1")&&argv.includes("--command-string")));
   assert.equal(h.sends.length,0);
@@ -109,4 +109,28 @@ it("an active run accepts a queued subscription follow-up while Eyes waits for t
   const queued=await h.f.call(["loop","tick","timer"],h.target);await h.frame(queued);
   assert.equal(h.sends.length,1);assert.equal(h.sends[0].options.deliverAs,"followUp");
   h.f.events=[event()];assert.equal((await h.f.call(["eyes","observe"],h.target)).events.length,0);
+});
+
+it("operator resume reconciles the active Pi receiver and submits its retained wake", async t => {
+  const h = await host(t); await h.f.start(); h.f.events = [event()];
+  const first = await h.f.call(["eyes", "observe"], h.target);
+  await h.f.call(["delivery", "uncertain"], h.target);
+  await h.commands.get("eyes").handler("resume quota-verified", h.ctx);
+  assert.equal(h.sends.length, 1);
+  const receiver = h.f.state.targets["pi:session1"];
+  assert.equal(receiver.status, "waiting");
+  assert.notEqual(receiver.attempt.id, first.events[0].id);
+  await h.emit("message_start", {message: {role: "user", content: h.sends[0].text}});
+  assert.equal(h.f.state.targets["pi:session1"].status, "accepted");
+});
+
+it("explicit tool observation presents status without creating an undeliverable wake", async t => {
+  const h = await host(t); await h.f.start(); h.f.events = [event()];
+  const tool = h.tools.get("ace_eyes");
+  const result = await tool.execute("tool", {action: "observe"}, null, null, h.ctx);
+  assert.match(result.content[0].text, /t1/);
+  assert.equal(h.f.state.targets["pi:session1"].status, "accepted");
+  assert.equal(h.sends.length, 0);
+  await tool.execute("tool", {action: "ack", id: "t1"}, null, null, h.ctx);
+  assert.equal(Object.keys(h.f.state.eyes.pending).length, 0);
 });
