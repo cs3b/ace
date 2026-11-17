@@ -17,6 +17,7 @@ export const MAX_NOTE_CHARS = 120;
 const MAX_DETAIL_LINES = 8;
 
 const HEX64 = /^[a-f0-9]{64}$/;
+export { HEX64 };
 
 const WAKE_GUIDANCE = "Read the original state owners. Reconcile uncertain effects; " +
   "never repeat external actions on wake alone. Settlement alone is not acknowledgement.";
@@ -67,7 +68,7 @@ const has = (value) => typeof value === "string" && value.length > 0;
 
 /** The short, ackable reference of an observation event — never a hash. */
 function shortRef(event) {
-  if (has(event.source_id)) return event.source_id.slice(0, 64);
+  if (has(event.source_id) && !HEX64.test(event.source_id)) return event.source_id.slice(0, 64);
   if (has(event.id) && !HEX64.test(event.id)) return event.id.slice(0, 64);
   switch (event.type) {
     case "worktree":
@@ -280,7 +281,8 @@ function statusLayout(snapshot, { filter } = {}) {
 
   const headParts = [state];
   if (summary?.enabled && !summary.retired) {
-    const pendingPhrase = !wanted && selected.length === 0 ? "no changes pending" : `pending ${selected.length}`;
+    const pendingPhrase = !wanted && selected.length === 0 ? "no changes pending"
+      : wanted && selected.length === 0 ? "no matches" : `pending ${selected.length}`;
     headParts.push(pendingPhrase);
     headParts.push(`wakes ${summary.wakes ?? 0}/${summary.wakeLimit ?? "?"} this hour`);
     if (summary.wakeLimitedUntil) headParts.push(`wake-limited until ${new Date(summary.wakeLimitedUntil).toISOString()}`);
