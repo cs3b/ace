@@ -267,7 +267,7 @@ export class Eyes {
                 candidate = `${original}#${sequence++}`;
               }
               if (candidate !== original) {
-                described.note = clip(described.note.split(original).join(candidate), MAX_NOTE_CHARS);
+                described.note = clip(described.note.replace(original, candidate), MAX_NOTE_CHARS);
                 described.ref = candidate;
               }
             } else {
