@@ -178,7 +178,9 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
   });
   // Shared by the ace_eyes tool and the /eyes command: both close over this
   // registerEyes scope (eyes, observedSources). Rendering status records the
-  // presented revisions, keeping ref acknowledgement revision-honest.
+  // presented revisions at session level — whichever surface renders (tool
+  // result or operator notification) shows the CURRENT pending notes, so the
+  // stale-ack guard can never discard a revision nobody has seen.
   const statusSnapshot = () => ({
     summary: eyes.summary(), sources: observedSources,
     pending: Object.entries(eyes.s.pending), deadlines: Object.keys(eyes.s.deadlines).length,
@@ -193,7 +195,7 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
     parameters: { type: "object", properties: {
       action: { type: "string", enum: ["start", "status", "process-reports", "ack", "deadline", "cancel"] },
       configPath: { type: "string" },
-      id: { type: "string", description: "Short event id from ace_eyes status; deadline:<name> for deadline/cancel" },
+      id: { type: "string", description: "Short event id from ace_eyes status (for ack); for deadline/cancel pass the bare operation name" },
       filter: { type: "string", description: "Optional status filter: event kind or id substring" },
       revision: { type: "string", description: "Deadline operation revision (deadline action)" },
       at: { type: "integer", description: "Absolute Unix epoch timestamp in milliseconds, NOT a duration. For five minutes from now use the current epoch milliseconds plus 300000; a past timestamp is immediately due." }

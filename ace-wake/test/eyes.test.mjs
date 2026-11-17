@@ -185,6 +185,13 @@ it("cancelling an in-flight deadline releases coalesced actual events", async()=
   f.rows=[event()];await f.eyes.tick();f.eyes.cancelDeadline("review");await f.eyes.tick();
   assert.equal(f.sends.length,2);assert.equal(f.sends[1][0][0],event().key);
 });
+it("cancelling an unknown deadline refuses loudly instead of quiet no-op", async()=>{
+  const f=fixture();f.eyes.deadline("review",0,"head-a");
+  assert.throws(() => f.eyes.cancelDeadline("deadline:review"), /No deadline named deadline:review is registered/);
+  assert.throws(() => f.eyes.cancelDeadline("typo"), /No deadline named typo is registered/);
+  await f.eyes.tick();
+  assert.ok(f.saved.pending["deadline:review"], "the real deadline stays armed");
+});
 
 it("unconfirmed host delivery persists a breaker across restart without automatic retry",async()=>{
   const f=fixture();f.rows=[event()];f.eyes.deliveryStatus=()=>"uncertain";

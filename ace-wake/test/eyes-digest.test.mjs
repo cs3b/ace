@@ -104,6 +104,10 @@ describe("describeEvent", () => {
     assert.equal(described.ref, undefined);
     assert.equal(described.note, "event changed");
     assert.doesNotMatch(described.note, NO_HASH);
+    // A hash-shaped source_id is refused like a hash id: refs are never hashes.
+    const guarded = describeEvent({ ...hitlEvent(), id: "c".repeat(64),
+      type: "worktree", path: "/lab/ace/.ace-wt/ace-t.imq", branch: "b", source_id: "d".repeat(64) });
+    assert.equal(guarded.ref, "ace-t.imq");
   });
 
   it("clips long notes to the note bound", () => {
@@ -232,6 +236,7 @@ describe("renderStatus", () => {
     assert.match(filtered, /- question 8xjq7a awaiting answer/);
     assert.doesNotMatch(filtered, /task 8xs/);
     const miss = renderStatus({ summary: summary({ pending: 2 }), sources, pending }, { filter: "nope" });
+    assert.match(miss, /no matches ·/);
     assert.match(miss, /no pending event matches "nope"/);
   });
 

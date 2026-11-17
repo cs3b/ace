@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import { clip, describeEvent } from "./eyes-digest.js";
+import { clip, describeEvent, HEX64 } from "./eyes-digest.js";
 
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const HEX64 = /^[a-f0-9]{64}$/;
 export const EYES_ENTRY = "ace-wake-eyes";
 export const defaults = { intervalSeconds: 30, maxEvents: 500, maxObservationsPerHour: 120, maxWakesPerHour: 20,
   timeoutMs: 60000, maxErrors: 3, maxPending: 2000, scope: "current", recipient: "self", syncRoutes: [] };
@@ -129,6 +128,7 @@ export class Eyes {
     this.s.deadlines[name] = { at, operationRevision }; this.persist();
   }
   cancelDeadline(name) {
+    if (!this.s.deadlines[name]) throw new Error(`No deadline named ${clip(name, 64)} is registered`);
     delete this.s.deadlines[name]; delete this.s.pending[`deadline:${name}`];
     this.sent.delete(`deadline:${name}`); this.inflight = this.sent.size > 0; this.persist();
   }
@@ -152,7 +152,7 @@ export class Eyes {
       value.ref === wanted || `${value.kind}:${value.ref}` === wanted ||
       (typeof value.id === "string" && value.id && !HEX64.test(value.id) && value.id === wanted));
     if (candidates.length === 0) {
-      throw new Error(`No pending event matches ${wanted}; run ace_eyes action status for current pending ids`);
+      throw new Error(`No pending event matches ${clip(wanted, 64)}; run ace_eyes action status for current pending ids`);
     }
     if (candidates.length > 1) {
       const named = candidates.slice(0, 3).map(([, value]) => clip(value.note ?? `${value.kind ?? "event"}:${value.ref ?? ""}`, 60));
@@ -160,12 +160,12 @@ export class Eyes {
       const advice = wanted.includes(":")
         ? "no id form disambiguates identical identities; handle one at its owner, the other stays pending"
         : "ack each by its unique kind:id";
-      throw new Error(`Ambiguous id ${wanted} matches ${candidates.length} pending events — ${named.join(" | ")}${more}; ${advice}`);
+      throw new Error(`Ambiguous id ${clip(wanted, 64)} matches ${candidates.length} pending events — ${named.join(" | ")}${more}; ${advice}`);
     }
     const [key, value] = candidates[0];
     const presented = this.presented.get(key);
     if (presented === undefined) {
-      throw new Error(`No revision of ${wanted} was presented in this session; run ace_eyes action status for the current note, then ack`);
+      throw new Error(`No revision of ${clip(wanted, 64)} was presented in this session; run ace_eyes action status for the current note, then ack`);
     }
     if (presented !== value.revision) {
       // Stale view: acknowledge exactly the presented revision and keep the
