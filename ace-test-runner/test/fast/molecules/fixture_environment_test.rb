@@ -214,9 +214,18 @@ class FixtureEnvironmentTest < Minitest::Test
   # wins and this checkout's source never re-loads. Surface assertions target
   # this checkout's definition and skip where it is not the live one; the
   # installed-runtime subprocess feature test covers that context for real.
+  # source_location comparison (with a rescue for definitions that lack the
+  # method entirely) is more precise than name-presence checks: a future
+  # published runner growing a same-named method with different semantics
+  # cannot defeat it.
   def checkout_fixture_definition_live?
-    Ace::TestRunner::Molecules::FixtureEnvironment
-      .private_method_defined?(:apply_selected_runtime_surface)
+    file, = begin
+      Ace::TestRunner::Molecules::FixtureEnvironment
+        .instance_method(:apply_selected_runtime_surface).source_location
+    rescue StandardError
+      return false
+    end
+    file.to_s.start_with?(File.expand_path("../../../..", __dir__))
   end
 
   def installed_runner_definition_notice

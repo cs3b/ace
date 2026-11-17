@@ -106,24 +106,25 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
     # restored by the suite monitor) builds the inner fixture for its own
     # test children - so the merge-time reconciliation with main replaces the
     # upstream assertion instead of re-introducing it.
-    observed_dir = Dir.mktmpdir("t286-inner")
-    inner_observed = File.join(observed_dir, "inner.json")
-    poison_env = {
-      "LAB_SOCKET" => "/tmp/lab-poison.sock",
-      "ACE_RUNTIME_ENDPOINT" => "http://10.9.8.7:9999",
-      "ANTHROPIC_API_KEY" => "poison-key",
-      "BUNDLE_GEMFILE" => "/nonexistent/Gemfile"
-    }
-
+    observed_dir = nil
     worker_fixture = nil
-    Ace::Support::Cli::Toolchain.stub(:installed?, true) do
-      worker_fixture = Ace::TestRunner::Molecules::FixtureEnvironment.new(
-        policy: Ace::TestRunner::Models::EnvironmentPolicy.new,
-        parent_env: ENV.to_h.merge(poison_env)
-      ).build
-    end
-
     begin
+      observed_dir = Dir.mktmpdir("t286-inner")
+      inner_observed = File.join(observed_dir, "inner.json")
+      poison_env = {
+        "LAB_SOCKET" => "/tmp/lab-poison.sock",
+        "ACE_RUNTIME_ENDPOINT" => "http://10.9.8.7:9999",
+        "ANTHROPIC_API_KEY" => "poison-key",
+        "BUNDLE_GEMFILE" => "/nonexistent/Gemfile"
+      }
+
+      Ace::Support::Cli::Toolchain.stub(:installed?, true) do
+        worker_fixture = Ace::TestRunner::Molecules::FixtureEnvironment.new(
+          policy: Ace::TestRunner::Models::EnvironmentPolicy.new,
+          parent_env: ENV.to_h.merge(poison_env)
+        ).build
+      end
+
       worker_env = worker_fixture.env
       assert_equal "installed", worker_env["ACE_TOOLCHAIN"]
       assert_equal Gem.dir, worker_env["GEM_HOME"]
@@ -145,7 +146,7 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
       assert inner.fetch("home").start_with?(Dir.tmpdir), "inner fixture HOME is not fixture-owned"
     ensure
       worker_fixture&.cleanup
-      FileUtils.rm_rf(observed_dir) if defined?(observed_dir) && observed_dir
+      FileUtils.rm_rf(observed_dir) if observed_dir
     end
   end
 
