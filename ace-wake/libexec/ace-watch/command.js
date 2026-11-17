@@ -37,12 +37,15 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
   state.subscriptions.pending ??= {};
   state.targets ??= {};
   if (typeof o.target !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,99}$/.test(o.target)) throw new Error("Invalid delivery target");
-  const existingTarget = state.targets[o.target];
+  const existingTarget = Object.hasOwn(state.targets, o.target) ? state.targets[o.target] : undefined;
   if (!existingTarget && Object.keys(state.targets).length >= 32) throw new Error("Too many delivery targets; detach a retired target");
   const target = existingTarget ?? { ready: o.target === "terminal", queueReady: o.target === "terminal", suspended: false,
     status: "accepted", sent: [], lastDelivery: [], presented: [], notifications: {} };
   const events = [];
-  const save = () => { state.targets[o.target] = target; checkpoint(structuredClone(state)); };
+  const save = () => {
+    state.targets = { ...state.targets, [o.target]: target };
+    checkpoint(structuredClone(state));
+  };
   let acquiring = false, acquisitionError;
   const eyes = new Eyes({ snapshot: state.eyes,
     now,
@@ -60,11 +63,10 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
       const id = randomUUID();
       const text = renderWake(batch, omitted);
       const shown = wakePresentation(batch, omitted);
-      eyes.markPresented(shown);
       // Submission is uncertain until the target confirms consumption. The
       // terminal acknowledges successful output in the CLI owner, not here.
       target.status = "waiting";
-      target.attempt = { id, revisions: batch.map(([key, value]) => [key, value.revision]) };
+      target.attempt = { id, revisions: batch.map(([key, value]) => [key, value.revision]), shown };
       save();
       events.push({ id, kind: "eyes", text: cliText(text) });
       return true;
@@ -109,6 +111,19 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
     persist();
   }
 
+  function releaseAttempt() {
+    for (const [key, revision] of target.attempt?.revisions ?? []) {
+      if (eyes.sent.get(key) === revision) eyes.sent.delete(key);
+      if (eyes.lastDelivery.get(key) === revision) eyes.lastDelivery.delete(key);
+    }
+    for (const [key, revision] of target.attempt?.notifications ?? []) {
+      if (target.notifications[key] === revision) delete target.notifications[key];
+    }
+    eyes.inflight = eyes.sent.size > 0;
+    target.status = "accepted";
+    delete target.attempt;
+  }
+
   switch (args[0]) {
     case "status": {
       arity(1);
@@ -151,7 +166,10 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
           if (!o.config) throw new Error("Eyes start requires --config PATH");
           acquiring = true; eyes.start(JSON.parse(fs.readFileSync(o.config, "utf8"))); await observe();
           present(); text = cliText(renderStatus(snapshot())); break;
-        case "observe": arity(2); await observe(o.scheduled === true); break;
+        case "observe":
+          arity(2); acquiring = o.present === true; await observe(o.scheduled === true);
+          if (o.present) { present(); text = cliText(renderStatus(snapshot())); }
+          break;
         case "status":
           if (args.length > 3) throw new Error("Status accepts one optional filter");
           present(); text = cliText(renderStatus(snapshot(), { filter: args[2] })); break;
@@ -196,9 +214,16 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
         case "cancel": arity(3); eyes.cancelDeadline(args[2]); persist(); text = `deadline ${args[2]} cancelled`; break;
         case "resume":
           arity(2); if (!o.quota_verified) throw new Error("Explicit owner verification required: --quota-verified");
-          if (target.status !== "accepted") eyes.block("notification-unconfirmed");
-          target.status = "accepted";
-          await eyes.resume(); persist(); text = cliText(renderStatus(snapshot())); break;
+          if (target.status !== "accepted") releaseAttempt();
+          // Only the exact outstanding attempt is eligible for replay. The
+          // inherited breaker must not release another target's confirmed wake.
+          if (eyes.s.breaker?.reason === "notification-unconfirmed") eyes.lastDelivery.clear();
+          acquiring = o.present === true;
+          await eyes.resume();
+          if (!o.present) drainNotifications();
+          present(); persist();
+          if (!events.length) text = cliText(renderStatus(snapshot()));
+          break;
         case "retire": arity(2); eyes.retire(); persist(); text = "eyes retired; unresolved work retained"; break;
         default: throw new Error("Unknown Eyes command; use ace-watch --help");
       }
@@ -287,17 +312,11 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
         case "uncertain": arity(2); target.status = "uncertain"; persist(); break;
         case "confirm":
           arity(3); if (target.attempt?.id !== args[2]) throw new Error("Delivery confirmation does not match the outstanding attempt");
-          target.status = "accepted"; persist(); break;
+          eyes.markPresented(target.attempt.shown);
+          target.status = "accepted"; delete target.attempt; persist(); break;
         case "reject":
           arity(3); if (target.attempt?.id !== args[2]) throw new Error("Rejection does not match the outstanding attempt");
-          for (const [key, revision] of target.attempt.revisions ?? []) {
-            if (eyes.sent.get(key) === revision) eyes.sent.delete(key);
-          }
-          for (const [key, revision] of target.attempt.notifications ?? []) {
-            if (target.notifications[key] === revision) delete target.notifications[key];
-          }
-          eyes.inflight = eyes.sent.size > 0;
-          target.status = "accepted"; delete target.attempt; persist(); break;
+          releaseAttempt(); persist(); break;
         case "settle":
           arity(2); target.ready = true; target.queueReady = true; target.suspended = false;
           // No settlement can turn an unconfirmed submission into acceptance.

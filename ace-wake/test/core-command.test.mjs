@@ -116,3 +116,64 @@ it("watch failure is actionable and repeated identical failures do not emit agai
   assert.match((await f.call(["watch","list"])).text,/ERROR unreadable/);
   const distinct=await f.call(["watch","fail","x"],{message:"permission changed"});assert.equal(distinct.events.length,1);
 });
+
+it("a wake authorizes model ACK only after its exact delivery is consumed", async t => {
+  const f = fixture(); t.after(f.close); await f.start();
+  const target = {target: "pi:session"};
+  await f.call(["delivery", "ready"], target);
+  f.events = [event()];
+  const first = await f.call(["eyes", "observe"], target);
+  await assert.rejects(f.call(["eyes", "ack", "t1"], target), /presented/);
+  await f.call(["delivery", "reject", first.events[0].id], target);
+  await assert.rejects(f.call(["eyes", "ack", "t1"], target), /presented/);
+  const retry = await f.call(["eyes", "observe"], target);
+  await assert.rejects(f.call(["delivery", "confirm", first.events[0].id], target), /outstanding/);
+  await f.confirm(retry, target);
+  await f.call(["eyes", "ack", "t1"], target);
+  assert.equal(Object.keys(f.state.eyes.pending).length, 0);
+});
+
+it("explicit resume retries the exact uncertain timer without settling pending work", async t => {
+  const f = fixture(); t.after(f.close); await f.start();
+  const target = {target: "pi:session"};
+  await f.call(["delivery", "ready"], target);
+  await f.call(["loop", "add", "timer"], {...target, interval: 1, message: "tick"});
+  f.clock += 1000;
+  const first = await f.call(["loop", "tick", "timer"], target);
+  await f.call(["delivery", "uncertain"], target);
+  await f.call(["delivery", "settle"], target);
+  const retry = await f.call(["eyes", "resume"], {...target, quota_verified: true});
+  assert.equal(retry.events.length, 1);
+  assert.notEqual(retry.events[0].id, first.events[0].id);
+  assert.equal(retry.events[0].text, first.events[0].text);
+  assert.ok(f.state.subscriptions.pending["loop:timer"]);
+  await f.confirm(retry, target);
+  assert.equal(f.state.subscriptions.pending["loop:timer"], undefined);
+});
+
+it("prototype property names are ordinary independent delivery targets", async t => {
+  const f = fixture(); t.after(f.close);
+  for (const target of ["constructor", "__proto__"]) {
+    // Leading underscores are refused by the public target grammar.
+    if (target.startsWith("_")) {
+      await assert.rejects(f.call(["delivery", "ready"], {target}), /Invalid delivery target/);
+    } else {
+      await f.call(["delivery", "ready"], {target});
+      assert.equal(f.state.targets[target].ready, true);
+    }
+  }
+});
+
+it("an ACK of the prior view preserves a newer in-flight delivery", async t => {
+  const f = fixture(); t.after(f.close); await f.start();
+  const target = {target: "pi:session"};
+  await f.call(["delivery", "ready"], target);
+  f.events = [event()];
+  await f.confirm(await f.call(["eyes", "observe"], target), target);
+  f.events = [event("c", "failed")];
+  const newer = await f.call(["eyes", "observe"], target);
+  await f.call(["eyes", "ack", "t1"], target);
+  assert.equal(f.state.eyes.pending["a".repeat(64)].revision, "c".repeat(64));
+  await f.confirm(newer, target);
+  assert.equal((await f.call(["eyes", "observe"], target)).events.length, 0);
+});

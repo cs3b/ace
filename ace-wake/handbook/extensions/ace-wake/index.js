@@ -156,8 +156,10 @@ export default function (pi, ports = {}) {
     handler: async (raw, ctx) => {
       try {
         const scope = await ensure(ctx);
-        const result = await invoke(scope, [kind, "--command-string", raw], { operator: true, present: true });
-        notify(ctx, result.text);
+        const resume = kind === "eyes" && /^\s*resume(?:\s|$)/.test(raw);
+        const result = await invoke(scope, [kind, "--command-string", raw], { operator: !resume, present: !resume });
+        if (resume && result.events.length) await deliver(scope, result);
+        else notify(ctx, result.text);
       } catch { notify(ctx, `${kind} refused; inspect ace-watch status or ace-watch --help`, "error"); }
     },
   });
@@ -179,7 +181,6 @@ export default function (pi, ports = {}) {
       let result;
       try {
         result = await invoke(scope, argv, { present: true });
-        if (args.action === "observe" && !result.text) result = await invoke(scope, ["eyes", "status"], { present: true });
       } catch { throw new Error("Eyes operation refused; inspect ace-watch eyes status and its existing owner"); }
       return { content: [{ type: "text", text: result.text }], details: {
         ...result.summary,

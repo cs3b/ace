@@ -193,7 +193,7 @@ export class Eyes {
         // Stale view: acknowledge exactly the presented revision and keep the
         // newer unseen revision pending so it re-reports on the next delivery.
         this.s.acknowledged[key] = presented;
-        this.sent.delete(key);
+        if (this.sent.get(key) === presented) this.sent.delete(key);
         this.inflight = this.sent.size > 0;
         this.persist();
         return { ...value, stale: true };
