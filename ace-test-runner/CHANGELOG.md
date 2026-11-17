@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.3] - 2026-11-17
+
 ### Changed
 
+- Raise `ace-support-cli` runtime dependency floor to `~> 0.6, >= 0.6.10` to match the Toolchain API contract used by the installed-mode hermetic runtime fixture environment.
 - Supersede the released 0.28.2 suite-worker-only runtime preservation (upstream acb22a288): that contract asserted an inner fixture environment on an installed runtime carries no GEM_HOME/ACE_TOOLCHAIN/GEM_PATH, which starved hermetic test children of their dependency surface. Under the corrected hermetic contract (host factual correction on 8yf.t.1al) every hermetic child carries the restored surface, so reconciling this branch with main replaces that assertion instead of preserving it. Note the propagation semantics: every hermetic test child on an installed runtime now runs with ACE_TOOLCHAIN=installed, so nested tooling invocations from tests observe installed-mode source-guard semantics rather than an unset toolchain. Development-mode suite workers now launch Bundler's exec entrypoint (`bundle exec ruby ace-test`) instead of `ruby -rbundler/setup`, matching the released 0.28.2 shape so a locked-Bundler version switch cannot drop Ruby preload setup.
 
 ### Fixed
