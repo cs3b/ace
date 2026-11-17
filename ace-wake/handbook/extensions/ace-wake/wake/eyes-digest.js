@@ -333,7 +333,9 @@ function statusLayout(snapshot, { filter } = {}) {
   const detailStart = lines.length;
   for (const text of detailTexts.slice(0, shown)) lines.push(text);
   if (finalHiddenDegraded > 0) {
-    lines.push(`(+${finalHiddenDegraded} degraded sources omitted — ace_eyes action status filter source-health)`);
+    // No filter can enlarge the degraded-row budget, so the marker stays honest
+    // about what is hidden instead of advertising an escape that repeats it.
+    lines.push(`(+${finalHiddenDegraded} degraded sources omitted)`);
   }
   if (visible.length > shownVisible) {
     const omitted = visible.length - shownVisible;
@@ -394,7 +396,7 @@ function processingLayout(processing, pendingAfter = 0) {
   const shown = outcomes.slice(0, detailBudget);
   for (const row of shown) {
     const message = has(row.message) ? ` — ${clip(row.message, 140)}` : "";
-    lines.push(`- ${row.event_id} ${row.status}${message}`);
+    lines.push(`- ${clip(row.event_id ?? "?", 64)} ${clip(row.status ?? "unknown", 24)}${message}`);
   }
   if (outcomes.length > shown.length) lines.push(`(+${outcomes.length - shown.length} more outcomes)`);
   lines.push(`acknowledged ${acknowledged} completed report revision(s); ${Number(pendingAfter)} pending change(s) remain`);

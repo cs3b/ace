@@ -43,7 +43,7 @@ export class Eyes {
       do { restored += 1; entry.ref = `restored-${restored}`; } while (takenRefs.has(entry.ref) || takenRefs.has(`${entry.kind ?? "event"}:${entry.ref}`));
       takenRefs.add(entry.ref); takenRefs.add(`${entry.kind ?? "event"}:${entry.ref}`);
       entry.kind = entry.kind ?? "event";
-      entry.note = `${entry.note ?? "unrecognized event from an older session"} — ack id ${entry.ref}`;
+      entry.note = clip(`${entry.note ?? "unrecognized event from an older session"} — ack id ${entry.ref}`, MAX_NOTE_CHARS);
     }
     if (typeof this.s.enabled !== "boolean" || typeof this.s.retired !== "boolean" ||
         !Number.isInteger(this.s.errors) || this.s.errors < 0) throw new Error("Invalid persisted eyes state");
