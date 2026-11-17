@@ -775,12 +775,12 @@ it("operator /eyes status and /eyes ack command paths render the same honest dig
     assert.match(note.message, /^eyes observing · pending 1 · wakes 1\/20 this hour · sources: 1 ok\n- question q1 awaiting answer$/);
     await host.runCommand("eyes", "status question");
     note = host.notifications.at(-1);
-    assert.match(note.message, /^eyes observing · pending 1 · wakes 1\/20 this hour · sources: 1 ok\n- question q1 awaiting answer$/);
+    assert.match(note.message, /^eyes observing · pending 1 of 1 · wakes 1\/20 this hour · sources: 1 ok\n- question q1 awaiting answer$/);
     rows = [];
     host.clock.advance(30000); await flush(); await session.settle();
     await host.runCommand("eyes", "status nothing-here");
     note = host.notifications.at(-1);
-    assert.match(note.message, /^eyes observing · no matches · wakes 1\/20 this hour · sources: 1 ok\nno pending event matches "nothing-here"$/);
+    assert.match(note.message, /^eyes observing · no matches · 1 pending · wakes 1\/20 this hour · sources: 1 ok\nno pending event matches "nothing-here"$/);
     // The operator ack resolves the presented revision through the same guard.
     await host.runCommand("eyes", "ack q1");
     note = host.notifications.at(-1);

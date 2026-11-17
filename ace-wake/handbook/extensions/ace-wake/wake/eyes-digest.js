@@ -283,8 +283,11 @@ function statusLayout(snapshot, { filter } = {}) {
 
   const headParts = [state];
   if (summary?.enabled && !summary.retired) {
+    // A filtered view names its share of the backlog so the model can never
+    // read the selected count as the whole pending set.
     const pendingPhrase = !wanted && selected.length === 0 ? "no changes pending"
-      : wanted && selected.length === 0 ? "no matches" : `pending ${selected.length}`;
+      : wanted && selected.length === 0 ? `no matches · ${all.length} pending`
+      : wanted ? `pending ${selected.length} of ${all.length}` : `pending ${selected.length}`;
     headParts.push(pendingPhrase);
     headParts.push(`wakes ${summary.wakes ?? 0}/${summary.wakeLimit ?? "?"} this hour`);
     if (summary.wakeLimitedUntil) headParts.push(`wake-limited until ${new Date(summary.wakeLimitedUntil).toISOString()}`);
