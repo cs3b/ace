@@ -115,6 +115,12 @@ describe("describeEvent", () => {
     assert.ok(described.note.length <= MAX_NOTE_CHARS);
     assert.ok(described.note.endsWith("…"));
   });
+
+  it("strips control characters from rendered fragments", () => {
+    const described = describeEvent(hitlEvent({ type: "report", result: "ok\u001b[31mInjected markup\u0000" }));
+    assert.doesNotMatch(described.note, /[\u0000-\u001f\u007f]/);
+    assert.match(described.note, /^report \S+ ok \[31mInjected markup$/);
+  });
 });
 
 describe("describeEntry", () => {

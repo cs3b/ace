@@ -185,6 +185,21 @@ it("cancelling an in-flight deadline releases coalesced actual events", async()=
   f.rows=[event()];await f.eyes.tick();f.eyes.cancelDeadline("review");await f.eyes.tick();
   assert.equal(f.sends.length,2);assert.equal(f.sends[1][0][0],event().key);
 });
+it("restored legacy entries migrate to unique ackable refs", async () => {
+  const f = fixture({ enabled: true, retired: false, config: {}, pending: {
+    ["a".repeat(64)]: { id: "a".repeat(64), revision: "b".repeat(64) },
+    ["c".repeat(64)]: { id: "c".repeat(64), revision: "d".repeat(64) },
+  }, acknowledged: {}, deadlines: {}, breaker: null, errors: 0 });
+  const entries = Object.values(f.eyes.s.pending);
+  assert.deepEqual(entries.map((entry) => entry.ref).sort(), ["restored-1", "restored-2"]);
+  assert.ok(entries.every((entry) => /ack id restored-\d/.test(entry.note)), "each note names its ack id");
+  assert.ok(entries.every((entry) => !/[a-f0-9]{40,}/.test(entry.note)), "no hashes surface");
+  // Presented (status or wake) → the synthetic ref resolves exactly.
+  f.eyes.markPresented([{ key: "a".repeat(64), revision: "b".repeat(64) }]);
+  f.eyes.ackByRef("restored-1");
+  assert.equal(f.saved.pending["a".repeat(64)], undefined);
+  assert.ok(f.saved.pending["c".repeat(64)], "the sibling stays pending");
+});
 it("cancelling an unknown deadline refuses loudly instead of quiet no-op", async()=>{
   const f=fixture();f.eyes.deadline("review",0,"head-a");
   assert.throws(() => f.eyes.cancelDeadline("deadline:review"), /No deadline named deadline:review is registered/);
@@ -337,26 +352,33 @@ describe("pending descriptors and short-id acknowledgement (8yf.t.imq)", () => {
     assert.equal(f.saved.pending["deadline:review"], undefined);
   });
 
-  it("ackByRef refuses unknown and ambiguous ids without side effects", async () => {
+  it("ackByRef refuses unknown ids without side effects", async () => {
     const f = fixture();
     f.rows = [typed("a", "b", { type: "task", source_id: "8xs" }), typed("c", "b", { type: "task", source_id: "8xs" })];
     await f.eyes.tick();
     assert.throws(() => f.eyes.ackByRef("missing"), /No pending event matches/);
-    assert.throws(() => f.eyes.ackByRef("task:8xs"), /no id form disambiguates identical identities/);
-    let ambiguousMessage;
-    try { f.eyes.ackByRef("task:8xs"); } catch (error) { ambiguousMessage = error.message; }
-    assert.match(ambiguousMessage, /task 8xs/);
-    assert.doesNotMatch(ambiguousMessage, /[a-f0-9]{40,}/);
-    f.rows = [typed("e", "b", { type: "report", result: "success", task: "148", id: "r1" }), typed("f", "b", { type: "report", result: "success", task: "148", id: "r1" })];
+    assert.equal(Object.keys(f.eyes.s.pending).length, 2, "refusals never ack");
+  });
+
+  it("colliding refs stay unique and resolvable at ingest", async () => {
+    const f = fixture();
+    f.rows = [typed("a", "b", { type: "task", source_id: "8xs", status: "running" }), typed("c", "b", { type: "task", source_id: "8xs", status: "failed" })];
     await f.eyes.tick();
-    assert.throws(() => f.eyes.ackByRef("r1"), /ack each by its unique kind:id/);
-    assert.throws(() => f.eyes.ackByRef("report:r1"), /no id form disambiguates identical identities/);
-    assert.equal(Object.keys(f.eyes.s.pending).length, 4, "refusals never ack");
-    f.rows = [typed("a", "b", { type: "task", source_id: "8xs" }), typed("c", "b", { type: "task", source_id: "8yt" })];
-    await f.eyes.tick();
-    f.eyes.ackByRef("task:8yt");
-    assert.equal(f.saved.pending["c".repeat(64)], undefined);
-    assert.ok(f.saved.pending["a".repeat(64)], "the resolved sibling stays pending");
+    const entries = Object.values(f.eyes.s.pending);
+    assert.deepEqual(entries.map((entry) => entry.ref).sort(), ["8xs", "8xs#2"], "the second colliding event gets a numbered ref");
+    assert.match(entries.find((entry) => entry.ref === "8xs#2").note, /task 8xs#2 → failed/);
+    f.eyes.ackByRef("task:8xs");
+    f.eyes.ackByRef("task:8xs#2");
+    assert.equal(Object.keys(f.eyes.s.pending).length, 0, "both uniquely-named events resolve");
+  });
+
+  it("directly duplicated injected entries are still refused without side effects", async () => {
+    const f = fixture();
+    f.eyes.s.pending["a".repeat(64)] = { id: "x1", revision: "b".repeat(64), kind: "task", ref: "t9", note: "task t9 changed" };
+    f.eyes.s.pending["c".repeat(64)] = { id: "x2", revision: "b".repeat(64), kind: "task", ref: "t9", note: "task t9 changed" };
+    f.eyes.markPresented([{ key: "a".repeat(64), revision: "b".repeat(64) }, { key: "c".repeat(64), revision: "b".repeat(64) }]);
+    assert.throws(() => f.eyes.ackByRef("task:t9"), /no id form disambiguates identical identities/);
+    assert.equal(Object.keys(f.eyes.s.pending).length, 2, "refusals never ack");
   });
 
   it("remote pr rows deliver with a readable ref and acknowledge by it", async () => {
