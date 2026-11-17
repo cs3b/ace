@@ -594,3 +594,15 @@ Foreground bootstrap pins the two built-in start guides to their packaged
 files. An explicit custom instruction source remains configurable; missing
 files block before launching Pi. Project development dependencies do not select
 the operational runtime when installed mode is chosen.
+
+## CLI-owned Eyes state
+
+With ace-wake 0.6.0, ace-watch owns the actor checkpoint; Pi stores only a
+binding to that state. Readiness verifies the live runner, current Pi process,
+private state path, healthy source evidence and the existing completed-turn
+contract. Legacy sessions remain readable until explicit host cutover; an
+invalid new binding never falls back to old healthy snapshots.
+
+Humans and any agent can use ace-watch --actor NAME eyes status/observe, exact
+revision ACK, report processing and resume without starting Pi or a model.
+See ace-wake/README.md and docs/lab-flow.md for the shared owner contract.

@@ -7,10 +7,9 @@ Gem::Specification.new do |spec|
   spec.version = Ace::Wake::VERSION
   spec.authors = ["Michal Czyz"]
   spec.email = ["mc@cs3b.com"]
-  spec.summary = "Pi agent wake extension assets for ACE (loop timers and watch subscriptions)"
-  spec.description = "Publishable asset package for the ace-wake Pi harness extension: /loop timers and " \
-    "/watch file subscriptions that wake idle agents. Ships the extension through the standard " \
-    "handbook projection (ace-handbook sync --provider pi) and the ace-lab installer."
+  spec.summary = "Standalone ace-watch CLI with economical Eyes, file watches, timers and a Pi adapter"
+  spec.description = "Operate watches, timers and semantic Eyes from a terminal or any agent. " \
+    "The ace-watch CLI owns private actor state; the optional Pi extension uses the same operations."
   spec.homepage = "https://github.com/cs3b/ace"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.2.0"
@@ -22,9 +21,10 @@ Gem::Specification.new do |spec|
   spec.metadata["homepage_uri"] = spec.homepage
   spec.metadata["source_code_uri"] = "#{spec.homepage}/tree/main/ace-wake/"
   spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/ace-wake/CHANGELOG.md"
-  spec.files = Dir.glob(%w[handbook/**/* lib/**/* *.md]).select { |f| File.file?(f) }
+  spec.files = Dir.glob(%w[exe/* libexec/**/* handbook/**/* lib/**/* *.md]).select { |f| File.file?(f) }
   spec.bindir = "exe"
-  spec.executables = []
+  spec.executables = ["ace-watch"]
   spec.require_paths = ["lib"]
   spec.add_dependency "ace-runtime", "~> 0.4", ">= 0.4.2"
+  spec.add_dependency "ace-overseer", "~> 0.31", ">= 0.31.5"
 end

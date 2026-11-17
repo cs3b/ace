@@ -48,11 +48,71 @@ class EyesSessionEvidenceTest < Minitest::Test
   end
 
   def ready?
-    @reader.ready?(pane: "w1:p1", root: "/lab/ace", prompt: "first", required_sources: ["tasks"])
+    @reader.ready?(pane: "w1:p1", root: @root || "/lab/ace", prompt: "first", required_sources: ["tasks"])
   end
 
   def test_live_bound_process_and_current_branch_prove_observation
     assert ready?
+  end
+
+  def core_state
+    @root = @dir
+    @records.first["cwd"] = @root
+    binding = @records[1]["data"]
+    binding["ownerCwd"] = @root
+    binding["actor"] = "observer"
+    binding["target"] = "pi:session"
+    binding["statePath"] = File.join(@root, ".ace-local/wake/observer/state.json")
+    FileUtils.mkdir_p(File.dirname(binding["statePath"]), mode: 0o700)
+    original = @records.pop.fetch("data")
+    data = {"schema" => "ace.wake.actor/v1", "actor" => "observer", "cwd" => @root,
+      "eyes" => original.slice("enabled", "retired", "breaker", "errors", "config"),
+      "targets" => {"pi:session" => {"process" => @process}},
+      "runner" => @process.merge("host" => "runtime-host"),
+      "observerEvidence" => {"observedAt" => 19_000, "sources" => {"tasks" => {"status" => "ok"}}}}
+    File.write(binding["statePath"], JSON.generate(data), mode: "w", perm: 0o600)
+    write_session
+    [binding["statePath"], data]
+  end
+
+  def test_cli_owned_state_and_bound_live_runner_prove_readiness_without_a_session_snapshot
+    core_state
+    assert ready?
+    refute @records.any? { |entry| entry["customType"] == "ace-wake-eyes" }
+  end
+
+  def test_dead_runner_or_degraded_core_evidence_cannot_reuse_a_legacy_snapshot
+    path, data = core_state
+    data["runner"]["pid"] = 999
+    File.write(path, JSON.generate(data))
+    refute ready?
+    data["runner"] = @process
+    data["observerEvidence"]["sources"]["tasks"]["status"] = "degraded"
+    File.write(path, JSON.generate(data))
+    refute ready?
+  end
+
+  def test_incomplete_new_binding_cannot_fall_back_to_an_old_healthy_session_snapshot
+    legacy = Marshal.load(Marshal.dump(@records.last))
+    core_state
+    @records[1]["data"].delete("statePath")
+    legacy["parentId"] = @records.last.fetch("id")
+    legacy["data"]["ownerCwd"] = @root
+    @records << legacy
+    write_session
+    refute ready?
+  end
+
+  def test_core_binding_refuses_foreign_path_process_and_public_state
+    path, data = core_state
+    @records[1]["data"]["statePath"] = "/another/project/state.json"; write_session
+    refute ready?
+    @records[1]["data"]["statePath"] = path; write_session
+    data["targets"]["pi:session"]["process"] = @process.merge("started_at" => "linux:#{@uuid}:999")
+    File.write(path, JSON.generate(data)); refute ready?
+    data["targets"]["pi:session"]["process"] = @process
+    File.write(path, JSON.generate(data)); File.chmod(0o644, path)
+    refute ready?
   end
 
   def test_long_running_session_over_64_mib_keeps_readiness_without_retaining_tool_output
@@ -88,9 +148,8 @@ class EyesSessionEvidenceTest < Minitest::Test
 
   def test_actual_local_process_birth_matches_wake_and_proves_readiness
     skip "exact birth unsupported on this host" unless RUBY_PLATFORM.match?(/linux|darwin/)
-    extension = File.expand_path("../../../../ace-wake/handbook/extensions/ace-wake/wake/eyes-runtime.js", __dir__)
-    script = "import {eyesProcessIdentity} from #{extension.to_json}; console.log(JSON.stringify(eyesProcessIdentity())); setInterval(()=>{},1000);"
-    Open3.popen3("node", "--input-type=module", "-e", script) do |stdin, stdout, stderr, thread|
+    script = 'require "json"; require "ace/runtime/molecules/process_identity"; p = Ace::Runtime::Molecules::ProcessIdentity.new.capture(Process.pid); puts JSON.generate({pid: p.fetch("pid"), startedAt: p.fetch("started_at")}); STDOUT.flush; sleep 60'
+    Open3.popen3(RbConfig.ruby, "-e", script) do |stdin, stdout, stderr, thread|
       stdin.close
       line = Timeout.timeout(5) { stdout.gets }
       refute_nil line, (line.nil? ? stderr.read : "")

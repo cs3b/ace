@@ -8,7 +8,7 @@ export const defaults = { intervalSeconds: 30, maxEvents: 500, maxObservationsPe
 
 export function validateConfig(input) {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Object.keys(input).some(key => !(key in defaults))) throw new Error("Invalid eyes configuration");
+      Object.keys(input).some(key => !Object.hasOwn(defaults, key))) throw new Error("Invalid eyes configuration");
   const config = { ...defaults, ...input };
   for (const [key, min, max] of [["intervalSeconds", 1, 3600], ["maxEvents", 1, 2000],
     ["maxObservationsPerHour", 1, 3600], ["maxWakesPerHour", 1, 1000], ["timeoutMs", 100, 120000], ["maxErrors", 1, 10], ["maxPending", 1, 10000]]) {
@@ -142,7 +142,7 @@ export class Eyes {
     this.s.deadlines[name] = { at, operationRevision }; this.persist();
   }
   cancelDeadline(name) {
-    if (!this.s.deadlines[name]) throw new Error(`No deadline named ${clip(name, 64)} is registered`);
+    if (!Object.hasOwn(this.s.deadlines, name)) throw new Error(`No deadline named ${clip(name, 64)} is registered`);
     delete this.s.deadlines[name]; delete this.s.pending[`deadline:${name}`];
     this.sent.delete(`deadline:${name}`); this.inflight = this.sent.size > 0; this.persist();
   }
@@ -193,7 +193,7 @@ export class Eyes {
         // Stale view: acknowledge exactly the presented revision and keep the
         // newer unseen revision pending so it re-reports on the next delivery.
         this.s.acknowledged[key] = presented;
-        this.sent.delete(key);
+        if (this.sent.get(key) === presented) this.sent.delete(key);
         this.inflight = this.sent.size > 0;
         this.persist();
         return { ...value, stale: true };
