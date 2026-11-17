@@ -261,7 +261,7 @@ describe("renderStatus", () => {
     const text = renderStatus({ summary: summary(), sources: degradedSources, pending: [] });
     const lines = text.split("\n");
     assert.equal(lines.length, MAX_STATUS_LINES);
-    assert.match(lines.at(-1), /\(\+4 degraded sources omitted — ace_eyes action status filter source-health\)/);
+    assert.match(lines.at(-1), /\(\+4 degraded sources omitted\)/);
     assert.equal(lines.slice(1, -1).filter((line) => line.startsWith("- source ")).length, 8);
   });
 
@@ -272,7 +272,7 @@ describe("renderStatus", () => {
     const text = renderStatus({ summary: summary({ pending: 2 }), sources: degradedSources, pending });
     const lines = text.split("\n");
     assert.equal(lines.length, MAX_STATUS_LINES);
-    assert.match(lines.at(-2), /\(\+2 degraded sources omitted — ace_eyes action status filter source-health\)/);
+    assert.match(lines.at(-2), /\(\+2 degraded sources omitted\)/);
     assert.match(lines.at(-1), /\(\+2 omitted — ace_eyes action status filter report\)/);
   });
 });
