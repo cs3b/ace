@@ -238,11 +238,11 @@ describe("renderStatus", () => {
       entry("question 8xjq7a awaiting answer", "question", "8xjq7a"),
     ];
     const filtered = renderStatus({ summary: summary({ pending: 2 }), sources, pending }, { filter: "question" });
-    assert.match(filtered, /pending 1/);
+    assert.match(filtered, /pending 1 of 2/);
     assert.match(filtered, /- question 8xjq7a awaiting answer/);
     assert.doesNotMatch(filtered, /task 8xs/);
     const miss = renderStatus({ summary: summary({ pending: 2 }), sources, pending }, { filter: "nope" });
-    assert.match(miss, /no matches ·/);
+    assert.match(miss, /no matches · 2 pending ·/);
     assert.match(miss, /no pending event matches "nope"/);
   });
 
