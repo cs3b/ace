@@ -52,6 +52,26 @@ ace-review (preset code-valid), forge selection forgejo-lab.
   `bin/ace-test` bundler/setup LoadError (verified baseline-identical via
   stash runs); no new failures.
 
+- Round 4 (FULL, session `review-8yfztp…`, scope through `a48a5aa0b`): 5
+  findings, no High/Critical. Dispositions: 8yfzyttd (Medium, VALID) usage.md
+  contract drift FIXED (new 'Installed runtime surface' subsection + PATH
+  gating note); 8yfzyttg (Low, VALID) PATH asymmetry documented (code comment
+  + usage.md); 8yfzytte/8yfzyttf (Low, VALID) record formatting fixed
+  (single-line headings; 9n4 gate list renumbered; 1al start-numbered
+  continuation kept intentionally); 8yfzyttc (Medium) = carried integrator
+  merge action (8yfycoy1 disposition).
+- Round 5 (FULL, session `review-8yg00x…`, scope through `957348223`): NO
+  High/Critical/Medium findings; 9 Low items - 3 VALID fixed in the final
+  freeze commit (inner-test leak window closed; PATH split-before-uniq;
+  name-based definition-liveness guard converged to source_location with
+  rescue), 6 deferred with rationale (dev-mode eager bundler resolution =
+  upstream convergence, wiring-probe CI liveness, shared load helper,
+  Toolchain fail-closed coverage, launcher caching, post-publication suite
+  pass) and the recurring carried merge condition (8yg084b1).
+- Round 6 (FULL, final; session recorded via ace-coworker rounds): ran on
+  the frozen head (the commit carrying this record update); verdict per the
+  round store is authoritative for acceptance.
+
 ## Rounds (3/2/10; author-side records per the overseer independence rule)
 
 - Round 1 (FULL, session `.ace-local/review/sessions/review-8yfy6y`):
@@ -140,13 +160,15 @@ overseer concern about skip-based "coverage" does not apply to it.
   - remote: `fork` = `https://forgejo.tail6c0887.ts.net/lab-builder/ace.git`
   - branch: `286-ace-test-runner-0282-hermetic-test-children-cannot-resolve-bundler-gembundle-stripped-subprocess-test-workers-die-pre-test-on-installed-runtime`
   - current remote head (expected): `bb81c60fc0eada27e0996a5d5e03283ec4a98fbc`
-  - new head to push (fast-forward only): `29783e0b8857c72ce650d2badde9998f97611bf7`
-    (later frozen-head SHA supersedes if final rounds add commits — see report)
-  - expected remote head after push: exactly the pushed new head SHA; PR92 head
-    on cs3b/ace must read the same SHA.
-  - commits in range `bb81c60fc..29783e0b8` (or up to the final frozen head):
-    8e7f27671, b80237345, fe3d268cd, b065e6ca6, 5d40ec9d0, 5a93fbc8d,
-    8fece3adb, 2f7d43958, 29783e0b8 (+ this record commit).
+  - new head to push (fast-forward only): the exact head SHA of the commit
+    carrying this record update - AUTHORITATIVE value recorded in the final
+    assignment report and the review-round store (`.ace-local/coworker/
+    review-rounds/8yfv791.json`); remote refs `bb81c60fc…` → new head, PR92
+    head on cs3b/ace must read the same SHA after push.
+  - commits in range `bb81c60fc…new-head`: 8e7f27671, b80237345, fe3d268cd,
+    b065e6ca6, 5d40ec9d0, 5a93fbc8d, 8fece3adb, 2f7d43958, 29783e0b8,
+    49cf68cbd (record), 4fa42d99, 70f7c9591, 5bb09617d, a48a5aa0b,
+    7b578e6c8, 957348223, eb78dd16c (+ this record update commit).
 - Worktree note: `.ace/git/config.yml` is intentionally UNCOMMITTED operational
   lab state (worktree-scoped forgejo-lab server entry, HITL 8yfw1y); it must
   never be committed to the task branch and is not part of the candidate.
