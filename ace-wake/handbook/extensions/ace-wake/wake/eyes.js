@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { clip, describeEvent, HEX64, MAX_NOTE_CHARS } from "./eyes-digest.js";
 
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export const EYES_ENTRY = "ace-wake-eyes";
@@ -30,6 +31,20 @@ export class Eyes {
     this.s.config = validateConfig(this.s.config);
     for (const key of ["pending", "acknowledged", "deadlines"])
       if (!this.s[key] || typeof this.s[key] !== "object" || Array.isArray(this.s[key])) throw new Error("Invalid persisted eyes state");
+    // Migrate legacy (pre-0.5.0) pending entries: they carry no descriptors,
+    // so no id form could ever address them and they would accumulate toward
+    // the retention breaker. Give each a unique synthetic ref and a note that
+    // names it, keeping the restored session operable without exposing hashes.
+    const takenRefs = new Set(Object.values(this.s.pending)
+      .filter((entry) => entry.ref !== undefined).flatMap((entry) => [entry.ref, `${entry.kind}:${entry.ref}`]));
+    let restored = 0;
+    for (const entry of Object.values(this.s.pending)) {
+      if (entry.ref !== undefined) continue;
+      do { restored += 1; entry.ref = `restored-${restored}`; } while (takenRefs.has(entry.ref) || takenRefs.has(`${entry.kind ?? "event"}:${entry.ref}`));
+      takenRefs.add(entry.ref); takenRefs.add(`${entry.kind ?? "event"}:${entry.ref}`);
+      entry.kind = entry.kind ?? "event";
+      entry.note = clip(`${entry.note ?? "unrecognized event from an older session"} — ack id ${entry.ref}`, MAX_NOTE_CHARS);
+    }
     if (typeof this.s.enabled !== "boolean" || typeof this.s.retired !== "boolean" ||
         !Number.isInteger(this.s.errors) || this.s.errors < 0) throw new Error("Invalid persisted eyes state");
     this.save = save; this.observe = observe; this.deliver = deliver; this.now = now; this.status = status;
@@ -40,15 +55,38 @@ export class Eyes {
     // same pending revisions; business-effect idempotence remains with .5.4.
     this.inflight = false;
     this.sent = new Map();
+    // Revisions actually rendered to the model this session (wake prefix and
+    // status details). Ref-based acknowledgement is held to them: a stale view
+    // can never discard a newer revision it has not seen. In-memory by design:
+    // after a restart nothing is considered presented until re-rendered.
+    this.presented = new Map();
     this.lastDelivery = new Map();
     this.generation = 0;
   }
+  /** Record the revisions the model was just shown (wake prefix or status). */
+  markPresented(entries) {
+    for (const { key, revision } of Array.isArray(entries) ? entries : []) {
+      if (typeof key === "string" && key && typeof revision === "string" && revision) this.presented.set(key, revision);
+    }
+  }
+  /** Bind raw receipt rows to current pending entries: only a row whose
+   * exact revision is still pending becomes presented, so a report digest
+   * authorizes nothing beyond the outcomes it actually names. */
+  markReceiptPresented(rows) {
+    for (const { key, revision } of Array.isArray(rows) ? rows : []) {
+      if (typeof key === "string" && key && typeof revision === "string" && revision &&
+          this.s.pending[key]?.revision === revision) {
+        this.presented.set(key, this.s.pending[key].revision);
+      }
+    }
+  }
   persist() { this.save(structuredClone(this.s)); this.status(this.summary()); }
   summary() { return { enabled: this.s.enabled, retired: this.s.retired, pending: Object.keys(this.s.pending).length,
+    deadlines: Object.keys(this.s.deadlines).length,
     breaker: this.s.breaker, errors: this.s.errors + Number(this.s.observationUnavailable === true),
     observationUnavailable: this.s.observationUnavailable === true,
     observations: this.s.window?.count || 0, wakes: this.s.window?.wakes || 0,
-    wakeLimitedUntil: this.wakeLimitedUntil() }; }
+    wakeLimit: this.s.config.maxWakesPerHour, wakeLimitedUntil: this.wakeLimitedUntil() }; }
   wakeLimitedUntil() {
     const window = this.s.window;
     if (!window || (window.wakes || 0) < this.s.config.maxWakesPerHour) return null;
@@ -104,6 +142,7 @@ export class Eyes {
     this.s.deadlines[name] = { at, operationRevision }; this.persist();
   }
   cancelDeadline(name) {
+    if (!this.s.deadlines[name]) throw new Error(`No deadline named ${clip(name, 64)} is registered`);
     delete this.s.deadlines[name]; delete this.s.pending[`deadline:${name}`];
     this.sent.delete(`deadline:${name}`); this.inflight = this.sent.size > 0; this.persist();
   }
@@ -114,6 +153,54 @@ export class Eyes {
     if (this.s.pending[key]?.revision === revision) delete this.s.pending[key];
     this.sent.delete(key);
     this.inflight = this.sent.size > 0; this.persist();
+  }
+  /** Resolve a short id from the digest to exactly one pending event. Exact
+   * keys (deadline:<name>, composite kind:ref) win over bare refs; a restored
+   * entry's non-hash persisted id is accepted as a last resort. Ambiguity and
+   * unknown ids are refused without side effects, and an ambiguous id names
+   * its bounded candidates instead of advising the form that was refused. */
+  /** Resolve a short id to exactly one pending event and acknowledge it.
+   * Model-facing paths (ace_eyes tool) require the revision to have been
+   * presented this session and hold stale views to the presented revision.
+   * The operator /eyes ack command runs under explicit human authority: it
+   * acknowledges the current pending revision the operator just viewed. */
+  ackByRef(ref, { presentationRequired = true } = {}) {
+    if (typeof ref !== "string" || !ref.trim()) throw new Error("Ack requires a pending event id from ace_eyes status");
+    const wanted = ref.trim();
+    const candidates = Object.entries(this.s.pending).filter(([, value]) =>
+      value.ref === wanted || `${value.kind}:${value.ref}` === wanted ||
+      (typeof value.id === "string" && value.id && !HEX64.test(value.id) && value.id === wanted));
+    if (candidates.length === 0) {
+      throw new Error(`No pending event matches ${clip(wanted, 64)}; run ace_eyes action status for current pending ids`);
+    }
+    if (candidates.length > 1) {
+      const named = candidates.slice(0, 3).map(([, value]) => clip(value.note ?? `${value.kind ?? "event"}:${value.ref ?? ""}`, 60));
+      const more = candidates.length > named.length ? ` (+${candidates.length - named.length} more)` : "";
+      const advice = wanted.includes(":")
+        ? "no id form disambiguates identical identities; handle one at its owner, the other stays pending"
+        : "ack each by its unique kind:id";
+      throw new Error(`Ambiguous id ${clip(wanted, 64)} matches ${candidates.length} pending events — ${named.join(" | ")}${more}; ${advice}`);
+    }
+    const [key, value] = candidates[0];
+    if (presentationRequired) {
+      const presented = this.presented.get(key);
+      if (presented === undefined) {
+        throw new Error(`No revision of ${clip(wanted, 64)} was presented in this session; run ace_eyes action status for the current note, then ack`);
+      }
+      // The stale branch requires pending to be NEWER than presented: revisions
+    // only advance (observed revisions overwrite, acknowledged suppress older).
+    if (presented !== value.revision) {
+        // Stale view: acknowledge exactly the presented revision and keep the
+        // newer unseen revision pending so it re-reports on the next delivery.
+        this.s.acknowledged[key] = presented;
+        this.sent.delete(key);
+        this.inflight = this.sent.size > 0;
+        this.persist();
+        return { ...value, stale: true };
+      }
+    }
+    this.ack(key, value.revision);
+    return { ...value };
   }
   validate(result) {
     if (result?.schema !== "ace.hitl.observation/v1" || !Array.isArray(result.events) || result.events.length > this.s.config.maxEvents)
@@ -176,7 +263,33 @@ export class Eyes {
         }
         if (this.inflight && this.sent.size === 0) this.inflight = false;
         for (const e of result.events) {
-          if (this.s.acknowledged[e.key] !== e.revision) this.s.pending[e.key] = { id: e.id, revision: e.revision };
+          if (this.s.acknowledged[e.key] !== e.revision) {
+            const described = describeEvent(e);
+            // Keep kind:ref unique across pending entries: a colliding second
+            // event gets a numbered ref (named in its note) so the kind:id
+            // form stays resolvable instead of dead-ending in ambiguity.
+            if (described.ref !== undefined) {
+              const original = described.ref;
+              let candidate = original;
+              let sequence = 2;
+              while (Object.entries(this.s.pending).some(([k, v]) => k !== e.key && (v.ref === candidate || `${v.kind}:${v.ref}` === `${described.kind}:${candidate}`))) {
+                candidate = `${original}#${sequence++}`;
+              }
+              if (candidate !== original) {
+                described.note = clip(described.note.replace(original, candidate), MAX_NOTE_CHARS);
+                described.ref = candidate;
+              }
+            } else {
+              // An unknown or malformed event shape derives no ref; without one
+              // it could never be acknowledged and would only feed the breaker.
+              let sequence = 1;
+              let candidate;
+              do { candidate = `event-${sequence++}`; } while (Object.entries(this.s.pending).some(([k, v]) => k !== e.key && (v.ref === candidate || `${v.kind}:${v.ref}` === `event:${candidate}`)));
+              described.ref = candidate;
+              described.note = clip(`${described.note} — ack id ${candidate}`, MAX_NOTE_CHARS);
+            }
+            this.s.pending[e.key] = { id: e.id, revision: e.revision, ...described };
+          }
         }
         observed = true;
       }
@@ -184,7 +297,8 @@ export class Eyes {
       for (const [name, deadline] of Object.entries(this.s.deadlines)) {
         const { at, operationRevision } = deadline;
         const key = `deadline:${name}`, revision = hash([name, at, operationRevision]);
-        if (this.now() >= at && this.s.acknowledged[key] !== revision) this.s.pending[key] = { id: name, revision };
+        if (this.now() >= at && this.s.acknowledged[key] !== revision)
+          this.s.pending[key] = { id: name, revision, kind: "deadline", ref: name, note: `deadline:${name} reached` };
       }
       if (Object.keys(this.s.pending).length + Object.keys(this.s.acknowledged).length > this.s.config.maxPending) {
         this.block("retention-budget"); return;

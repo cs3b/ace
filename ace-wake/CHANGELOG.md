@@ -5,7 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-11-16
+
+### Changed
+
+- Render every model-visible eyes surface as a bounded plain-text digest (task 8yf.t.imq): wakes carry the semantic delta with next actions instead of a JSON batch dump; `ace_eyes status`, `/eyes status` and tool metadata return a compact overview (≤10 lines / ~2 KB) with omitted counts and a `filter` escape hatch; `process-reports` returns an outcome digest only. Internal event keys, revisions and receipt timings no longer reach the model.
+- Acknowledge events by short id inside the tool (`ace_eyes action ack` with `id`, `/eyes ack ID`): exact resolution to one pending event, `deadline:<name>` and `kind:id` forms, unknown/ambiguous ids refused without side effects. Exact revision matching stays internal; unchanged sessions render restored entries with a hash-free fallback note.
+
+### Fixed
+
+- Repeated unchanged observations never repeat a delivered delta, and a degraded source is always named with its error head in status instead of hiding behind a healthy summary.
+- `/eyes status [FILTER]` renders the digest again: the status renderer was scoped inside the tool closure, so every command invocation failed with `ReferenceError`.
+- Remote observation rows (`pr`, `pr-activity`, `issues`) render readable notes with ackable forge references (`pr forgejo-lab#93 open "Title"`, `issues forgejo-lab: 3 open`) instead of an indistinguishable "pr changed" line that could never be acknowledged.
+- Ref acknowledgement is held to the revision the model was actually presented (wake prefix or status details): a stale id acknowledges exactly its presented revision and keeps any newer unseen revision pending to re-report; a ref presented in no rendering this session refuses until status or a wake shows it. Restored entries acknowledge through their non-hash persisted id once presented. Ambiguous ids name their bounded candidates instead of advising the form that was refused.
+- Assignment notes include the wire `state` (running/paused/done), degraded sources beyond the line budget group behind an omitted marker, and next actions never render an `undefined` acknowledgement id.
 
 ## [0.4.0] - 2026-11-12
 

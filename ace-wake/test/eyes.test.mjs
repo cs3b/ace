@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Eyes, validateConfig } from "../handbook/extensions/ace-wake/wake/eyes.js";
+import { wakePresentation } from "../handbook/extensions/ace-wake/wake/eyes-digest.js";
 
 const event = (n = "a", revision = "b") => ({ key: n.repeat(64), revision: revision.repeat(64), id: `event${n}` });
 function fixture(snapshot) {
   const f = { time: 0, rows: [], sends: [], saved: snapshot, fail: false, observations: 0 };
   f.build = () => new Eyes({ snapshot: f.saved, save: (s) => { f.saved = s; }, now: () => f.time,
     observe: async () => { f.observations++; if (f.fail) throw new Error("private failure"); return { schema: "ace.hitl.observation/v1", events: f.rows }; },
-    deliver: async (batch) => { f.sends.push(batch); return true; } });
+    // Mirror the runtime delivery contract: the rendered prefix is presented
+    // to the model exactly when the host accepts the wake.
+    deliver: async (batch) => {
+      f.sends.push(batch);
+      const omitted = Math.max(0, Object.keys(f.eyes.s.pending).length - batch.length);
+      f.eyes.markPresented(wakePresentation(batch, omitted));
+      return true;
+    } });
   f.eyes = f.build(); f.eyes.start({}); return f;
 }
 describe("event-driven eyes", () => {
@@ -162,7 +170,8 @@ it("a recovered source wakes an idle owner even with accepted work awaiting ackn
   f.eyes.ack(degraded.key, degraded.revision);
   f.rows = [held, recovered];
   await f.eyes.tick();
-  assert.deepEqual(f.sends[1], [[recovered.key, {id: recovered.id, revision: recovered.revision}]]);
+  assert.deepEqual(f.sends[1], [[recovered.key, {id: recovered.id, revision: recovered.revision,
+    kind: "event", ref: "eventc", note: "eventc changed"}]]);
   assert.equal(f.saved.pending[held.key].revision, held.revision);
   await f.eyes.tick();
   assert.equal(f.sends.length, 2, "unchanged delivered revisions do not wake again");
@@ -175,6 +184,28 @@ it("cancelling an in-flight deadline releases coalesced actual events", async()=
   const f=fixture();f.eyes.deadline("review",0,"head-a");await f.eyes.tick();
   f.rows=[event()];await f.eyes.tick();f.eyes.cancelDeadline("review");await f.eyes.tick();
   assert.equal(f.sends.length,2);assert.equal(f.sends[1][0][0],event().key);
+});
+it("restored legacy entries migrate to unique ackable refs", async () => {
+  const f = fixture({ enabled: true, retired: false, config: {}, pending: {
+    ["a".repeat(64)]: { id: "a".repeat(64), revision: "b".repeat(64) },
+    ["c".repeat(64)]: { id: "c".repeat(64), revision: "d".repeat(64) },
+  }, acknowledged: {}, deadlines: {}, breaker: null, errors: 0 });
+  const entries = Object.values(f.eyes.s.pending);
+  assert.deepEqual(entries.map((entry) => entry.ref).sort(), ["restored-1", "restored-2"]);
+  assert.ok(entries.every((entry) => /ack id restored-\d/.test(entry.note)), "each note names its ack id");
+  assert.ok(entries.every((entry) => !/[a-f0-9]{40,}/.test(entry.note)), "no hashes surface");
+  // Presented (status or wake) → the synthetic ref resolves exactly.
+  f.eyes.markPresented([{ key: "a".repeat(64), revision: "b".repeat(64) }]);
+  f.eyes.ackByRef("restored-1");
+  assert.equal(f.saved.pending["a".repeat(64)], undefined);
+  assert.ok(f.saved.pending["c".repeat(64)], "the sibling stays pending");
+});
+it("cancelling an unknown deadline refuses loudly instead of quiet no-op", async()=>{
+  const f=fixture();f.eyes.deadline("review",0,"head-a");
+  assert.throws(() => f.eyes.cancelDeadline("deadline:review"), /No deadline named deadline:review is registered/);
+  assert.throws(() => f.eyes.cancelDeadline("typo"), /No deadline named typo is registered/);
+  await f.eyes.tick();
+  assert.ok(f.saved.pending["deadline:review"], "the real deadline stays armed");
 });
 
 it("unconfirmed host delivery persists a breaker across restart without automatic retry",async()=>{
@@ -270,4 +301,156 @@ it("scheduled acquisition rounds allowance cadence to timer boundaries", async()
   await f.eyes.tick({scheduled:true});
   f.time=20000;await f.eyes.tick({scheduled:true});assert.equal(f.observations,1);
   f.time=40000;await f.eyes.tick({scheduled:true});assert.equal(f.observations,2);
+});
+
+describe("pending descriptors and short-id acknowledgement (8yf.t.imq)", () => {
+  const typed = (n, revision, extra) => ({ key: n.repeat(64), revision: revision.repeat(64), id: `ev${n}`, ...extra });
+
+  it("captures bounded semantic descriptors for observed events", async () => {
+    const f = fixture();
+    f.rows = [typed("a", "b", { type: "report", result: "success", task: "148" }),
+      { ...typed("c", "b", { type: "task", status: "in_progress", title: "Fix wake outputs", source_id: "8xs" }), id: "c".repeat(64) }];
+    await f.eyes.tick();
+    assert.deepEqual(f.saved.pending["a".repeat(64)], { id: "eva", revision: "b".repeat(64),
+      kind: "report", ref: "eva", note: "report eva success (task 148)" });
+    assert.deepEqual(f.saved.pending["c".repeat(64)], { id: "c".repeat(64), revision: "b".repeat(64),
+      kind: "task", ref: "8xs", note: 'task 8xs "Fix wake outputs" → in_progress' });
+  });
+
+  it("refreshes the descriptor when a revision changes", async () => {
+    const f = fixture();
+    f.rows = [typed("a", "b", { type: "task", status: "in_progress", source_id: "8xs" })];
+    await f.eyes.tick();
+    f.eyes.ack("a".repeat(64), "b".repeat(64));
+    f.rows = [typed("a", "c", { type: "task", status: "done", source_id: "8xs" })];
+    await f.eyes.tick();
+    assert.equal(f.saved.pending["a".repeat(64)].note, "task 8xs → done");
+  });
+
+  it("describes due deadlines with their deadline:<name> token", async () => {
+    const f = fixture();
+    f.eyes.deadline("review", 100, "head-a");
+    f.time = 100;
+    await f.eyes.tick();
+    assert.deepEqual(f.saved.pending["deadline:review"], { id: "review", revision: f.saved.pending["deadline:review"].revision,
+      kind: "deadline", ref: "review", note: "deadline:review reached" });
+  });
+
+  it("ackByRef resolves one pending event by ref, composite or deadline key", async () => {
+    const f = fixture();
+    f.rows = [typed("a", "b", { type: "question" })];
+    await f.eyes.tick();
+    f.eyes.ackByRef("question:eva");
+    assert.equal(f.saved.pending["a".repeat(64)], undefined);
+    f.rows = [typed("a", "c", { type: "question" })];
+    await f.eyes.tick();
+    f.eyes.ackByRef("eva");
+    assert.equal(f.saved.pending["a".repeat(64)], undefined);
+    f.eyes.deadline("review", 0, "head-a");
+    await f.eyes.tick();
+    f.eyes.ackByRef("deadline:review");
+    assert.equal(f.saved.pending["deadline:review"], undefined);
+  });
+
+  it("ackByRef refuses unknown ids without side effects", async () => {
+    const f = fixture();
+    f.rows = [typed("a", "b", { type: "task", source_id: "8xs" }), typed("c", "b", { type: "task", source_id: "8xs" })];
+    await f.eyes.tick();
+    assert.throws(() => f.eyes.ackByRef("missing"), /No pending event matches/);
+    assert.equal(Object.keys(f.eyes.s.pending).length, 2, "refusals never ack");
+  });
+
+  it("colliding refs stay unique and resolvable at ingest", async () => {
+    const f = fixture();
+    f.rows = [typed("a", "b", { type: "task", source_id: "8xs", status: "running" }), typed("c", "b", { type: "task", source_id: "8xs", status: "failed" })];
+    await f.eyes.tick();
+    const entries = Object.values(f.eyes.s.pending);
+    assert.deepEqual(entries.map((entry) => entry.ref).sort(), ["8xs", "8xs#2"], "the second colliding event gets a numbered ref");
+    assert.match(entries.find((entry) => entry.ref === "8xs#2").note, /task 8xs#2 → failed/);
+    f.eyes.ackByRef("task:8xs");
+    f.eyes.ackByRef("task:8xs#2");
+    assert.equal(Object.keys(f.eyes.s.pending).length, 0, "both uniquely-named events resolve");
+  });
+
+  it("directly duplicated injected entries are still refused without side effects", async () => {
+    const f = fixture();
+    f.eyes.s.pending["a".repeat(64)] = { id: "x1", revision: "b".repeat(64), kind: "task", ref: "t9", note: "task t9 changed" };
+    f.eyes.s.pending["c".repeat(64)] = { id: "x2", revision: "b".repeat(64), kind: "task", ref: "t9", note: "task t9 changed" };
+    f.eyes.markPresented([{ key: "a".repeat(64), revision: "b".repeat(64) }, { key: "c".repeat(64), revision: "b".repeat(64) }]);
+    assert.throws(() => f.eyes.ackByRef("task:t9"), /no id form disambiguates identical identities/);
+    assert.equal(Object.keys(f.eyes.s.pending).length, 2, "refusals never ack");
+  });
+
+  it("remote pr rows deliver with a readable ref and acknowledge by it", async () => {
+    const f = fixture();
+    // Producer shape after wire_events: 64-hex id/key, no source_id, forge data only.
+    f.rows = [{ key: "a".repeat(64), revision: "b".repeat(64), id: "a".repeat(64),
+      type: "pr", forge: "forgejo-lab", number: 93, state: "open", title: "Digest wake output" }];
+    await f.eyes.tick();
+    const entry = Object.values(f.saved.pending)[0];
+    assert.equal(entry.ref, "forgejo-lab#93");
+    assert.equal(entry.kind, "pr");
+    assert.match(entry.note, /^pr forgejo-lab#93 open/);
+    assert.doesNotMatch(entry.note, /[a-f0-9]{40,}/);
+    f.eyes.ackByRef("pr:forgejo-lab#93");
+    assert.equal(Object.keys(f.saved.pending).length, 0);
+  });
+
+  it("restored entries acknowledge by their non-hash persisted id once presented", async () => {
+    const f = fixture();
+    f.eyes.s.pending["a".repeat(64)] = { id: "q-8xjq", revision: "b".repeat(64) };
+    assert.throws(() => f.eyes.ackByRef("q-8xjq"), /No revision of q-8xjq was presented in this session/);
+    // Rendering it (status output or wake) presents the exact revision.
+    f.eyes.markPresented([{ key: "a".repeat(64), revision: "b".repeat(64) }]);
+    f.eyes.ackByRef("q-8xjq");
+    assert.equal(f.saved.pending["a".repeat(64)], undefined);
+    assert.equal(f.saved.acknowledged["a".repeat(64)], "b".repeat(64));
+    // Hash-shaped persisted ids stay refused: acknowledgement never matches a hash.
+    f.eyes.s.pending["c".repeat(64)] = { id: "d".repeat(64), revision: "e".repeat(64) };
+    assert.throws(() => f.eyes.ackByRef("d".repeat(64)), /No pending event matches/);
+    assert.ok(f.eyes.s.pending["c".repeat(64)], "the hash-id refusal keeps the entry pending");
+  });
+
+  it("restored entries without descriptors are delivered and render without hash leakage", async () => {
+    const f = fixture();
+    f.eyes.start({});
+    f.eyes.s.pending["a".repeat(64)] = { id: "a".repeat(64), revision: "b".repeat(64) };
+    await f.eyes.tick();
+    assert.deepEqual(f.sends.at(-1), [["a".repeat(64), { id: "a".repeat(64), revision: "b".repeat(64) }]]);
+    const { renderWake } = await import("../handbook/extensions/ace-wake/wake/eyes-digest.js");
+    const text = renderWake(f.sends.at(-1));
+    assert.match(text, /event changed/);
+    assert.doesNotMatch(text, /a{40,}/);
+  });
+
+  it("a stale short-ref ack preserves the newer unseen revision, which re-reports", async () => {
+    const f = fixture();
+    const key = "a".repeat(64);
+    f.rows = [typed("a", "b", { type: "task", source_id: "t1", status: "pending" })];
+    await f.eyes.tick();
+    f.eyes.canDeliver = () => false;
+    f.rows = [typed("a", "c", { type: "task", source_id: "t1", status: "failed" })];
+    await f.eyes.tick();
+    assert.equal(f.eyes.s.pending[key].revision, "c".repeat(64), "the newer revision replaced the entry unseen");
+    const staleEntry = f.eyes.ackByRef("task:t1");
+    assert.equal(staleEntry.stale, true, "the stale branch is visible to the caller");
+    assert.equal(f.saved.acknowledged[key], "b".repeat(64), "only the presented revision is acknowledged");
+    assert.equal(f.saved.pending[key].revision, "c".repeat(64), "the newer unseen revision stays pending");
+    f.eyes.canDeliver = () => true;
+    await f.eyes.tick();
+    assert.equal(f.sends.at(-1)[0][0], key, "the preserved revision re-reports");
+    assert.equal(f.sends.at(-1)[0][1].revision, "c".repeat(64));
+  });
+
+  it("ack refuses a revision that was never presented this session", async () => {
+    const f = fixture();
+    f.eyes.s.pending["a".repeat(64)] = { id: "q-restored", revision: "c".repeat(64), kind: "task", ref: "t9", note: "task t9 failed" };
+    assert.throws(() => f.eyes.ackByRef("task:t9"), /No revision of task:t9 was presented in this session/);
+    assert.equal(f.eyes.s.pending["a".repeat(64)].revision, "c".repeat(64), "refusal keeps the unseen revision pending");
+    // Presenting it (status output or wake) makes the exact revision ackable.
+    f.eyes.markPresented([{ key: "a".repeat(64), revision: "c".repeat(64) }]);
+    f.eyes.ackByRef("task:t9");
+    assert.equal(f.saved.pending["a".repeat(64)], undefined);
+    assert.equal(f.saved.acknowledged["a".repeat(64)], "c".repeat(64));
+  });
 });
