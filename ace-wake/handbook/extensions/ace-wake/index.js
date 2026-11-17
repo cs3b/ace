@@ -1,457 +1,192 @@
-// ace-wake — in-process loop and file-watch wakes for Pi agents.
-//
-// Named /loop timers and /watch file subscriptions queue a bounded wake
-// message to the agent through sendUserMessage only. The agent decides what
-// to do after waking; the extension never executes tasks and never depends on
-// cron, systemd, or any external heartbeat service. While the agent is busy a
-// wake is queued as a follow-up instead of interrupting an in-flight tool
-// operation. Definitions persist as session entries, survive compaction, and
-// reconcile exactly once per session start, reload, or branch switch.
-//
-// Commands:
-//   /loop add NAME --interval SECONDS --message TEXT
-//   /loop list
-//   /loop remove NAME
-//   /watch add NAME --path PATH --message TEXT
-//   /watch list
-//   /watch remove NAME
+// Pi is an adapter to the installed ace-watch contract. It owns no wake state.
+import fs from "node:fs";
+import path from "node:path";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
+const execute = promisify(execFile);
 
-import { clearInterval, setInterval } from "node:timers";
-import * as nodePath from "node:path";
-
-import { registerEyes } from "./wake/eyes-runtime.js";
-import { WakeDispatcher } from "./wake/wake-dispatcher.js";
-import { parseWakeCommand } from "./wake/wake-command-parser.js";
-import { createLoopPort } from "./wake/loop-subscription.js";
-import { createWatchPort, nodeReadFn, nodeStatFn, nodeStatfsFn, nodeWatchFactory } from "./wake/watch-subscription.js";
-import { armPendingAskWatches, requestsDirFor } from "./wake/ask-bridge.js";
-import {
-  SESSION_ENTRY_TYPE,
-  WakeError,
-  boundMessage,
-} from "./wake/types.js";
-import { WakeRegistry } from "./wake/wake-registry.js";
-
-const STATUS_KEY = "ace-wake";
-
-/**
- * Extension factory. Pi calls it as `factory(pi)`; the optional second
- * argument exists so tests can inject deterministic clock, watcher, and
- * stat ports. Production defaults are real Node timers and fs.
- *
- * All mutable state lives inside this factory closure: one extension runtime
- * (one pi process, or one SDK session) owns exactly one state slot, and
- * multiple runtimes in one process never share state.
- *
- * @param {object} pi ExtensionAPI surface provided by Pi.
- * @param {object} [ports] Injectable host ports for deterministic tests.
- */
 export default function (pi, ports = {}) {
-  /** @type {{registry: WakeRegistry} | undefined} */
-  let runtime;
-
-  /** The ask bridge's own watch port (one per session, replaced on re-bind). */
-  let askBridgePort;
-
-  let eyes;
-  const getRuntime = () => runtime;
-  const bindRuntime = (ctx) => {
-    runtime?.registry.dispose();
-    askBridgePort?.stopAll();
-    runtime = { registry: createRegistry(pi, ctx, ports) };
-    runtime.registry.reconcile();
-    askBridgePort = startAskBridge(ctx, ports, runtime.registry);
-  };
-
-  // Eyes and user subscriptions coexist by contract (8xs.t.pu0.2):
-  // eyes owns STANDING observation of canonical HITL events, the
-  // registry owns /loop timers and /watch file subscriptions, and both
-  // deliver through the same sendUserMessage infrastructure. Eyes never
-  // rejects /watch (or /loop) add and never removes an active
-  // subscription — there is no competing observation ownership here.
-  pi.registerCommand("loop", {
-    description: "Manage named timer loops that wake this agent (add | list | remove)",
-    handler: async (args, ctx) => {
-      await handleCommand(ctx, "loop", args, getRuntime, bindRuntime);
-    },
-  });
-
-  pi.registerCommand("watch", {
-    description: "Manage named file watches that wake this agent (add | list | remove)",
-    handler: async (args, ctx) => {
-      await handleCommand(ctx, "watch", args, getRuntime, bindRuntime);
-    },
-  });
-
-  // session_start covers startup, reload, resume, fork, and new sessions;
-  // session_tree covers branch switches. Reconciliation is idempotent, so a
-  // reload re-registers each configured subscription exactly once.
-  pi.on("session_start", async (_event, ctx) => {
-    bindRuntime(ctx);
-  });
-  pi.on("session_tree", async (_event, ctx) => {
-    bindRuntime(ctx);
-  });
-
-  eyes = registerEyes(pi, ports.eyes);
-
-  // A run has begun: wakes dispatched concurrently during the idle-to-running
-  // transition can now enter the follow-up queue safely, so the registry
-  // drains anything it serialized.
-  pi.on("agent_start", async () => {
-    runtime?.registry.noteRunStarted();
-  });
-
-  // The agent consumed every queued continuation; same-source wakes may
-  // deliver again. Watches whose change was absorbed by a pending wake are
-  // re-checked so no change is lost without a new filesystem event.
-  pi.on("agent_settled", async () => {
-    runtime?.registry.settleAll();
-  });
-
-  // Manual compaction rejects sendUserMessage asynchronously (before, during,
-  // and briefly after the compaction events) and never emits agent_settled:
-  // wakes are retained while it runs and flushed once the context is actually
-  // idle again. Automatic compaction happens inside a run whose pending wakes
-  // stay legitimately queued, so it is left untouched.
-  pi.on("session_before_compact", async (event) => {
-    if (event.reason === "manual") {
-      runtime?.registry.pauseDelivery();
+  let current, generation = 0;
+  const env = ports.env ?? process.env;
+  const executable = ports.executable ?? env.ACE_WATCH_EXECUTABLE ?? "ace-watch";
+  const runCLI = ports.runCLI ?? (async (argv, { cwd, input }) => {
+    if (input === undefined) {
+      const { stdout } = await execute(executable, argv, { cwd, timeout: 130000, maxBuffer: 16 * 1024 * 1024 });
+      return JSON.parse(stdout);
     }
-  });
-  pi.on("session_compact", async (event, ctx) => {
-    if (event.reason === "manual") {
-      runtime?.registry.resumeDelivery();
-      scheduleManualCompactionFlush(ctx);
-    }
-  });
-  pi.on("session_compact_failed", async (event, ctx) => {
-    if (event.reason === "manual") {
-      runtime?.registry.resumeDelivery();
-      scheduleManualCompactionFlush(ctx);
-    }
-  });
-
-  pi.on("session_shutdown", async () => {
-    runtime?.registry.dispose();
-    runtime = undefined;
-    askBridgePort?.stopAll();
-    askBridgePort = undefined;
-  });
-
-  /**
-   * Poll until the host context is genuinely idle (no run, no compaction) and
-   * then flush retained wakes. A single deferred callback is not enough: other
-   * session_compact handlers may await asynchronous work while Pi still rejects
-   * prompts. Bounded polling covers the idle-after-compaction case; a run that
-   * continues after compaction flushes via agent_settled instead.
-   */
-  function scheduleManualCompactionFlush(ctx) {
-    const pollMs = 100;
-    // Bound the poll to the session that scheduled it: a rebind or shutdown
-    // replaces the registry, and the old poll must not flush the new one.
-    const registry = runtime.registry;
-    const attempt = () => {
-      if (runtime?.registry !== registry) {
-        return;
-      }
-      let idle;
-      try {
-        idle = ctx.isIdle();
-      } catch {
-        return; // Stale context: session_start rebinds.
-      }
-      if (idle) {
-        registry.completeResume();
-        return;
-      }
-      const timer = setTimeout(attempt, pollMs);
-      timer.unref?.();
-    };
-    attempt();
-  }
-}
-
-/**
- * The ask bridge: consume `ace-hitl ask` wake requests without any agent
- * turn activity. The bridge owns a small watch port anchored on the
- * session's wake-request folder — or, while that folder does not exist yet
- * (a fresh worktree; the first `ask` creates it), on its nearest existing
- * ancestor, promoted to the real folder as soon as it appears. Its
- * reconcile passes (registration, the delayed registration-gap reconcile,
- * folder events — and the poll fallback on unreliable mounts) arm one
- * scoped `ask-<case id>` watch per pending request through the registry,
- * which owns delivery, coalescing, and persistence for the wakes.
- *
- * @param {object} ctx Session context (cwd selects the request folder).
- * @param {object} ports Injectable host ports (same surface as the registry).
- * @param {WakeRegistry} registry
- * @returns {{stopAll: () => void}}
- */
-function startAskBridge(ctx, ports, registry) {
-  const requestsDir = requestsDirFor(ctx.cwd);
-  const statFn = ports.statFn ?? nodeStatFn;
-  const armPass = () => {
-    try {
-      armPendingAskWatches({ requestsDir, registry });
-    } catch {
-      // Arming must never break the extension host.
-    }
-  };
-  const bridgePort = createWatchPort({
-    watchFactory: ports.watchFactory ?? nodeWatchFactory,
-    statFn,
-    statfsFn: ports.statfsFn ?? nodeStatfsFn,
-    pollIntervalMs: ports.pollIntervalMs,
-    baseDir: ctx.cwd,
-  });
-  let anchoredTo;
-  const promote = () => {
-    if (anchoredTo === requestsDir) {
-      return;
-    }
-    try {
-      statFn(requestsDir);
-    } catch {
-      return; // Still absent: the ancestor anchor remains the channel.
-    }
-    bridgePort.stop("__ace_ask_requests");
-    startAnchor();
-    // Mirror the registration-gap posture: a request landing between the
-    // anchor switch and the new watcher's effectiveness re-arms once.
-    armPass();
-  };
-  const onEvent = () => {
-    armPass();
-    promote();
-    return { delivered: true };
-  };
-  function startAnchor() {
-    let candidate = requestsDir;
-    let attempts = 0;
-    for (;;) {
-      try {
-        statFn(candidate);
-        break;
-      } catch {
-        if (attempts >= 6 || candidate === nodePath.dirname(candidate)) {
-          return false; // Nothing watchable (synthetic host): arm pass only.
-        }
-        attempts += 1;
-        candidate = nodePath.dirname(candidate);
-      }
-    }
-    try {
-      bridgePort.start(
-        { kind: "watch", name: "__ace_ask_requests", path: candidate, message: "" },
-        onEvent,
-      );
-      anchoredTo = candidate;
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  startAnchor();
-  // Requests that landed while the session was down arm at startup; the
-  // port's registration-gap reconcile covers the arming race.
-  armPass();
-  return bridgePort;
-}
-
-function createRegistry(pi, ctx, ports) {
-  const dispatcher = new WakeDispatcher({
-    deliver: (sourceKey, text) => deliverWake(pi, ctx, sourceKey, text),
-  });
-  /** The registry is created after its watch port, so deactivation hooks go
-   * through this holder once it exists. */
-  let registry;
-  const built = new WakeRegistry({
-    loops: createLoopPort({
-      setIntervalFn: ports.setIntervalFn ?? ((callback, ms) => setInterval(callback, ms)),
-      clearIntervalFn: ports.clearIntervalFn ?? ((handle) => clearInterval(handle)),
-    }),
-    watches: createWatchPort({
-      watchFactory: ports.watchFactory ?? nodeWatchFactory,
-      statFn: ports.statFn ?? nodeStatFn,
-      readFn: ports.readFn ?? nodeReadFn,
-      // Mount classifier for the poll fallback (virtiofs/fuse targets are
-      // deaf to fs.watch and reconcile on a timer instead); injectable for
-      // deterministic tests.
-      statfsFn: ports.statfsFn ?? nodeStatfsFn,
-      pollIntervalMs: ports.pollIntervalMs,
-      baseDir: ctx.cwd,
-      // The report-inbox watch covers every linked worktree's
-      // .ace-local/hitl by default (the same git worktree discovery
-      // ace-hitl's list uses); injectable for deterministic tests.
-      resolveTargets: ports.resolveTargets,
-      scheduleReconcile: ports.scheduleReconcile,
-      onDeactivate: () => registry?.refreshStatus(),
-    }),
-    state: sessionStatePort(pi, ctx),
-    status: statusPort(ctx),
-    dispatcher,
-    dispatchRecoveryMs: ports.dispatchRecoveryMs,
-    isHostQueued: () => {
-      try {
-        return ctx.hasPendingMessages();
-      } catch {
-        return true;
-      }
-    },
-    isHostIdle: () => {
-      try {
-        return ctx.isIdle();
-      } catch {
-        return false;
-      }
-    },
-  });
-  registry = built;
-  return built;
-}
-
-/**
- * Queue-only delivery, always as a queued follow-up. Pi runs a follow-up
- * immediately when nothing is in flight and queues it behind any active run
- * otherwise, so no window — between runs, during a tool, or while earlier
- * wakes are queued — can drop a wake or interrupt an in-flight operation.
- * The complete rendered message (source prefix included) is bounded.
- */
-function deliverWake(pi, ctx, sourceKey, text) {
-  const message = boundMessage(`[ace-wake ${sourceKey}] ${text}`);
-  try {
-    // Known synchronous preflight: without a selected model Pi rejects the
-    // prompt asynchronously and no lifecycle event ever acknowledges it, so
-    // the wake is refused here and the next tick re-attempts instead of
-    // coalescing behind a stranded pending marker.
-    if (!ctx.model) {
-      return false;
-    }
-    pi.sendUserMessage(message, { deliverAs: "followUp" });
-    return true;
-  } catch {
-    // A stale context (session replaced/reloaded) or a rejecting host must
-    // not crash the timer callback; the next session_start rebinds.
-    return false;
-  }
-}
-
-function sessionStatePort(pi, ctx) {
-  return {
-    load() {
-      let snapshot;
-      for (const entry of ctx.sessionManager.getBranch()) {
-        if (entry.type === "custom" && entry.customType === SESSION_ENTRY_TYPE && entry.data) {
-          snapshot = entry.data;
-        }
-      }
-      // getBranch() returns the stored entries themselves; cloning keeps
-      // registry mutations from rewriting historical session entries, which
-      // would leak later edits back into branched-away history.
-      return snapshot ? structuredClone(snapshot) : { loops: [], watches: [] };
-    },
-    save(snapshot) {
-      pi.appendEntry(SESSION_ENTRY_TYPE, snapshot);
-    },
-  };
-}
-
-function statusPort(ctx) {
-  return {
-    render(entries) {
-      try {
-        // Every context access — including hasUI — throws once the context
-        // is stale after session replacement, reload, or disposal.
-        if (!ctx.hasUI) {
-          return;
-        }
-        if (entries.length === 0) {
-          ctx.ui.setStatus(STATUS_KEY, undefined);
-          return;
-        }
-        const parts = entries.map((entry) => {
-          const state = entry.error ? " error" : entry.pending ? " pending" : "";
-          return `${entry.kind} ${entry.name}${state} ${entry.detail}`;
-        });
-        ctx.ui.setStatus(STATUS_KEY, parts.join(" | "));
-      } catch {
-        // Stale context: skip the render; the next session_start rebinds.
-      }
-    },
-  };
-}
-
-async function handleCommand(ctx, kind, args, getRuntime, bindRuntime) {
-  try {
-    if (!getRuntime()) {
-      bindRuntime(ctx);
-    }
-    const registry = getRuntime().registry;
-    const parsed = parseWakeCommand(kind, args);
-    switch (parsed.subcommand) {
-      case "add":
-        addSubscription(registry, kind, parsed);
-        notify(ctx, `${kind} "${parsed.name}" added`, "info");
-        break;
-      case "list":
-        notify(ctx, formatList(kind, registry.list()), "info");
-        break;
-      case "remove":
-        removeSubscription(registry, kind, parsed.name);
-        notify(ctx, `${kind} "${parsed.name}" removed; no further wakes will fire`, "info");
-        break;
-      default:
-        throw new WakeError(`unknown ${kind} subcommand: ${parsed.subcommand}`);
-    }
-  } catch (error) {
-    notify(ctx, error instanceof WakeError ? error.message : `${kind} failed: ${error.message}`, "error");
-  }
-}
-
-function addSubscription(registry, kind, parsed) {
-  if (kind === "loop") {
-    registry.addLoop({
-      name: parsed.name,
-      intervalSeconds: parsed.flags.interval,
-      message: parsed.message,
+    return new Promise((resolve, reject) => {
+      const child = execFile(executable, argv, { cwd, timeout: 130000, maxBuffer: 16 * 1024 * 1024 },
+        (error, stdout) => { if (error) reject(new Error("ace-watch state import refused")); else {
+          try { resolve(JSON.parse(stdout)); } catch { reject(new Error("Invalid ace-watch response")); }
+        } });
+      child.stdin.end(JSON.stringify(input));
     });
-    return;
-  }
-  registry.addWatch({
-    name: parsed.name,
-    path: parsed.flags.path,
-    message: parsed.message,
   });
-}
-
-function removeSubscription(registry, kind, name) {
-  if (kind === "loop") {
-    registry.removeLoop(name);
-    return;
+  const startRunner = ports.startRunner ?? ((argv, options) => spawn(executable, argv,
+    { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] }));
+  const notify = (ctx, text, kind = "info") => ctx.ui?.notify?.(text, kind);
+  const busy = scope => scope.running || scope.compacting || !scope.ctx.model ||
+    !scope.ctx.isIdle() || scope.ctx.hasPendingMessages();
+  const queueBusy = scope => scope.compacting || !scope.ctx.model ||
+    (!scope.running && (!scope.ctx.isIdle() || scope.ctx.hasPendingMessages()));
+  function invoke(scope, args, { operator = false, present = false, input } = {}) {
+    const target = operator ? scope.operator : scope.target;
+    const argv = ["--actor", scope.actor, "--target", target, "--json", ...(present ? ["--present"] : []), ...args];
+    const result = scope.queue.then(() => runCLI(argv, { cwd: scope.ctx.cwd, input }));
+    scope.queue = result.catch(() => {});
+    return result.then(value => {
+      if (value?.schema !== "ace.watch.result/v1") throw new Error("Incompatible ace-watch CLI; install the matching runtime");
+      return value;
+    });
   }
-  registry.removeWatch(name);
-}
-
-/**
- * @returns {string}
- */
-function formatList(kind, entries) {
-  const plural = kind === "watch" ? "watches" : `${kind}s`;
-  const scoped = entries.filter((entry) => entry.kind === kind);
-  if (scoped.length === 0) {
-    return `no ${plural} configured`;
+  async function readiness(scope) {
+    if (scope !== current) return;
+    const mode = busy(scope) ? (scope.running && !queueBusy(scope) ? "active" : "busy") : "ready";
+    if (scope.lastReadiness === mode) return;
+    await invoke(scope, ["delivery", mode]);
+    scope.lastReadiness = mode;
   }
-  return scoped
-    .map((entry) => {
-      const state = entry.error ? ` ERROR: ${entry.error}` : entry.pending ? " (wake pending)" : "";
-      return `${entry.name} — ${entry.detail}${state}`;
-    })
-    .join("\n");
-}
-
-function notify(ctx, message, type) {
-  if (ctx.hasUI) {
-    ctx.ui.notify(message, type);
+  async function deliver(scope, result) {
+    for (const event of result.events ?? []) {
+      if (scope !== current || (event.kind === "eyes" ? busy(scope) : queueBusy(scope))) {
+        await invoke(scope, ["delivery", "reject", event.id]); await readiness(scope); continue;
+      }
+      scope.attempts.set(event.text, event.id);
+      try {
+        const accepted = await pi.sendUserMessage(event.text, { deliverAs: "followUp" });
+        if (accepted === false) {
+          scope.attempts.delete(event.text); await invoke(scope, ["delivery", "reject", event.id]);
+        }
+      } catch {
+        await invoke(scope, ["delivery", "uncertain"]);
+        notify(scope.ctx, "Wake delivery uncertain; inspect ace-watch eyes status and reconcile before resume", "error");
+      }
+    }
   }
+  async function stop(scope) {
+    if (!scope) return;
+    clearInterval(scope.readinessTimer);
+    scope.child?.stdin?.end();
+    if (scope.child) await new Promise(resolve => {
+      const timer = setTimeout(() => { scope.child.kill("SIGTERM"); resolve(); }, 3000);
+      timer.unref?.();
+      scope.child.once("exit", () => { clearTimeout(timer); resolve(); });
+      if (scope.child.exitCode !== null && scope.child.exitCode !== undefined) { clearTimeout(timer); resolve(); }
+    });
+    await scope.queue;
+  }
+  async function bind(ctx) {
+    const ticket = ++generation;
+    const old = current; current = undefined; await stop(old);
+    if (ticket !== generation) return;
+    const session = ctx.sessionManager.getSessionId?.() ?? `pid-${process.pid}`;
+    const configPath = env.ACE_OVERSEER_EYES_CONFIG;
+    if (configPath && path.resolve(configPath) !== path.join(path.resolve(ctx.cwd), ".ace-local/overseer/eyes.json"))
+      throw new Error("Eyes configuration belongs to another coordinator root");
+    const config = configPath ? JSON.parse(fs.readFileSync(configPath, "utf8")) : undefined;
+    const actor = config?.recipient ?? `pi-${session}`;
+    const scope = { ctx, actor, target: `pi:${session}`, operator: `operator:${session}`,
+      queue: Promise.resolve(), attempts: new Map(), running: false, compacting: false };
+    current = scope;
+    const branch = ctx.sessionManager.getBranch();
+    const legacy = kind => [...branch].reverse().find(entry => entry.type === "custom" && entry.customType === kind)?.data;
+    await invoke(scope, ["state", "import"], { input: {session, eyes: legacy("ace-wake-eyes"), subscriptions: legacy("ace-wake")} });
+    const bound = await invoke(scope, ["delivery", "ready", "--pid", String(process.pid)]);
+    await invoke(scope, ["delivery", "busy"]);
+    const processBinding = bound.binding && { pid: bound.binding.pid, startedAt: bound.binding.started_at };
+    pi.appendEntry("ace-wake-eyes-binding", { ownerCwd: path.resolve(ctx.cwd), process: processBinding,
+      actor, statePath: bound.state_path, target: scope.target });
+    if (configPath) await invoke(scope, ["eyes", "start", "--config", configPath]);
+    if (ticket !== generation) return;
+    const child = startRunner(["--actor", actor, "--target", scope.target, "--json", "run", "--attached"], { cwd: ctx.cwd });
+    scope.child = child;
+    let buffer = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", chunk => {
+      buffer += chunk;
+      if (buffer.length > 4 * 1024 * 1024) { child.kill("SIGTERM"); return; }
+      let end;
+      while ((end = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
+        try { void deliver(scope, JSON.parse(line)).catch(() => {}); }
+        catch { notify(ctx, "Invalid ace-watch runner output", "error"); }
+      }
+    });
+    child.stderr.on("data", () => {
+      if (scope === current) ctx.ui?.setStatus?.("ace-eyes", "wake source degraded; inspect ace-watch status");
+    });
+    child.on("error", () => notify(ctx, "ace-watch unavailable; install the matching ace-wake gem", "error"));
+    child.on("exit", () => { if (scope === current) ctx.ui?.setStatus?.("ace-eyes", "wake runner stopped"); });
+    await readiness(scope);
+    // Local capability/idle transitions need no model turn. Only a changed
+    // readiness value calls the CLI; unchanged ticks perform no subprocess IO.
+    scope.readinessTimer = setInterval(() => { void readiness(scope).catch(() => {}); }, 1000);
+    scope.readinessTimer.unref?.();
+  }
+  async function ensure(ctx) { if (!current) await bind(ctx); return current; }
+  for (const event of ["session_start", "session_tree"]) pi.on(event, async (_event, ctx) => {
+    try { await bind(ctx); }
+    catch { notify(ctx, "Wake initialization refused; inspect installed ace-watch and actor state", "error"); }
+  });
+  pi.on("session_shutdown", async () => { generation++; const old = current; current = undefined; await stop(old); });
+  pi.on("agent_start", async () => { if (current) { current.running = true; await readiness(current); } });
+  pi.on("agent_settled", async () => {
+    const scope = current; if (!scope) return;
+    scope.running = false; await invoke(scope, ["delivery", "settle"]); scope.lastReadiness = undefined; await readiness(scope);
+  });
+  pi.on("message_start", async event => {
+    const scope = current; if (!scope || event.message?.role !== "user") return;
+    const content = event.message.content;
+    const text = typeof content === "string" ? content : (content ?? []).filter(row => row.type === "text").map(row => row.text).join("");
+    const id = scope.attempts.get(text);
+    if (id) { scope.attempts.delete(text); await invoke(scope, ["delivery", "confirm", id]); }
+  });
+  pi.on("session_before_compact", async event => {
+    if (event.reason === "manual" && current) { current.compacting = true; await invoke(current, ["delivery", "suspend"]); }
+  });
+  for (const event of ["session_compact", "session_compact_failed"]) pi.on(event, async () => {
+    if (current) { current.compacting = false; await invoke(current, ["delivery", "settle"]); current.lastReadiness = undefined; await readiness(current); }
+  });
+  pi.on("message_end", async event => {
+    if (current && event.message?.role === "assistant" && event.message.stopReason === "error")
+      await invoke(current, ["delivery", "quota", "--message", String(event.message.errorMessage ?? "")]);
+  });
+  for (const kind of ["loop", "watch", "eyes"]) pi.registerCommand(kind, {
+    description: `Operate ${kind} through ace-watch; see ace-watch --help`,
+    handler: async (raw, ctx) => {
+      try {
+        const scope = await ensure(ctx);
+        const result = await invoke(scope, [kind, "--command-string", raw], { operator: true, present: true });
+        notify(ctx, result.text);
+      } catch { notify(ctx, `${kind} refused; inspect ace-watch status or ace-watch --help`, "error"); }
+    },
+  });
+  pi.registerTool?.({ name: "ace_eyes", label: "Eyes observation",
+    description: "Operate the installed ace-watch Eyes owner. Status is compact. ACK uses only revisions presented to this model session. Observation starts no model.",
+    parameters: { type: "object", properties: {
+      action: { type: "string", enum: ["start", "observe", "status", "ack", "process-reports", "deadline", "cancel", "resume", "retire"] },
+      configPath: { type: "string" }, id: { type: "string" }, filter: { type: "string" },
+      revision: { type: "string" }, at: { type: "integer" }, quotaVerified: { type: "boolean" },
+    }, required: ["action"], additionalProperties: false },
+    execute: async (_id, args, _signal, _onUpdate, ctx) => {
+      const scope = await ensure(ctx);
+      const argv = ["eyes", args.action];
+      if (args.action === "start") argv.push("--config", args.configPath ?? "");
+      if (["ack", "cancel"].includes(args.action)) argv.push(args.id ?? "");
+      if (args.action === "status" && args.filter) argv.push(args.filter);
+      if (args.action === "deadline") argv.push(args.id ?? "", args.revision ?? "", String(args.at));
+      if (args.action === "resume" && args.quotaVerified) argv.push("--quota-verified");
+      let result;
+      try {
+        result = await invoke(scope, argv, { present: true });
+        if (args.action === "observe" && !result.text) result = await invoke(scope, ["eyes", "status"], { present: true });
+      } catch { throw new Error("Eyes operation refused; inspect ace-watch eyes status and its existing owner"); }
+      return { content: [{ type: "text", text: result.text }], details: {
+        ...result.summary,
+        sourceHealth: { ok: Object.values(result.sources ?? {}).filter(row => row.status === "ok").length,
+          degraded: Object.values(result.sources ?? {}).filter(row => row.status !== "ok").length },
+        ...(result.processing ? { processing: result.processing } : {}),
+      } };
+    },
+  });
 }

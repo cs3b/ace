@@ -27,6 +27,7 @@ class WakeJsSuiteTest < Minitest::Test
 
     assert status.success?,
       "ace-wake node --test failed (exit #{status.exitstatus}):\n#{summarize(out, err)}"
+    puts out.lines.select { |line| line.match?(/^ℹ (tests|suites|pass|fail|skipped) /) || line.include?("ACE_WATCH_EVIDENCE ") }.join
   end
 
   private
@@ -35,7 +36,7 @@ class WakeJsSuiteTest < Minitest::Test
   def summarize(out, err)
     lines = (out + err).lines.map(&:chomp)
     failures = lines.select { |line| line.start_with?("✖", "not ok") }
-    body = failures.empty? ? lines.last(20) : failures.last(20)
-    body.join("\n")
+    body = failures.empty? ? lines.last(20) : failures.last(20) + lines.last(80)
+    body.join("\n").slice(-20_000, 20_000) || body.join("\n")
   end
 end

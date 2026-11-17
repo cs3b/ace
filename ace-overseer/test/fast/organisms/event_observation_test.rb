@@ -30,7 +30,7 @@ class OverseerEventObservationTest < AceOverseerTestCase
     refute_equal degraded.fetch("revision"), recovered.fetch("revision")
     assert_equal healthy, recovered
 
-    source = File.expand_path("../ace-wake/handbook/extensions/ace-wake/wake/eyes.js", Ace::Overseer.gem_root)
+    source = File.expand_path("../../../../ace-wake/libexec/ace-watch/wake/eyes.js", __dir__)
     script = <<~JS
       import assert from 'node:assert/strict';
       import {pathToFileURL} from 'node:url';
@@ -237,7 +237,7 @@ class OverseerEventObservationTest < AceOverseerTestCase
       assert_match(/\A[a-f0-9]{64}\z/, row.fetch("key"))
       assert_equal [7], row.fetch("issue_numbers")
       assert_equal({"status" => "ok"}, result.fetch("sources").fetch("issues:forge"))
-      source = File.expand_path("../ace-wake/handbook/extensions/ace-wake/wake/eyes.js", Ace::Overseer.gem_root)
+      source = File.expand_path("../../../../ace-wake/libexec/ace-watch/wake/eyes.js", __dir__)
       script = <<~JS
         import {pathToFileURL} from 'node:url';
         const {Eyes} = await import(pathToFileURL(process.argv[1]));
@@ -267,7 +267,7 @@ class OverseerEventObservationTest < AceOverseerTestCase
       error = assert_raises(ArgumentError) { observer.call(owner: "self", limit: 1) }
       assert_match(/exceeding limit/, error.message)
 
-      source = File.expand_path("../ace-wake/handbook/extensions/ace-wake/wake/eyes.js", Ace::Overseer.gem_root)
+      source = File.expand_path("../../../../ace-wake/libexec/ace-watch/wake/eyes.js", __dir__)
       script = <<~JS
         import {pathToFileURL} from 'node:url';
         const {Eyes} = await import(pathToFileURL(process.argv[1]));

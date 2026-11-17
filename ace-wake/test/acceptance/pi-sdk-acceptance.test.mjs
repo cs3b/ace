@@ -117,6 +117,15 @@ async function startWakeSession({ script = [], extraFactories = [], extraTools =
     }
   }
 
+  const previousPath=process.env.PATH;
+  const bin=path.join(cwd,"bin");fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(cwd,"observation.json"),JSON.stringify({schema:"ace.hitl.observation/v1",events:[],sources:{tasks:{status:"ok"}}}));
+  fs.writeFileSync(path.join(cwd,"eyes.json"),JSON.stringify({intervalSeconds:1,maxObservationsPerHour:3600}));
+  fs.writeFileSync(path.join(bin,"ace-overseer"),`#!/usr/bin/env node
+const fs=require("node:fs");process.stdout.write(fs.readFileSync("observation.json","utf8"));
+`,{mode:0o700});
+  process.env.PATH=bin+path.delimiter+previousPath;
+  const calls={count:0};
   const resourceLoader = new DefaultResourceLoader({
     cwd,
     agentDir,
@@ -135,7 +144,7 @@ async function startWakeSession({ script = [], extraFactories = [], extraTools =
   modelRuntime.registerProvider("wake-test", {
     name: "Wake Test",
     api: "wake-test-api",
-    streamSimple: streamHandler(script),
+    streamSimple: (...args) => { calls.count++; return streamHandler(script)(...args); },
   });
   const model = modelRuntime.getModel("wake-test", "wake-model");
   if (!model) {
@@ -160,9 +169,16 @@ async function startWakeSession({ script = [], extraFactories = [], extraTools =
   return {
     session,
     cwd,
-    cleanup: () => {
+    calls,
+    cleanup: async () => {
+      // SDK dispose invalidates contexts but does not emit the host's shutdown
+      // event. Exercise that real lifecycle before disposing the test object.
+      await session.extensionRunner.emit({type:"session_shutdown",reason:"exit"});
       session.dispose();
-      fs.rmSync(tmp, { recursive: true, force: true });
+      const state=path.join(cwd,".ace-local/wake",`pi-${session.sessionManager.getSessionId()}`,"state.json");
+      await waitFor(()=>{try{return !JSON.parse(fs.readFileSync(state,"utf8")).runner;}catch{return true;}},{timeoutMs:5000});
+      process.env.PATH=previousPath;
+      fs.rmSync(tmp,{recursive:true,force:true});
     },
   };
 }
@@ -195,352 +211,75 @@ function lastWakeMessage(session) {
   );
 }
 
-describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
-  it("persists current observer evidence after the first completed model turn", async () => {
-    const { registerEyes } = await import(pathToFileURL(path.join(path.dirname(EXT_PATH), "wake/eyes-runtime.js")).href);
-    const identity = {pid: 42, startedAt: "linux:01234567-89ab-cdef-0123-456789abcdef:10"};
-    const {session,cwd,cleanup}=await startWakeSession({loadProjected:false,
-      script:[{kind:"tool",toolName:"ace_eyes",arguments:{action:"start",configPath:"eyes.json"}},
-        {kind:"text",text:"ready"}],
-      extraFactories:[pi=>registerEyes(pi,{
-        processIdentity:()=>identity,
-        observe:async()=>({schema:"ace.hitl.observation/v1",events:[],sources:{tasks:{status:"ok"}}}),
-        schedule:()=>1,cancel:()=>{}
-      })]});
-    try {
-      fs.writeFileSync(path.join(cwd,"eyes.json"),"{}");
-      await session.prompt("first turn");
-      const branch=session.sessionManager.getBranch();
-      const binding=branch.findIndex(e=>e.customType==="ace-wake-eyes-binding" && e.data?.process?.startedAt===identity.startedAt);
-      const prompt=branch.findIndex(e=>e.message?.role==="user" && e.message.content?.some?.(p=>p.text==="first turn"));
-      const complete=branch.findIndex(e=>e.message?.role==="assistant" && e.message.stopReason==="stop");
-      const eye=branch.findLastIndex(e=>e.customType==="ace-wake-eyes" && e.data?.observerEvidence?.sources?.tasks==="ok");
-      assert.ok(binding>=0 && prompt>=0 && complete>prompt && eye>complete && eye>binding,
-        `unexpected session order: binding=${binding}, prompt=${prompt}, complete=${complete}, eyes=${eye}`);
-    } finally {cleanup();}
+// These are in-memory SDK tests with a scripted provider. No real provider,
+// commissioned agent, model key or Lab session is started.
+describe("ace-watch Pi adapter on real SDK with offline provider",{timeout:60000},()=>{
+  it("executes the real SDK tool schema with compact text and metadata",async()=>{
+    const h=await startWakeSession({script:[{kind:"tool",toolName:"ace_eyes",arguments:{action:"status"}},{kind:"text",text:"done"}]});
+    try{
+      await h.session.prompt("inspect eyes");
+      const result=h.session.messages.find(m=>m.role==="toolResult" && m.toolName==="ace_eyes");
+      assert.ok(result);assert.ok(Buffer.byteLength(JSON.stringify({content:result.content,details:result.details}))<3072);
+      assert.doesNotMatch(JSON.stringify(result.details),/[a-f0-9]{64}/);
+    }finally{await h.cleanup();}
   });
-
-  // These tests manually fire scheduled ticks. Advance the injected clock by
-  // the scheduler's actual interval: an immediate callback is not elapsed time
-  // and must not bypass the production observation cadence/budget.
-  it("recovers the exact async compaction rejection without stranding or duplicate delivery", async () => {
-    const { registerEyes } = await import(pathToFileURL(path.join(path.dirname(EXT_PATH), "wake/eyes-runtime.js")).href);
-    let tick, rows=[], clock=0;
-    const {session,cwd,cleanup}=await startWakeSession({loadProjected:false,extraFactories:[pi=>registerEyes(pi,{
-      observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),now:()=>clock,schedule:(fn,interval)=>{tick=()=>{clock+=interval;fn();};return 1;},cancel:()=>{}
-    })]});
-    const flush=()=>new Promise(resolve=>setImmediate(resolve));
-    try {
-      fs.writeFileSync(path.join(cwd,"eyes.json"),"{}");await session.prompt("/eyes start eyes.json");
-      session._compactionAbortController=new AbortController();
-      rows=[{key:"a".repeat(64),revision:"b".repeat(64),id:"event1"}];tick();await flush();
-      assert.equal(userTextsOf(session).filter(text=>text.includes("[ace-eyes]")).length,0);
-      session._compactionAbortController=undefined;
-      for(let i=0;i<6;i++){tick();await flush();}
-      await waitFor(()=>session.isIdle);
-      const state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
-      assert.equal(userTextsOf(session).filter(text=>text.includes("[ace-eyes]")).length,1);
-      const wake=userTextsOf(session).find(text=>text.includes("[ace-eyes]"));
-      assert.ok(wake.length<=2048,`wake text stays bounded, got ${wake.length} chars`);
-      assert.doesNotMatch(wake,/[a-f0-9]{40,}/,"the wake carries the delta, not raw revisions");
-      assert.match(wake,/event1 changed — handle it, then run ace_eyes action ack id event1/);
-      assert.equal(state.window.wakes,1,"defer during compaction, then one actually accepted notification");
-      assert.equal(Object.keys(state.pending).length,1,"notification acceptance is not business acknowledgement");
-      assert.equal(state.breaker,null);
-    } finally {session._compactionAbortController=undefined;cleanup();}
+  it("starts the CLI-backed adapter, persists only its binding and keeps normal conversation usable",async()=>{
+    const h=await startWakeSession();try{
+      await h.session.prompt("ordinary user message");
+      assert.equal(h.calls.count,1);
+      const branch=h.session.sessionManager.getBranch();
+      assert.ok(branch.some(e=>e.customType==="ace-wake-eyes-binding" && e.data.statePath));
+      assert.equal(branch.filter(e=>e.customType==="ace-wake-eyes" || e.customType==="ace-wake").length,0);
+    }finally{await h.cleanup();}
   });
-
-  it("preserves uncertain async interception behind a breaker until explicit owner reconciliation", async () => {
-    const { registerEyes } = await import(pathToFileURL(path.join(path.dirname(EXT_PATH), "wake/eyes-runtime.js")).href);
-    let tick, rows=[],reject=true,clock=0;
-    const {session,cwd,cleanup}=await startWakeSession({loadProjected:false,extraFactories:[pi=>{
-      registerEyes(pi,{observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),now:()=>clock,schedule:(fn,interval)=>{tick=()=>{clock+=interval;fn();};return 1;},cancel:()=>{}});
-      pi.on("input",async event=>{if(reject&&event.text.includes("[ace-eyes]")){await Promise.resolve();return {action:"handled"};}});
-      pi.registerCommand("eyes-test-reload",{handler:async(_args,ctx)=>ctx.reload()});
-    }]});
-    const flush=()=>new Promise(resolve=>setImmediate(resolve));
-    try {
-      fs.writeFileSync(path.join(cwd,"eyes.json"),"{}");await session.prompt("/eyes start eyes.json");
-      rows=[{key:"a".repeat(64),revision:"b".repeat(64),id:"event1"}];
-      for(let i=0;i<10;i++){tick();await flush();}
-      let state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
-      assert.equal(userTextsOf(session).filter(text=>text.includes("[ace-eyes]")).length,0);
-      assert.equal(state.window.wakes,1);assert.equal(state.breaker.reason,"notification-unconfirmed");
-      await session.prompt("/eyes-test-reload");await flush();
-      state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
-      assert.equal(state.breaker.reason,"notification-unconfirmed","reload must preserve the uncertain-delivery breaker");
-      assert.equal(Object.keys(state.pending).length,1);
-      reject=false;await session.prompt("/eyes resume quota-verified");await flush();
-      for(let i=0;i<3;i++){tick();await flush();}
-      state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
-      assert.equal(userTextsOf(session).filter(text=>text.includes("[ace-eyes]")).length,1);
-      assert.equal(Object.keys(state.pending).length,1);assert.equal(state.breaker,null);
-    }finally{cleanup();}
+  it("detects one real file change, confirms actual SDK consumption and stays quiet on identical bytes",async()=>{
+    const h=await startWakeSession();try{
+      const file=path.join(h.cwd,"watched.txt");fs.writeFileSync(file,"before");
+      await h.session.prompt('/watch add source --path watched.txt --message "Inspect source"');
+      fs.writeFileSync(file,"after");
+      assert.ok(await waitFor(()=>wakeTexts(h.session).length===1),"one CLI event must reach the SDK");
+      await waitFor(()=>h.session.isIdle);
+      const before=h.calls.count;fs.writeFileSync(file,"after");
+      await new Promise(r=>setTimeout(r,800));
+      assert.equal(wakeTexts(h.session).length,1);assert.equal(h.calls.count,before);
+      await h.session.prompt("/watch remove source");
+    }finally{await h.cleanup();}
   });
-
-  it("never retries a delayed asynchronous input preflight even while the SDK reports idle", async () => {
-    const { registerEyes } = await import(pathToFileURL(path.join(path.dirname(EXT_PATH), "wake/eyes-runtime.js")).href);
-    let tick,rows=[],release,clock=0;
-    const gate=new Promise(resolve=>{release=resolve;});
-    const {session,cwd,cleanup}=await startWakeSession({loadProjected:false,extraFactories:[pi=>{
-      pi.on("input",async event=>{if(event.text.includes("[ace-eyes]")) await gate;});
-      registerEyes(pi,{observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),now:()=>clock,schedule:(fn,interval)=>{tick=()=>{clock+=interval;fn();};return 1;},cancel:()=>{}});
-    }]});
-    const flush=()=>new Promise(resolve=>setImmediate(resolve));
-    try {
-      fs.writeFileSync(path.join(cwd,"eyes.json"),"{}");await session.prompt("/eyes start eyes.json");
-      rows=[{key:"a".repeat(64),revision:"b".repeat(64),id:"event1"}];
-      for(let i=0;i<8;i++){tick();await flush();}
-      const state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
-      assert.equal(state.window.wakes,1);assert.equal(state.breaker.reason,"notification-unconfirmed");
-      release();await flush();await waitFor(()=>session.isIdle);
-      assert.equal(userTextsOf(session).filter(text=>text.includes("[ace-eyes]")).length,1,"the delayed accepted original must not acquire duplicates");
-    }finally{release();cleanup();}
+  it("runs a real timer and cancels it through the public command with no duplicate runner on reload",async()=>{
+    const h=await startWakeSession({autoDiscover:true});try{
+      await h.session.prompt("/loop add timer --interval 0.5 --message tick");
+      assert.ok(await waitFor(()=>wakeTexts(h.session).length>0));
+      await h.session.prompt("/loop remove timer");await waitFor(()=>h.session.isIdle);
+      await h.session.reload();
+      const before=wakeTexts(h.session).length;await new Promise(r=>setTimeout(r,800));
+      assert.equal(wakeTexts(h.session).length,before);
+    }finally{await h.cleanup();}
   });
-
-  it("defers an eyes wake while the actual host is busy, then delivers it once", async () => {
-    const { registerEyes } = await import(pathToFileURL(path.join(path.dirname(EXT_PATH), "wake/eyes-runtime.js")).href);
-    let tick,rows=[],release,entered=false,clock=0;
-    const gate=new Promise(resolve=>{release=resolve;});
-    const block={name:"block",label:"Block",description:"Scripted blocking tool",parameters:Type.Object({}),execute:async()=>{
-      entered=true;await gate;return {content:[{type:"text",text:"released"}],details:{}};
-    }};
-    const {session,cwd,cleanup}=await startWakeSession({loadProjected:false,script:[{kind:"tool",toolName:"block"}],extraTools:[block],extraFactories:[pi=>registerEyes(pi,{
-      observe:async()=>({schema:"ace.hitl.observation/v1",events:rows}),now:()=>clock,schedule:(fn,interval)=>{tick=()=>{clock+=interval;fn();};return 1;},cancel:()=>{}
-    })]});
-    const flush=()=>new Promise(resolve=>setImmediate(resolve));
-    try {
-      fs.writeFileSync(path.join(cwd,"eyes.json"),"{}");await session.prompt("/eyes start eyes.json");
-      const running=session.prompt("Run the scripted blocking tool");await waitFor(()=>entered);
-      rows=[{key:"a".repeat(64),revision:"b".repeat(64),id:"event1"}];
-      for(let i=0;i<4;i++){tick();await flush();}
-      let state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
-      assert.equal(state.window.wakes,0,"busy turns do not accumulate queued eyes follow-ups");
-      release();await running;await waitFor(()=>session.isIdle);
-      for(let i=0;i<3;i++){tick();await flush();}
-      state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
-      assert.equal(state.window.wakes,1,"an unhandled revision wakes after the turn finishes");
-      assert.equal(userTextsOf(session).filter(text=>text.includes("[ace-eyes]")).length,1);
-    }finally{release();cleanup();}
-  });
-
-  it("registers the eyes observation tool with the real SDK schema validator", async () => {
-    const { session, cleanup } = await startWakeSession({script:[
-      {kind:"tool",toolName:"ace_eyes",arguments:{action:"status",filter:"report"}},
-      {kind:"text",text:"read status"}
-    ]});
-    try {
-      await session.prompt("Read the eyes status with its tool.");
-      const result = session.messages.find(message => message.role === "toolResult" && message.toolName === "ace_eyes");
-      assert.ok(result, "SDK must discover and execute the projected eyes tool");
-      assert.ok(!result.isError, JSON.stringify(result.content));
-      const text = result.content[0].text;
-      assert.match(text, /^eyes off$/m, "unstarted eyes render a one-line off state");
-      assert.match(text, /no pending event matches "report"/);
-      assert.ok(!text.includes("\"enabled\""), "tool results are plain text, not JSON dumps");
-      assert.ok(text.length <= 2048, `status text stays bounded, got ${text.length} chars`);
-      assert.doesNotMatch(text, /[a-f0-9]{40,}/, "no raw hashes reach the model");
-    } finally {cleanup();}
-  });
-
-  it("is discovered automatically from the projected project directory", async () => {
-    const { session, cleanup } = await startWakeSession({ autoDiscover: true });
-    try {
-      // No additionalExtensionPaths: if pi's discovery did not load the
-      // projected .pi/extensions entrypoint, "/loop add" would become an
-      // ordinary user message and no wake would ever fire.
-      await session.prompt("/loop add auto --interval 1 --message auto tick");
-
-      const wake = await waitFor(() => wakeTexts(session).find((text) => text.includes("loop:auto")));
-      assert.ok(wake, "the projected extension must be auto-discovered without an explicit path");
-      assert.equal(wake, "[ace-wake loop:auto] auto tick");
-
-      // Stop the loop before cleanup: a surviving interval timer would tick
-      // after the throwaway project is removed and fail the file via an
-      // unhandled ENOENT from the deleted project directory.
-      await session.prompt("/loop remove auto");
-    } finally {
-      cleanup();
-    }
-  });
-
-  it("wakes an idle agent when the timer fires and the agent answers", async () => {
-    const { session, cleanup } = await startWakeSession();
-    try {
-      await session.prompt("/loop add probe --interval 1 --message probe tick");
-
-      const wake = await waitFor(() => wakeTexts(session).find((text) => text.includes("loop:probe")));
-      assert.ok(wake, "idle agent must receive the timer wake as a user message");
-      assert.equal(wake, "[ace-wake loop:probe] probe tick");
-
-      const answered = await waitFor(() => session.messages.some((message) => message.role === "assistant"));
-      assert.ok(answered, "agent must answer the wake");
-
-      // Stop the loop before cleanup (see the auto-discovery test).
-      await session.prompt("/loop remove probe");
-    } finally {
-      cleanup();
-    }
-  });
-
-  it("wakes a busy agent with a queued follow-up that never interrupts an in-flight tool", async () => {
-    let releaseTool;
-    const release = new Promise((resolve) => {
-      releaseTool = resolve;
-    });
-    let toolEntered = false;
-    const blockTool = {
-      name: "block",
-      label: "Block",
-      description: "Blocks until released",
-      parameters: Type.Object({}),
-      execute: async () => {
-        toolEntered = true;
-        await release;
-        return { content: [{ type: "text", text: "tool finished" }], details: undefined };
-      },
-    };
-
-    const script = [
-      { kind: "tool", toolName: "block" },
-      { kind: "text", text: "tool done" },
-    ];
-    const { session, cleanup } = await startWakeSession({ script, extraTools: [blockTool] });
-    try {
-      await session.prompt("/loop add busy --interval 1 --message busy tick");
-
-      const run = session.prompt("use the block tool");
-      await waitFor(() => toolEntered);
-      assert.equal(wakeTexts(session).length, 0, "no wake may arrive before the tool finishes");
-
-      // Two intervals elapse while the tool is in flight: the first wake
-      // queues as a follow-up, the second coalesces into it.
-      await new Promise((resolve) => setTimeout(resolve, 2300));
-      assert.equal(wakeTexts(session).length, 0, "wakes must queue as follow-ups, not interrupt the tool");
-
-      releaseTool();
-      await run;
-
-      const wake = await waitFor(() => wakeTexts(session).find((text) => text.includes("loop:busy")));
-      assert.ok(wake, "the queued follow-up wake must run after the busy work finished");
-      assert.equal(wakeTexts(session).length, 1, "same-source wakes must coalesce into one follow-up");
-
-      const toolResult = session.messages.find((message) => message.role === "toolResult" && message.toolName === "block");
-      assert.ok(toolResult, "the in-flight tool must complete normally");
-      assert.ok(
-        session.messages.indexOf(lastWakeMessage(session)) > session.messages.indexOf(toolResult),
-        "the wake turn must follow the tool completion",
-      );
-
-      // Stop the loop before cleanup (see the auto-discovery test).
-      await session.prompt("/loop remove busy");
-    } finally {
-      cleanup();
-    }
-  });
-
-  it("keeps normal user conversation responsive while subscriptions are active", async () => {
-    const { session, cleanup } = await startWakeSession();
-    try {
-      await session.prompt("/loop add chatter --interval 5 --message slow tick");
-      await session.prompt("plain conversation message");
-
-      assert.ok(
-        session.messages.some((message) => message.role === "assistant"),
-        "normal conversation must complete while a loop subscription exists",
-      );
-      assert.ok(
-        userTextsOf(session).some((text) => text.includes("plain conversation message")),
-        "the user message must enter the transcript normally",
-      );
-
-      // Stop the loop before cleanup: a surviving 5 s timer would tick after
-      // the throwaway project is removed and fail the file via an unhandled
-      // ENOENT from the deleted project directory.
-      await session.prompt("/loop remove chatter");
-    } finally {
-      cleanup();
-    }
-  });
-
-  it("does not duplicate timers after an extension reload", async () => {
-    const reloadFactory = (pi) => {
-      pi.registerCommand("test-reload", {
-        description: "Reload extensions (acceptance hook)",
-        handler: async (_args, ctx) => {
-          await ctx.reload();
-        },
-      });
-    };
-
-    const { session, cleanup } = await startWakeSession({ extraFactories: [reloadFactory] });
-    try {
-      await session.prompt("/loop add ticky --interval 1 --message reload tick");
-      await session.prompt("/test-reload");
-
-      // Let the reload settle (the reloaded runtime re-registers one timer),
-      // then count wakes over a window. A 1s interval observed for 2.3s
-      // yields 2 or 3 ticks depending on phase; a duplicated timer would
-      // yield 4 or more.
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      const before = wakeTexts(session).length;
-      await new Promise((resolve) => setTimeout(resolve, 2300));
-      const fired = wakeTexts(session).length - before;
-
-      assert.ok(fired >= 2, `the reloaded subscription must keep ticking (saw ${fired})`);
-      assert.ok(fired <= 3, `exactly one timer survives reload; saw ${fired}, a duplicate would fire 4+`);
-
-      // Stop the loop before cleanup (see the auto-discovery test).
-      await session.prompt("/loop remove ticky");
-    } finally {
-      cleanup();
-    }
-  });
-
-  it("wakes the idle agent when a watched file changes and ignores unreadable watch adds", async () => {
-    const { session, cwd, cleanup } = await startWakeSession();
-    try {
-      const watched = path.join(cwd, "dep.txt");
-      fs.writeFileSync(watched, "version-1");
-      await session.prompt("/watch add dep --path dep.txt --message file changed");
-
-      // The platform watcher backend subscribes asynchronously; give it a
-      // beat before the change so the baseline-vs-change proof stays honest.
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      fs.writeFileSync(watched, "version-2 with more content");
-      const wake = await waitFor(() => wakeTexts(session).find((text) => text.includes("watch:dep")), { timeoutMs: 15_000 });
-      assert.ok(wake, "file change must wake the idle agent");
-      assert.match(wake, /^\[ace-wake watch:dep\] file changed\n/, "the wake keeps its source-prefixed message head");
-      // The watcher reports the canonical path (on macOS /var → /private/var),
-      // so the assertion compares the realpath, not the constructed path.
-      const canonical = fs.realpathSync(watched);
-      assert.match(
-        wake,
-        new RegExp(`changed: ${canonical.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(modified\\) sha256:[0-9a-f]{64} → sha256:[0-9a-f]{64}`),
-        "the wake carries path, change kind, and BEFORE→AFTER signatures",
-      );
-      assert.match(wake, /excerpt: version-2 with more content/, "the readable file's excerpt rides along");
-
-      const before = wakeTexts(session).length;
-      await session.prompt("/watch add ghost --path missing.txt --message never");
-      assert.equal(wakeTexts(session).length, before, "a failed watch add must not wake the agent");
-
-      // Stop the watch before cleanup: a surviving fs watcher would fire
-      // after the throwaway project is removed and fail the file.
-      await session.prompt("/watch remove dep");
-    } finally {
-      cleanup();
-    }
-  });
-});
-
-describe("acceptance harness sanity", () => {
-  it("loads the projected entrypoint and imports no runtime dependencies beyond node builtins", () => {
-    const entry = fs.readFileSync(EXT_PATH, "utf8");
-    const imports = [...entry.matchAll(/import\s+[^'"]*['"]([^'"]+)['"]/g)].map((match) => match[1]);
-    assert.ok(imports.length > 0, "entrypoint must declare imports");
-    const offenders = imports.filter((name) => !name.startsWith(".") && !name.startsWith("node:"));
-    assert.deepEqual(offenders, [], "entrypoint must rely only on relative modules and node builtins");
-    assert.ok(fs.existsSync(EXT_PATH), "projected extension entrypoint must exist");
+  it("observes empty Eyes without a provider call, then delivers exactly one concise semantic change",async()=>{
+    const h=await startWakeSession();try{
+      await h.session.prompt("/eyes start eyes.json");
+      await new Promise(r=>setTimeout(r,1200));assert.equal(h.calls.count,0);
+      const row={key:"a".repeat(64),revision:"b".repeat(64),id:"event1",source_id:"t1",type:"task",status:"failed"};
+      fs.writeFileSync(path.join(h.cwd,"observation.json"),JSON.stringify({schema:"ace.hitl.observation/v1",events:[row],sources:{tasks:{status:"ok"}}}));
+      const eyesMessages=()=>h.session.messages.filter(message=>message.role==="user" &&
+        (message.content??[]).some(part=>part.text?.includes("[ace-eyes]")));
+      assert.ok(await waitFor(()=>h.calls.count===1 && h.session.isIdle));
+      assert.equal(eyesMessages().length,1);
+      await new Promise(r=>setTimeout(r,1200));assert.equal(h.calls.count,1);
+      assert.equal(eyesMessages().length,1);
+      const message=eyesMessages()[0], wake=message.content.map(part=>part.text??"").join("");
+      assert.ok(Buffer.byteLength(wake)<=2048);assert.doesNotMatch(wake,/[a-f0-9]{64}/);
+      await h.session.prompt("/eyes status");await h.session.prompt("/eyes ack t1");
+      await new Promise(r=>setTimeout(r,1200));assert.equal(h.calls.count,1);
+      fs.writeFileSync(path.join(h.cwd,"observation.json"),JSON.stringify({schema:"ace.hitl.observation/v1",
+        events:[{...row,revision:"c".repeat(64),status:"blocked"}],sources:{tasks:{status:"ok"}}}));
+      assert.ok(await waitFor(()=>h.calls.count===2 && h.session.isIdle));
+      assert.equal(eyesMessages().length,2);
+      await new Promise(r=>setTimeout(r,1200));assert.equal(h.calls.count,2);
+      assert.equal(eyesMessages().length,2);
+      console.log("ACE_WATCH_EVIDENCE "+JSON.stringify({kind:"real-sdk-offline-provider",unchanged:{reports:0,providerCalls:0},
+        change:{reports:1,providerCalls:1,textBytes:Buffer.byteLength(wake),messageBytes:Buffer.byteLength(JSON.stringify(message))},
+        repeat:{reports:0,providerCalls:0},newFailure:{reports:1,providerCalls:1},externalModelCalls:0}));
+    }finally{await h.cleanup();}
   });
 });

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.5] - 2026-11-17
+
+### Changed
+
+- Read Eyes readiness from the canonical ace-watch actor checkpoint and verify its live runner and Pi binding. Retain read compatibility for existing Pi sessions until host cutover; an invalid new binding never falls back to stale session evidence.
+
 ## [0.31.4] - 2026-11-17
 
 ### Fixed

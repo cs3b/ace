@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Eyes, validateConfig } from "../handbook/extensions/ace-wake/wake/eyes.js";
-import { wakePresentation } from "../handbook/extensions/ace-wake/wake/eyes-digest.js";
+import { Eyes, validateConfig } from "../libexec/ace-watch/wake/eyes.js";
+import { wakePresentation } from "../libexec/ace-watch/wake/eyes-digest.js";
 
 const event = (n = "a", revision = "b") => ({ key: n.repeat(64), revision: revision.repeat(64), id: `event${n}` });
 function fixture(snapshot) {
@@ -417,7 +417,7 @@ describe("pending descriptors and short-id acknowledgement (8yf.t.imq)", () => {
     f.eyes.s.pending["a".repeat(64)] = { id: "a".repeat(64), revision: "b".repeat(64) };
     await f.eyes.tick();
     assert.deepEqual(f.sends.at(-1), [["a".repeat(64), { id: "a".repeat(64), revision: "b".repeat(64) }]]);
-    const { renderWake } = await import("../handbook/extensions/ace-wake/wake/eyes-digest.js");
+    const { renderWake } = await import("../libexec/ace-watch/wake/eyes-digest.js");
     const text = renderWake(f.sends.at(-1));
     assert.match(text, /event changed/);
     assert.doesNotMatch(text, /a{40,}/);

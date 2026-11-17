@@ -5,8 +5,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { createWatchPort, nodeStatFn, nodeWatchFactory } from "../handbook/extensions/ace-wake/wake/watch-subscription.js";
-import { expandInboxWatchTargets } from "../handbook/extensions/ace-wake/wake/inbox-discovery.js";
+import { createWatchPort, nodeStatFn, nodeWatchFactory } from "../libexec/ace-watch/wake/watch-subscription.js";
+import { expandInboxWatchTargets } from "../libexec/ace-watch/wake/inbox-discovery.js";
 
 // PR393 P2 reproduction with REAL pieces: a real git linked worktree, a
 // real `bin/ace-hitl create` executed inside the coworker worktree (the
@@ -86,7 +86,7 @@ describe("report wake across a real linked worktree (PR393)", () => {
         );
         // The coworker files its report from INSIDE its own worktree. No
         // fixed pre-sleep: the reconcile pass covers the registration gap.
-        const report = spawnSync(path.join(REPO_ROOT, "bin", "ace-hitl"),
+        const report = spawnSync(process.env.ACE_TOOLCHAIN === "installed" ? "ace-hitl" : path.join(REPO_ROOT, "bin", "ace-hitl"),
           ["create", "Worker complete", "--type", "report", "--result", "success", "--body", "Done"],
           { cwd: worker, encoding: "utf8" });
         assert.equal(report.status, 0,
@@ -103,7 +103,7 @@ describe("report wake across a real linked worktree (PR393)", () => {
         // inotify is non-recursive, so the ancestor watch the absent inbox
         // started with can never see it — the refresh pass must have
         // re-attached the inbox directory directly.
-        const secondReport = spawnSync(path.join(REPO_ROOT, "bin", "ace-hitl"),
+        const secondReport = spawnSync(process.env.ACE_TOOLCHAIN === "installed" ? "ace-hitl" : path.join(REPO_ROOT, "bin", "ace-hitl"),
           ["create", "Worker follow-up", "--type", "report", "--result", "success", "--body", "More"],
           { cwd: worker, encoding: "utf8" });
         assert.equal(secondReport.status, 0,
@@ -167,7 +167,7 @@ describe("report wake across a real linked worktree (PR393)", () => {
         // The coworker files its report from INSIDE its own worktree; the
         // main-checkout inbox stays untouched, and no watched path changed
         // — no watcher covers the new inbox, so no event can fire.
-        const report = spawnSync(path.join(REPO_ROOT, "bin", "ace-hitl"),
+        const report = spawnSync(process.env.ACE_TOOLCHAIN === "installed" ? "ace-hitl" : path.join(REPO_ROOT, "bin", "ace-hitl"),
           ["create", "Worker complete", "--type", "report", "--result", "success", "--body", "Done"],
           { cwd: worker, encoding: "utf8" });
         assert.equal(report.status, 0,
@@ -190,7 +190,7 @@ describe("report wake across a real linked worktree (PR393)", () => {
         // The second report proves the refresh pass also re-attached the
         // now-existing inbox directly (non-recursive watchers would stay
         // deaf through the ancestor watch alone).
-        const secondReport = spawnSync(path.join(REPO_ROOT, "bin", "ace-hitl"),
+        const secondReport = spawnSync(process.env.ACE_TOOLCHAIN === "installed" ? "ace-hitl" : path.join(REPO_ROOT, "bin", "ace-hitl"),
           ["create", "Worker follow-up", "--type", "report", "--result", "success", "--body", "More"],
           { cwd: worker, encoding: "utf8" });
         assert.equal(secondReport.status, 0,

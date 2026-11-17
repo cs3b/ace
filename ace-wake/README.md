@@ -1,146 +1,126 @@
-# ace-wake
+# ace-wake / ace-watch
 
-Pi agent extension: `/loop` timers and `/watch` file subscriptions that wake
-idle agents with bounded, coalesced wake messages through `sendUserMessage`
-only. Definitions survive reload/restart with exactly-once re-registration;
-there is no cron, daemon, heartbeat, or delivery-queue engine.
+The ace-wake gem installs **ace-watch**, a standalone CLI for economical Eyes,
+file watches and loop timers. Humans, Codex and other agents use the same
+commands. Pi is an optional adapter; no model or model credentials are needed
+for observation, status, ACK or report-owner reconciliation.
 
-## Provenance
+The CLI needs Ruby >= 3.2, Node.js with structuredClone support, and the gem's
+runtime dependencies. Eyes delegates canonical observation/report effects to
+ace-overseer; configured native sync routes also need ace-hitl-hermes. Missing
+owners fail explicitly. No command starts a model, daemon or external service.
 
-This directory is the canonical source of the ace-wake extension. It was
-developed and tested inside `ace-handbook-integration-pi/handbook/extensions/ace-wake/`
-and moved here (verbatim, with its JavaScript test suite) as its top-level
-home. The deployed copy at `~/.pi/agent/extensions/ace-wake` is root-owned,
-dated 2026-10-16, and is a STALE generation of this source (no eyes, no
-worktree inbox discovery, no watch deltas); it was intentionally left
-untouched.
+## Observe once, inspect, acknowledge
 
-This package is a publishable gem (task 8xs.t.pu0.0). The extension source
-lives at `handbook/extensions/ace-wake/` (single copy) and ships in the
-`ace-wake` gem; deployment is converged, not manual:
-
-- `ace-handbook sync --provider pi` projects it into a project's
-  `.pi/extensions` (the pi provider manifest declares
-  `extensions_package: ace-wake`);
-- the `ace-lab` installer projects it from the EXACT installed gem version
-  into each manifest-declared extension directory (`gemset.extensions`),
-  reporting the loaded version and any restart need.
-
-## Standing observation
-
-`/eyes` keeps observing source revisions while an agent is working. It does
-not enqueue a follow-up during that turn: the agent can acknowledge a revision
-it handles itself. Once the agent is idle and its other pending messages have
-cleared, the next observation delivers any still-unhandled revisions. This can
-delay notification by one observation interval, but avoids turns for changes
-already handled during the active turn.
-
-The effective observation interval is the larger of `intervalSeconds` and
-`3600 / maxObservationsPerHour` seconds, rounded up to a whole timer interval.
-Local deadlines are checked on timer ticks even when source reads are throttled.
-Extra observations can consume the remaining hourly allowance; the timer stays
-armed and observation resumes automatically in the next window, including
-after restart. The hourly wake allowance limits delivery while observation
-continues to coalesce pending revisions. Delivery resumes with the next
-window. Provider quota and failure breakers still require explicit recovery.
-
-### Bounded digests, not pending-map dumps
-
-Every model-visible eyes surface renders bounded readable text; internal
-64-hex event keys, revisions and receipt timings never reach the model.
-
-- Unchanged observations wake nobody. A healthy idle `ace_eyes action status`
-  answers with one line (`eyes observing · no changes pending · …`).
-- A wake carries the semantic delta only: one line per change with a readable
-  note and the next action (`report 8xhq2e success (task 148) — run ace_eyes
-  action process-reports …`), an omitted count when the batch or backlog is
-  larger, and fixed guidance. Single changes stay within 1–3 lines; the text
-  is hard-bounded at 10 lines / 2048 characters.
-- `ace_eyes action status` (and `/eyes status [FILTER]`) shows a compact
-  overview: state, pending count, wake budget, source health, then the
-  decision-needed events first. Large backlogs group behind an omitted count
-  with a `filter` hint (kind or id substring). Degraded sources are always
-  named with their error head — failures are never silently hidden.
-- `ace_eyes action process-reports` returns only its outcome digest: counts,
-  per-event outcome lines with bounded messages, and how many completed
-  report revisions were acknowledged internally. Operational failures stay
-  tool errors, never quiet success.
-- Acknowledgement resolves short ids inside the tool: `ace_eyes action ack`
-  with `id` (also `/eyes ack ID`) matches exactly one pending event —
-  `deadline:<name>` for deadlines, `kind:id` when a bare id is ambiguous —
-  and refuses unknown or ambiguous targets without side effects. Model-facing
-  acks are held to the revision the model was actually shown (wake or
-  `ace_eyes status`): a stale id acknowledges its presented revision and
-  keeps any newer unseen revision pending to re-report. The operator
-  `/eyes ack` command acts under explicit human authority on the revision the
-  operator just viewed. Exact revision matching remains internal; display
-  never acknowledges.
-
-## Mount-aware poll fallback
-
-`/lab/state/hitl-address/ace` (the HITL transport folder) is a FUSE/virtiofs
-mount where inotify event delivery is unreliable: a registered `/watch` never
-fires there. The watch port (`wake/watch-subscription.js`) classifies every
-watched target through a `statfsFn` port (`node:fs.statfsSync` by default;
-string fstype or Linux `f_type` magic number) and, for targets on unreliable
-mounts (virtiofs, fuse, fuseblk, fusectl), runs a 2.5 s reconcile timer that
-re-stats the aggregate fingerprint and wakes on change. `fs.watch` stays
-primary everywhere else; a failing or unsupported statfs keeps `fs.watch`
-primary rather than failing the watch.
-
-## Ask bridge (the `ace-hitl ask` contract)
-
-`ace-hitl ask` is create + send + arm + END TURN: it never blocks and never
-polls. The asking agent's Ruby process drops one wake-request file into
-`<session cwd>/.ace-local/hitl/wake-requests/<case id>.json`:
-
-```json
-{"schema": "ace.wake.ask/v1", "kind": "ask", "case_id": "8xhkep",
- "case_path": "/abs/worktree/.ace-local/hitl/8xhkep-slug/8xhkep-slug.hitl.s.md"}
-```
-
-The extension consumes that folder WITHOUT any agent turn activity
-(`wake/ask-bridge.js`, wired in `index.js` as `startAskBridge`): a small
-internal watch port anchors on the folder — or, while it does not exist yet
-(the first `ask` creates it), on its nearest existing ancestor and promotes
-itself once it appears — and its reconcile passes arm one scoped registry
-watch named `ask-<case id>` on the case file, then consume the request.
-When the answer lands (the Captain's reply flows through the transport into
-the case file), the case file's fingerprint changes and the wake fires with
-the `## Answer` section as its excerpt, so the wake carries the answer
-content; the agent acts immediately on wake. Arming is idempotent (an
-already-armed case consumes a stale request without re-arming, which would
-reset the baseline and could swallow a landed answer), an unreadable case
-file leaves the request pending, and the armed watch persists through
-reload/restart like any registry watch — nothing expires on the asker side.
-On unreliable mounts the armed watch fires only through the poll fallback
-above; that fallback is what makes ask work end to end there.
-
-## Tests
+Run from the intended project/worktree. Actor defaults to self; integrations
+supply a stable name. There is no newest-session discovery or cwd fallback.
 
 ```sh
-node --test test/*.test.mjs
+ace-watch --help
+ace-watch --version
+ace-watch --actor self eyes start --config eyes.json
+ace-watch --actor self eyes observe
+ace-watch --actor self eyes status
+ace-watch --actor self eyes status --json
+ace-watch --actor self eyes ack EVENT_ID --revision EXACT_TOKEN_FROM_JSON_STATUS
+ace-watch --actor self eyes process-reports
 ```
 
-Run from this directory. The glob covers the deterministic unit/acceptance
-suites only; the env-gated real-runtime acceptance in `test/acceptance/` is
-excluded and skipped when its environment is missing.
+Configuration uses the existing Eyes keys: intervalSeconds, maxEvents,
+maxObservationsPerHour, maxWakesPerHour, timeoutMs, maxErrors, maxPending, scope,
+recipient and syncRoutes. Existing overseer configuration remains at
+.ace-local/overseer/eyes.json under ace-overseer ownership.
 
-Two environment caveats:
+Start validates configuration and observes once without enqueuing a redundant
+notification. A subsequent observation prints only its new semantic delta;
+repeating unchanged state prints no event text and invokes no model. Explicit
+status is a compact view (at most ten lines/2048 UTF-8 bytes), with omitted
+counts and a kind/id filter. JSON is an explicit diagnostic receipt including
+exact revisions and the backlog; automatic foreground output emits only events.
 
-- `test/report-wake-worktree.test.mjs` spawns this clone's `bin/ace-hitl`,
-  which needs the repository's bundler setup and `ACE_TOOLCHAIN=auto` (the
-  repo dev default). An inherited `ACE_TOOLCHAIN=installed` shell makes
-  those two tests fail.
-- `test/acceptance/pi-sdk-acceptance.test.mjs` runs the extension inside the
-  REAL Pi SDK runtime. It needs `PI_PKG_ROOT` (the pi-coding-agent package
-  directory) and `EXT_PATH` (the published entrypoint
-  `handbook/extensions/ace-wake/index.js`), and is normally driven by the
-  ace-handbook-integration-pi feat harness
-  (`bin/ace-test ace-handbook-integration-pi feat`):
+Terminal ACK requires the selected revision. A racing newer revision is
+preserved or refused. Report processing uses the existing business owner;
+only exact accepted receipts with completed cleanup acknowledge reports.
+Incomplete work stays pending for normal idempotent retry. Merely reading,
+printing or delivering an event never accepts its business effect.
 
-  ```sh
-  PI_PKG_ROOT="$(npm root -g)/@earendil-works/pi-coding-agent" \
-    EXT_PATH="$PWD/handbook/extensions/ace-wake/index.js" \
-    node --test test/acceptance/pi-sdk-acceptance.test.mjs
-  ```
+## Watches, timers and foreground execution
+
+```sh
+ace-watch watch add build --path build.log --message 'Inspect build change'
+ace-watch loop add reminder --interval 60 --message 'Inspect outstanding work'
+ace-watch watch list
+ace-watch loop list
+ace-watch run
+```
+
+Definitions do not silently launch a process. run stays in the foreground;
+Ctrl-C or TERM closes handles and releases runner exclusion. A second runner
+for the same actor is refused. Remove a definition from another terminal to
+stop its live handle. A persisted baseline covers the registration/attachment
+gap and identical file bytes stay quiet. Missed loop ticks are not replayed.
+
+Watch output names the changed path/kind and a bounded excerpt; internal
+fingerprints stay in the owner state. Use --redact for secret watches. The
+existing ask bridge recognizes secret wake requests and strips answer excerpts;
+only the case reference is delivered. Existing mount-aware watch reconciliation
+and linked-worktree discovery are reused. A failed watch is named in list/status
+and emits one actionable failure; repair and remove/re-add it to rearm.
+
+## Recovery and delivery targets
+
+```sh
+ace-watch status --json
+ace-watch eyes deadline review1 attempt2 ABSOLUTE_EPOCH_MILLISECONDS
+ace-watch eyes cancel review1
+ace-watch eyes resume --quota-verified
+ace-watch eyes retire
+```
+
+Resume requires explicit owner verification of quota/readiness. It reconciles
+unconfirmed notifications without discarding pending work or durable ACKs.
+Inspect the existing effect owners before retrying any external action.
+
+Every adapter lifecycle operation is also public: delivery ready/active/busy,
+suspend, settle, confirm ID, reject ID, uncertain, quota and detach. Select a
+receiver with --target NAME. ready allows Eyes and subscriptions; active permits
+queued subscription follow-ups while Eyes waits for idle; busy/suspend retains
+both. confirm proves transport consumption, not business acceptance. reject is
+only for a known-unsent attempt; an unknown outcome must remain uncertain.
+The selected target's outstanding receipt is visible in status --json.
+
+Default terminal output confirms a successful write automatically. A consumer
+using --defer-confirm must confirm its exact receipt itself. Terminal delivery
+never suppresses an independent Pi target. Terminal/operator inspection cannot
+authorize a model ACK of an unseen revision. --present records only the selected
+target's actually rendered revisions; --command-string uses the same argument
+grammar as the Pi slash-command adapter. See help for all operations.
+
+## State, Pi and installation
+
+The sole wake owner writes .ace-local/wake/ACTOR/state.json under the selected
+cwd. State is private, checkpointed atomically and updated under OS file locks.
+It contains wake bookkeeping, not copied task/assignment/report state. Status
+reads do not create actor files. Runner exclusion is separate from short
+transactions, so concurrent CLI commands remain possible. See docs/lab-flow.md.
+
+Pi keeps /loop, /watch, /eyes and ace_eyes. Its projected extension invokes the
+installed CLI, translates lifecycle/delivery and retains a read-only actor
+binding. Existing session snapshots import once only when actor state is empty;
+historical entries remain history. Core algorithms live in libexec/ace-watch,
+not in the projected adapter. ACE_WATCH_EXECUTABLE is an explicit executable
+selector for controlled integrations/tests; there is no source-checkout fallback.
+
+ace-handbook sync --provider pi and the existing ace-lab installer still
+project the adapter from this gem. The host must install the new pinned gem
+closure, expose ace-watch and project the matching adapter before restarting
+selected sessions. A source test or a published gem alone is not installed proof.
+
+## Verification
+
+Use ace-test ace-wake all. The Ruby CLI tests execute the actual executable
+against controlled canonical-owner fixtures, concurrent commands, real file
+changes and foreground timers. The JS suite retains domain/watch regression
+coverage and checks the shared command core and optional adapter. The real Pi
+SDK acceptance uses a scripted offline provider, explicitly configured through
+the runner fixture environment. It is separate from live installed Lab evidence.

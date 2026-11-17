@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import adapter from "../handbook/extensions/ace-wake/index.js";
+import { fixture,event } from "./command-fixture.mjs";
+
+async function host(t) {
+  const f=fixture();f.actor="pi-session1";t.after(f.close);
+  const handlers=new Map(),commands=new Map(),tools=new Map(),entries=[],calls=[],sends=[],notes=[],statuses=[];
+  const h={f,commands,tools,entries,calls,sends,notes,statuses,idle:true,pending:false,children:[]};
+  const ctx={cwd:f.cwd,model:{id:"fake-model-no-provider"},isIdle:()=>h.idle,hasPendingMessages:()=>h.pending,
+    sessionManager:{getSessionId:()=>"session1",getBranch:()=>entries},
+    ui:{notify:(...args)=>notes.push(args),setStatus:(...args)=>statuses.push(args)}};
+  h.ctx=ctx;
+  const pi={on:(name,fn)=>handlers.set(name,fn),registerCommand:(name,def)=>commands.set(name,def),
+    registerTool:def=>tools.set(def.name,def),appendEntry:(customType,data)=>entries.push({type:"custom",customType,data}),
+    sendUserMessage:(text,options)=>{sends.push({text,options});return h.reject?false:undefined;}};
+  h.emit=(name,event={})=>handlers.get(name)?.(event,ctx);
+  h.flush=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
+  adapter(pi,{env:{},runCLI:async(argv,{input})=>{
+    calls.push([...argv]);const options={};const args=[];
+    for(let i=0;i<argv.length;i++){
+      const arg=argv[i];
+      if(["--actor","--target","--pid","--config","--message","--command-string"].includes(arg))options[arg.slice(2).replaceAll("-","_")]=argv[++i];
+      else if(["--json","--present","--quota-verified"].includes(arg))options[arg.slice(2).replaceAll("-","_")]=true;
+      else args.push(arg);
+    }
+    if(options.pid)options.pid=Number(options.pid);
+    return f.call(args,options,input);
+  },startRunner:(argv,options)=>{
+    const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.stdin=new PassThrough();
+    child.exitCode=null;child.kill=()=>{child.exitCode=0;child.emit("exit",0);};
+    child.stdin.on("finish",child.kill);h.children.push(child);return child;
+  }});
+  await h.emit("session_start");
+  t.after(()=>h.emit("session_shutdown"));
+  h.frame=async result=>{h.children.at(-1).stdout.write(JSON.stringify(result)+"\n");await h.flush();};
+  h.target={target:"pi:session1"};
+  return h;
+}
+
+it("Pi registers the full adapter surface and stores only an actor binding",async t=>{
+  const h=await host(t);
+  assert.deepEqual([...h.commands.keys()],["loop","watch","eyes"]);assert.ok(h.tools.has("ace_eyes"));
+  assert.equal(h.entries.length,1);assert.equal(h.entries[0].customType,"ace-wake-eyes-binding");
+  assert.equal(h.entries[0].data.actor,h.f.actor);assert.ok(h.entries[0].data.statePath.endsWith("state.json"));
+  assert.equal(h.entries[0].data.pending,undefined);assert.equal(h.children.length,1);
+});
+
+it("operator commands use the same CLI parser and a separate presentation target",async t=>{
+  const h=await host(t);await h.f.start();h.f.events=[event()];await h.f.call(["eyes","observe"],h.target);
+  await h.commands.get("eyes").handler("status",h.ctx);
+  assert.ok(h.calls.some(argv=>argv.includes("operator:session1")&&argv.includes("--command-string")));
+  assert.equal(h.sends.length,0);
+  assert.equal(h.f.state.targets["operator:session1"].presented.length,1);
+  assert.equal(h.f.state.targets["pi:session1"].presented.length,1); // the explicit earlier wake, not operator status
+});
+
+it("actual consumed wake confirms delivery but does not ACK the business event",async t=>{
+  const h=await host(t);await h.f.start();h.f.events=[event()];
+  const result=await h.f.call(["eyes","observe"],h.target);await h.frame(result);
+  assert.equal(h.sends.length,1);assert.equal(h.sends[0].options.deliverAs,"followUp");
+  assert.equal(h.f.state.targets["pi:session1"].status,"waiting");
+  await h.emit("message_start",{message:{role:"user",content:h.sends[0].text}});
+  assert.equal(h.f.state.targets["pi:session1"].status,"accepted");
+  assert.equal(Object.keys(h.f.state.eyes.pending).length,1);
+  assert.equal((await h.f.call(["eyes","observe"],h.target)).events.length,0);
+});
+
+it("busy, queued and no-model races reject known-unsent wakes and retain their revisions",async t=>{
+  for(const mode of ["busy","queued","no-model"]){
+    const h=await host(t);await h.f.start();h.f.events=[event()];
+    const result=await h.f.call(["eyes","observe"],h.target);
+    if(mode==="busy")h.idle=false;if(mode==="queued")h.pending=true;if(mode==="no-model")h.ctx.model=undefined;
+    await h.frame(result);assert.equal(h.sends.length,0);assert.equal(h.f.state.targets["pi:session1"].status,"accepted");
+    assert.equal(Object.keys(h.f.state.eyes.pending).length,1);
+  }
+});
+
+it("manual compaction suspends delivery and settles without claiming an uncertain submission was accepted",async t=>{
+  const h=await host(t);await h.f.start();
+  await h.emit("session_before_compact",{reason:"manual"});assert.equal(h.f.state.targets["pi:session1"].suspended,true);
+  h.f.events=[event()];assert.equal((await h.f.call(["eyes","observe"],h.target)).events.length,0);
+  await h.emit("session_compact_failed",{reason:"manual"});
+  const result=await h.f.call(["eyes","observe"],h.target);await h.frame(result);
+  await h.emit("agent_settled");assert.equal(h.f.state.targets["pi:session1"].status,"waiting");
+});
+
+it("the model tool returns bounded text and scalar metadata, never pending maps or revisions",async t=>{
+  const h=await host(t);await h.f.start();
+  h.f.events=Array.from({length:40},(_,i)=>({...event(),key:i.toString(16).padStart(64,"0"),id:`e${i}`,source_id:`t${i}`,title:"界".repeat(80)}));
+  await h.f.call(["eyes","observe"],h.target);
+  const result=await h.tools.get("ace_eyes").execute("tool",{action:"status"},null,null,h.ctx);
+  assert.ok(Buffer.byteLength(JSON.stringify(result))<3072);assert.doesNotMatch(JSON.stringify(result),/[a-f0-9]{64}/);
+  assert.equal(result.details.pending,40);assert.equal(result.details.sourceHealth.ok,1);
+});
+
+it("native stderr is not echoed and reload stops the previous attached runner before replacement",async t=>{
+  const h=await host(t);const previous=h.children[0];previous.stderr.write("PRIVATE TRANSPORT BODY");await h.flush();
+  assert.doesNotMatch(JSON.stringify(h.statuses),/PRIVATE/);
+  await h.emit("session_tree");assert.equal(previous.exitCode,0);assert.equal(h.children.length,2);
+  assert.equal(h.entries.filter(e=>e.customType==="ace-wake-eyes").length,0);
+});
+
+it("an active run accepts a queued subscription follow-up while Eyes waits for the turn to settle",async t=>{
+  const h=await host(t);await h.f.start();h.idle=false;await h.emit("agent_start");
+  await h.f.call(["loop","add","timer"],{...h.target,interval:1,message:"tick"});h.f.clock+=1000;
+  const queued=await h.f.call(["loop","tick","timer"],h.target);await h.frame(queued);
+  assert.equal(h.sends.length,1);assert.equal(h.sends[0].options.deliverAs,"followUp");
+  h.f.events=[event()];assert.equal((await h.f.call(["eyes","observe"],h.target)).events.length,0);
+});
