@@ -739,6 +739,54 @@ class QueueStateTest < AceAssignTestCase
     assert state.recovery_eligible?
   end
 
+  def test_recovery_eligible_with_nil_numbered_pending_step
+    # Review finding 8yfzdwqm (z4n REJECT on PR91 head b64b8bb3): an
+    # operator-created unnumbered stray step (StepFileParser -> number: nil)
+    # crashed recovery_eligible? with NoMethodError in StepSorter.compare.
+    # Unorderable steps neither establish nor defeat eligibility, so the
+    # commissioned shape (failed step + pending linked retry + gated
+    # downstream) stays recovery-eligible.
+    steps = [
+      make_step(number: "010", name: "review", status: :failed),
+      make_step(number: "012", name: "review-retry", status: :pending, added_by: "retry_of:010"),
+      make_step(number: "020", name: "publish-approval", status: :pending),
+      make_step(number: nil, name: "scratch", status: :pending)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert state.recovery_eligible?
+  end
+
+  def test_recovery_stays_ineligible_with_nil_numbered_pending_step
+    # A nil-numbered stray never rescues an ineligible queue: pending
+    # non-retry work at or before the retry point still defeats eligibility.
+    steps = [
+      make_step(number: "010", name: "unrelated", status: :pending),
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020"),
+      make_step(number: nil, name: "scratch", status: :pending)
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    refute state.recovery_eligible?
+  end
+
+  def test_recovery_eligible_with_nil_numbered_linked_retry_claim
+    # An unnumbered stray claiming retry_of must not crash first-retry
+    # selection: the anchor is chosen among numbered linked retries only.
+    steps = [
+      make_step(number: "020", name: "second", status: :failed),
+      make_step(number: "040", name: "second-retry", status: :pending, added_by: "retry_of:020"),
+      make_step(number: nil, name: "scratch-retry", status: :pending, added_by: "retry_of:020")
+    ]
+
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+
+    assert state.recovery_eligible?
+  end
+
   def test_recovery_ineligible_with_pending_retry_of_done_step
     steps = [
       make_step(number: "010", name: "first", status: :done),

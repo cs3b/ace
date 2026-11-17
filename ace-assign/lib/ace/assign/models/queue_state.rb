@@ -179,6 +179,12 @@ module Ace
         # the queue is not simply "failed step retried, downstream waiting"
         # and defeats eligibility.
         #
+        # Unnumbered steps — operator-created stray files whose filenames
+        # carry no step number (StepFileParser -> number: nil) — are
+        # unorderable in step-sequence terms: they neither establish nor
+        # defeat eligibility and never crash the check; the retry boundary
+        # is decided among numbered steps only (review finding 8yfzdwqm).
+        #
         # @return [Boolean]
         def recovery_eligible?
           return false if failed.empty?
@@ -187,8 +193,12 @@ module Ace
           linked = pending_linked_retries
           return false if linked.empty?
 
-          first_retry = linked.min_by { |step| Atoms::StepSorter.number_key(step.number) }
+          numbered_linked = linked.select { |step| step.number }
+          return false if numbered_linked.empty?
+
+          first_retry = numbered_linked.min_by { |step| Atoms::StepSorter.number_key(step.number) }
           pending.reject { |step| linked.include?(step) }
+                 .reject { |step| step.number.nil? }
                  .none? { |step| Atoms::StepSorter.compare(step.number, first_retry.number) <= 0 }
         end
 
