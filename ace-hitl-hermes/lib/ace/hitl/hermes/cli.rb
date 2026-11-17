@@ -47,8 +47,7 @@ module Ace
           end
           if operation == "sync"
             # One source per project: the route comes straight from the
-            # project's .ace/hitl/config.yml (hitl.adapters.routes). No
-            # second native-route.json file, no compatibility layer. Route
+            # project's .ace/hitl/config.yml (hitl.adapters.routes). Route
             # selection errors are configuration errors: they carry their
             # actionable message (no frame content involved).
             begin

@@ -4,9 +4,20 @@ git:
     merged_prs_limit: 5   # Recently merged PRs
     open_prs_limit: 10    # Open PRs from others
   servers:
-    # The origin remote of this checkout; default so `--pr` review resolves
-    # PRs without an explicit --server selection.
+    # Canonical lab Forgejo server: the origin remote's host and repo. Default
+    # so default `--pr` resolution uses it without an explicit --server.
+    - name: forgejo-lab
+      provider: forgejo
+      url: https://forgejo.tail6c0887.ts.net/cs3b/ace
+      default: true
+    # Worker fork on the same Forgejo host; explicit pushes and fork-sourced
+    # PRs target it. Never default.
+    - name: forgejo-fork
+      provider: forgejo
+      url: https://forgejo.tail6c0887.ts.net/lab-builder/ace
+      default: false
+    # GitHub mirror; retained as a nondefault server.
     - name: github-cs3b
       provider: github
       url: https://github.com/cs3b/ace
-      default: true
+      default: false
