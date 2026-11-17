@@ -75,7 +75,8 @@ module Ace
         # Keys the policy REQUIRES stay runner-unprovided: a required key names
         # fixture configuration the package demands explicitly, so requiring
         # GEM_HOME/GEM_PATH/ACE_TOOLCHAIN still fails setup naming the key
-        # unless the package itself overrides it.
+        # unless the package itself overrides it. PATH is a preserved toolchain
+        # key, not a dependency-home selector, so it is always restored.
         def apply_selected_runtime_surface(env)
           return unless Ace::Support::Cli::Toolchain.installed?
 

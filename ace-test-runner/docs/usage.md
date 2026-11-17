@@ -141,6 +141,26 @@ Only these parent keys survive into test children:
 
 The runner also sets `MT_NO_AUTORUN=1` for test children.
 
+### Installed runtime surface
+
+On an installed toolchain (`ACE_TOOLCHAIN=installed`) the runner itself resolves
+gems through an explicit dependency home. Hermetic children receive that
+selected runtime surface as explicit post-sanitization values - never as
+ambient preservation, which stays rejected:
+
+| Key | Restored value |
+|-----|----------------|
+| `ACE_TOOLCHAIN` | `installed` |
+| `GEM_HOME` | The running toolchain's `Gem.dir` |
+| `GEM_PATH` | The running toolchain's `Gem.path` |
+| `PATH` | Runtime tool directories lead the preserved `PATH` |
+
+Per-fixture `overrides` remain more specific and win over the restored surface.
+Keys listed in `require` stay runner-unprovided: requiring `GEM_HOME`,
+`GEM_PATH`, or `ACE_TOOLCHAIN` still fails setup naming the key unless the
+package itself overrides it (`PATH` is always restored - it is a preserved
+toolchain key, not a dependency-home selector).
+
 ### Blocked configuration
 
 All other parent environment is dropped, including ambient `LAB_*` sockets and selectors, `ACE_*` runtime/provider configuration, provider credentials (`ANTHROPIC_*`, `OPENAI_*`, `GEMINI_*`, `AWS_*`, and similar), Bundler/Gem project-selection variables, proxy variables, and language-injection variables (`RUBYOPT`, `RUBYLIB`, `PYTHONPATH`, ...). A live endpoint, provider, or Lab socket is never selected implicitly; a live Lab socket on the host cannot switch a deterministic run into live mode.
