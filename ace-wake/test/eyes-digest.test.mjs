@@ -173,9 +173,18 @@ describe("renderWake", () => {
     const text = renderWake(batch(entries), 7);
     const lines = text.split("\n");
     assert.equal(lines.length, MAX_STATUS_LINES);
+    assert.match(lines[0], /^\[ace-eyes\] 12 pending changes:$/, "the header counts the whole batch");
     assert.match(lines.at(-1), /never repeat external actions on wake alone/);
     assert.match(lines.at(-2), /\(\+7 more pending — run ace_eyes action status\)/);
     assert.match(lines.at(-3), /\(\+6 more in this batch — run ace_eyes action status\)/);
+  });
+
+  it("sanitizes hostile refs at the digest boundary", () => {
+    const described = describeEvent({ ...hitlEvent(), id: "c".repeat(64), type: "task",
+      source_id: "t9\u001b[31m-hostile", status: "running" });
+    assert.doesNotMatch(described.ref, /[\u0000-\u001f\u007f]/);
+    assert.doesNotMatch(described.note, /[\u0000-\u001f\u007f]/);
+    assert.match(described.note, /task t9 \[31m-hostile → running/);
   });
 
   it("stays bounded for hostile input", () => {

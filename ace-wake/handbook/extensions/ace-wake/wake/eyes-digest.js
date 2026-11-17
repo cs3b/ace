@@ -165,15 +165,16 @@ function sourceRef(event) {
  * @returns {{kind: string, ref: string|undefined, note: string}}
  */
 export function describeEvent(event) {
-  const kind = has(event?.type) ? event.type : "event";
+  const kind = has(event?.type) ? clip(event.type, 40) : "event";
   if (kind === "source-health") {
     return { kind, ref: sourceRef(event), note: clip(sourceNote(event), MAX_NOTE_CHARS) };
   }
   const ref = shortRef(event ?? {});
-  const note = !ref ? `${kind} changed`
-    : kind === "event" ? `${ref} changed`
-    : subjectNote(kind, event ?? {}, ref);
-  return { kind, ref, note: clip(note, MAX_NOTE_CHARS) };
+  const safeRef = ref === undefined ? undefined : clip(ref, 64);
+  const note = !safeRef ? `${kind} changed`
+    : kind === "event" ? `${safeRef} changed`
+    : subjectNote(kind, event ?? {}, safeRef);
+  return { kind, ref: safeRef, note: clip(note, MAX_NOTE_CHARS) };
 }
 
 /**
@@ -216,12 +217,15 @@ export function wakePresentation(batch, omitted = 0) {
 }
 
 function wakeLayout(batch, omitted = 0) {
-  const pairs = (Array.isArray(batch) ? batch : []).slice(0, wakeDetailBudget(Array.isArray(batch) ? batch.length : 0, omitted));
+  const total = Array.isArray(batch) ? batch.length : 0;
+  const pairs = (Array.isArray(batch) ? batch : []).slice(0, wakeDetailBudget(total, omitted));
   const pendingOverflow = Number(omitted) > 0;
   const entries = pairs.map(([, value]) => describeEntry(value));
-  const lines = [`[ace-eyes] ${entries.length} pending change${entries.length === 1 ? "" : "s"}:`];
+  // The header reports the whole delivered batch; the prefix below shows as
+  // many readable lines as the layout budget allows, with overflow markers.
+  const lines = [`[ace-eyes] ${total} pending change${total === 1 ? "" : "s"}:`];
   for (const entry of entries) lines.push(`- ${entry.note} — ${nextAction(entry)}`);
-  if (pairs.length < (Array.isArray(batch) ? batch.length : 0)) lines.push(`(+${(Array.isArray(batch) ? batch.length : 0) - pairs.length} more in this batch — run ace_eyes action status)`);
+  if (pairs.length < total) lines.push(`(+${total - pairs.length} more in this batch — run ace_eyes action status)`);
   if (pendingOverflow) lines.push(`(+${Number(omitted)} more pending — run ace_eyes action status)`);
   lines.push(WAKE_GUIDANCE);
   return { lines, rows: pairs.map(([key, value]) => ({ key: String(key ?? ""), revision: String(value?.revision ?? "") })) };
@@ -296,12 +300,13 @@ function statusLayout(snapshot, { filter } = {}) {
   if (health.summary && (summary?.enabled || health.degraded.length > 0)) headParts.push(health.summary);
 
   const lines = [headParts.join(" · ")];
-  if (wanted && selected.length === 0) lines.push(`no pending event matches "${filter.trim()}"`);
+  if (wanted && selected.length === 0) lines.push(`no pending event matches "${clip(filter, 64)}"`);
   // Degraded sources are always named with their error head, even without a
   // pending health marker — observation failures are never silently hidden.
   // Beyond the line budget each hidden group gets its own omitted marker.
   const degradedNames = new Set();
-  const degradedRows = health.degraded.map(([name, source]) => {
+  const degradedRows = health.degraded.map(([rawName, source]) => {
+    const name = clip(rawName, 64);
     degradedNames.add(name);
     const error = source?.error ? ` — ${clip(source.error, 64)}` : "";
     return `- source ${name} degraded${error}`;
@@ -324,7 +329,7 @@ function statusLayout(snapshot, { filter } = {}) {
   }
   const finalHiddenDegraded = degradedRows.length - Math.min(degradedRows.length, shown);
   const shownVisible = Math.max(0, shown - degradedRows.length);
-  const renderedDegradedNames = new Set(health.degraded.slice(0, Math.min(degradedRows.length, shown)).map(([name]) => name));
+  const renderedDegradedNames = new Set(health.degraded.slice(0, Math.min(degradedRows.length, shown)).map(([rawName]) => clip(rawName, 64)));
   const detailStart = lines.length;
   for (const text of detailTexts.slice(0, shown)) lines.push(text);
   if (finalHiddenDegraded > 0) {
