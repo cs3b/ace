@@ -110,8 +110,14 @@ module Ace
         #
         # States (checked in priority order):
         # - :empty     - No steps in queue
-        # - :completed - All steps complete (done or failed)
-        # - :failed    - Has failed step(s) but NOT all complete (stuck)
+        # - :completed - Successful completion (all steps done), or a
+        #                recovered success: every step terminal and every
+        #                failed step has a done linked retry (the failed
+        #                rows themselves stay failed for history)
+        # - :failed    - Has failed step(s) not recovered by a done linked
+        #                retry; failures are never summarized away, not
+        #                even when every step has already reached a
+        #                terminal status (an unsuccessful terminal state)
         # - :running   - Has active step(s) with recent activity (< 1 hour)
         # - :stalled   - Has active step(s) but all are stale (> 1 hour)
         # - :paused    - Has pending but no active step (interrupted)
@@ -119,12 +125,81 @@ module Ace
         # @return [Symbol] Assignment state
         def assignment_state
           return :empty if empty?
-          return :completed if complete?
+          return :completed if complete? && (failed.empty? || recovered?)
           return :failed if failed.any?
           return :running if active_steps.any? && recently_active?
           return :stalled if active_steps.any?
 
           :paused
+        end
+
+        # Truthful recovered-success verdict (aggregate level only): every
+        # step is terminal and every failed step has a done linked retry.
+        # The failed step rows keep their failed status — history is
+        # preserved; the aggregate reports that the failed work has a
+        # done outcome, so a recovered leg can leave the failed state
+        # through the normal lifecycle (handoff, outcome, discovery).
+        #
+        # @return [Boolean]
+        def recovered?
+          return false unless complete?
+
+          failed.all? { |step| recovered_failure?(step) }
+        end
+
+        # Whether the failed step has at least one done linked retry.
+        #
+        # @param step [Step] failed step
+        # @return [Boolean]
+        def recovered_failure?(step)
+          steps.any? { |other| other.retry? && other.status == :done && other.retry_of == step.number }
+        end
+
+        # Pending steps that are linked retries of failed steps.
+        #
+        # @return [Array<Step>] Pending linked retries in queue order
+        def pending_linked_retries
+          failed_numbers = failed.map(&:number)
+          pending.select { |step| step.retry? && failed_numbers.include?(step.retry_of) }
+        end
+
+        # Managed-recovery eligibility (read-only truth for explicit
+        # recovery selection by the overseer): the assignment reached an
+        # unsuccessful terminal state — failed steps, nothing active —
+        # and the owner recorded a pending linked retry of a failed step
+        # while every other pending step sorts strictly after the first
+        # pending linked retry in step-sequence order (canonical
+        # Atoms::StepSorter order — the same order the queue scanner
+        # establishes; downstream steps legitimately gated behind the
+        # retried work do not defeat recovery). Eligibility never
+        # reinterprets the aggregate: the failed history stays failed; the
+        # pending linked retry is the owner's explicit re-entry decision.
+        # Pending work that is not a linked retry — including an unlinked
+        # retry of a done step — sorting at or before the retry point means
+        # the queue is not simply "failed step retried, downstream waiting"
+        # and defeats eligibility.
+        #
+        # Unnumbered steps — operator-created stray files whose filenames
+        # carry no step number (StepFileParser -> number: nil) — are
+        # unorderable in step-sequence terms: they neither establish nor
+        # defeat eligibility and never crash the check; the retry boundary
+        # is decided among numbered steps only (review finding 8yfzdwqm).
+        #
+        # @return [Boolean]
+        def recovery_eligible?
+          return false if failed.empty?
+          return false if active_steps.any?
+
+          linked = pending_linked_retries
+          return false if linked.empty?
+
+          numbered_linked = linked.select { |step| step.number }
+          return false if numbered_linked.empty?
+
+          first_retry = numbered_linked.min_by { |step| Atoms::StepSorter.number_key(step.number) }
+          pending.reject { |step| linked.include?(step) }
+                 .reject { |step| step.number.nil? }
+                 .none? { |step| Atoms::StepSorter.compare(step.number, first_retry.number) <= 0 }
         end
 
         # Check if any active step has recent activity.

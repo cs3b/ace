@@ -2,6 +2,7 @@
 
 require_relative "../test_helper"
 require_relative "../support/coworker_fixture"
+require_relative "../support/sibling_cli"
 require "open3"
 require "json"
 require "digest"
@@ -20,7 +21,6 @@ module Ace
         # ace-hitl instead of overwriting work, dry-run and invalid input.
         class PrepareIntegrationTest < AceCoworkerTestCase
           REPO_ROOT = File.expand_path("../../..", __dir__)
-          ASSIGN_BIN = File.join(REPO_ROOT, "bin", "ace-assign")
           COWORKER_BIN = File.join(REPO_ROOT, "bin", "ace-coworker")
 
           def setup
@@ -39,6 +39,26 @@ module Ace
 
           def teardown
             FileUtils.remove_entry(@dir)
+          end
+
+          def test_prepare_delegates_project_setup_instead_of_running_it
+            config_path = File.join(@dir, ".ace", "git", "worktree.yml")
+            config = YAML.safe_load_file(config_path)
+            settings = config.fetch("git").fetch("worktree")
+            settings["hooks"] = {"after_create" => [{"command" => "touch coordinator-ran-hook", "working_dir" => "."}]}
+            settings["bootstrap"] = {"command" => "touch coordinator-ran-bootstrap; exit 1", "policy" => "required"}
+            File.write(config_path, YAML.dump(config))
+            commit_all("project setup belongs to executor")
+            out, err, status = run_cli(COWORKER_BIN, "prepare", "--task", @task_ref,
+              "--roles", "worker", "--to", "overseer", "--format", "json")
+            assert status.success?, "dispatch preparation ran project setup: #{out}#{err}"
+            payload = JSON.parse(out)
+            assert_equal "delegated", payload.dig("worktree", "project_setup")
+            worktree = payload.dig("worktree", "path")
+            [@dir, worktree].each do |root|
+              refute File.exist?(File.join(root, "coordinator-ran-hook"))
+              refute File.exist?(File.join(root, "coordinator-ran-bootstrap"))
+            end
           end
 
           def test_prepare_sends_readiness_report_to_the_overseer
@@ -127,10 +147,12 @@ module Ace
               ids[1], "steps", "*.md")).map { |p| File.read(p) }.join
             integrator_steps = Dir.glob(File.join(worktree, ".ace-local", "assign",
               ids[2], "steps", "*.md")).map { |p| File.read(p) }.join
-            assert_includes worker_steps, "bin/ace-test"
+            assert_includes worker_steps, "required checks from the worker workflow"
+            assert_includes worker_steps, "publish-pr"
             assert_includes worker_steps, @task_ref
             assert_includes reviewer_steps, "3/2/10"
             assert_includes reviewer_steps, "ace-coworker rounds record"
+            assert_includes reviewer_steps, "publish-approval"
             assert_includes reviewer_steps, ids[0], "reviewer entry condition names the worker assignment"
             assert_includes integrator_steps, "ace-coworker gate"
             assert_includes integrator_steps, ids[1]
@@ -587,7 +609,7 @@ module Ace
                   instructions: |
                     Do the work.
             YAML
-            out, err, _status = run_cli(ASSIGN_BIN, "create", "--yaml", job, chdir: worktree)
+            out, err, _status = SiblingCli.run_assign("create", "--yaml", job, chdir: worktree)
             assignment_id = out[/Assignment: .* \((\w+)\)/, 1]
             refute_nil assignment_id, "ace-assign create returned no id: #{err}#{out}"
             assignment_id
@@ -621,7 +643,7 @@ module Ace
                   instructions: |
                     Do the work.
             YAML
-            out, err, _status = run_cli(ASSIGN_BIN, "create", "--yaml", job, chdir: worktree)
+            out, err, _status = SiblingCli.run_assign("create", "--yaml", job, chdir: worktree)
             assignment_id = out[/Assignment: .* \((\w+)\)/, 1]
             refute_nil assignment_id, "ace-assign create returned no id: #{err}#{out}"
 
@@ -636,7 +658,7 @@ module Ace
               overseer: overseer
             YAML
 
-            run_cli(ASSIGN_BIN, "start", "--assignment", assignment_id, chdir: worktree)
+            SiblingCli.run_assign("start", "--assignment", assignment_id, chdir: worktree)
             assignment_id
           end
 
@@ -700,6 +722,12 @@ module Ace
             run_git("-C", @dir, "add", "-A")
             run_git("-C", @dir, "-c", "user.email=t@t", "-c", "user.name=t",
               "commit", "-q", "-m", message)
+          end
+
+          # ace-assign choreography in-process (see SiblingCli): fixture
+          # state setup runs through the same CLI entry minus process boot.
+          def run_assign(*argv, chdir: @dir)
+            SiblingCli.run_assign(*argv, chdir: chdir)
           end
 
           def run_cli(*argv, chdir: @dir)

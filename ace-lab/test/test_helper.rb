@@ -28,7 +28,19 @@ module LabTestHelper
   # (nil unsets in spawn env) so the gem lands in the tmpdir runtime,
   # never the bundle. Returns the gem_home path; skips when the gem
   # toolchain is unavailable.
-  def build_and_install_gem(dir, name, version)
+  # dependencies: {"name" => "requirement"} runtime dependencies baked
+  # into the fixture gem; ignore_dependencies installs with RubyGems'
+  # --ignore-dependencies so a closure gap can be staged offline.
+  def build_and_install_gem(dir, name, version, dependencies: {}, ignore_dependencies: false, files: {})
+    dependency_lines = dependencies.map do |dep_name, requirement|
+      "        s.add_dependency #{dep_name.inspect}, #{requirement.inspect}"
+    end.join("\n")
+    files.each do |relative, content|
+      file = File.join(dir, relative)
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(file, content)
+      File.chmod(0o640, file)
+    end
     gemspec = File.join(dir, "#{name}.gemspec")
     File.write(gemspec, <<~SPEC)
       Gem::Specification.new do |s|
@@ -36,24 +48,49 @@ module LabTestHelper
         s.version = #{version.inspect}
         s.summary = "lab test fixture"
         s.authors = ["ace-lab tests"]
-        s.files = []
+        s.files = #{files.keys.inspect}
+        s.bindir = "exe"
+        s.executables = #{files.keys.grep(%r{\Aexe/}).map { |path| File.basename(path) }.inspect}
+#{dependency_lines}
       end
     SPEC
     built = system("gem", "build", gemspec, chdir: dir, out: File::NULL, err: File::NULL)
     gem_file = File.join(dir, "#{name}-#{version}.gem")
     skip "gem build unavailable" unless built && File.file?(gem_file)
 
-    gem_home = File.join(dir, "runtime")
+    gem_home = File.join(dir, "runtime", RUBY_ENGINE, RbConfig::CONFIG.fetch("ruby_version"))
     FileUtils.mkdir_p(gem_home)
+    install_argv = ["gem", "install", "--local", gem_file, "--no-document"]
+    install_argv << "--ignore-dependencies" if ignore_dependencies
     installed = system({"GEM_HOME" => gem_home, "GEM_PATH" => gem_home,
       "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLER_SETUP" => nil,
       "BUNDLE_BIN_PATH" => nil, "BUNDLE_GEMFILE" => nil,
       "BUNDLER_VERSION" => nil, "BUNDLE_BUNDLER_VERSION" => nil},
-      "gem", "install", "--local", gem_file, "--no-document",
-      out: File::NULL, err: File::NULL)
+      *install_argv, out: File::NULL, err: File::NULL)
     skip "gem install unavailable" unless installed
 
     gem_home
+  end
+
+  def with_local_gem_source(gem_home)
+    require "rubygems/package"
+    require "zlib"
+    Dir.mktmpdir do |repository|
+      FileUtils.mkdir_p(File.join(repository, "gems"))
+      FileUtils.cp(Dir.glob(File.join(gem_home, "cache", "*.gem")), File.join(repository, "gems"))
+      specs = Dir.glob(File.join(repository, "gems", "*.gem")).map { |path| Gem::Package.new(path).spec }
+      quick = File.join(repository, "quick", "Marshal.4.8")
+      FileUtils.mkdir_p(quick)
+      specs.each do |spec|
+        File.binwrite(File.join(quick, "#{spec.full_name}.gemspec.rz"), Zlib::Deflate.deflate(Marshal.dump(spec)))
+      end
+      %w[specs latest_specs prerelease_specs].each do |name|
+        rows = specs.select { |spec| name == "prerelease_specs" ? spec.version.prerelease? : !spec.version.prerelease? }
+          .map { |spec| [spec.name, spec.version, spec.platform] }.sort_by(&:first)
+        Zlib::GzipWriter.open(File.join(repository, "#{name}.4.8.gz")) { |file| file.write(Marshal.dump(rows)) }
+      end
+      Gem.stub(:sources, Gem::SourceList.from(["file://#{repository}"])) { yield }
+    end
   end
 
   # Rekey authorization principals to the verified local process identity so

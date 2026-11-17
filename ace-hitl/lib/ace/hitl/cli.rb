@@ -4,6 +4,13 @@ require "ace/support/cli"
 require_relative "../hitl/version"
 require_relative "cli/commands/create"
 require_relative "cli/commands/ask"
+require_relative "cli/commands/reply"
+require_relative "cli/commands/apply"
+require_relative "cli/commands/close"
+require_relative "cli/commands/sweep"
+require_relative "cli/commands/suggest"
+require_relative "cli/commands/lesson"
+require_relative "cli/commands/history"
 require_relative "cli/commands/send"
 require_relative "cli/commands/operator_question"
 require_relative "cli/commands/read"
@@ -40,10 +47,17 @@ module Ace
         ["wait", "Wait for an answer on a specific HITL event"],
         ["deliver", "Deliver an answer (stdin) to a pending HITL relay request"],
         ["consume", "Wait for and consume the answer of one own HITL relay request"],
-        ["cancel", "Cancel one HITL relay request with an audited reason"],
+        ["cancel", "Cancel a relay request or explicit local case (--case)"],
         ["pending", "List answerable HITL relay requests (transport)"],
         ["states", "List public HITL lifecycle projections (transport)"],
-        ["duty", "Project pending and escalated HITL requests (transport)"]
+        ["duty", "Project pending and escalated HITL requests (transport)"],
+        ["reply", "Receive a delivered human answer for one exact case (stdin)"],
+        ["suggest", "Write the Second Captain's marked advisory suggestion into one exact case"],
+        ["lesson", "Write the lesson drawn from the human decision vs the suggestion"],
+        ["history", "List the citable decision history (answered, non-secret cases)"],
+        ["apply", "Record the answer's applied effect with its owner reference"],
+        ["close", "Close a case terminally after its applied effect"],
+        ["sweep", "List (and with --apply, remove) transport leftovers of terminal cases"]
       ].freeze
 
       HELP_EXAMPLES = [
@@ -67,6 +81,13 @@ module Ace
       register "observe", CLI::Commands::Observe
       register "update", CLI::Commands::Update
       register "ask", CLI::Commands::Ask
+      register "reply", CLI::Commands::Reply
+      register "apply", CLI::Commands::Apply
+      register "close", CLI::Commands::Close
+      register "sweep", CLI::Commands::Sweep
+      register "suggest", CLI::Commands::Suggest
+      register "lesson", CLI::Commands::Lesson
+      register "history", CLI::Commands::History
       register "send", CLI::Commands::Send
       register "wait", CLI::Commands::Wait
       register "deliver", CLI::Commands::Deliver

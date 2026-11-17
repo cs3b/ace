@@ -29,6 +29,7 @@ module Ace
           step: nil,
           step_name: nil,
           resume_instructions: nil,
+          secret: nil,
           move_to: nil,
           recipient: nil,
           reply_to: nil,
@@ -80,6 +81,7 @@ module Ace
               "step_name" => step_name,
               "resume_instructions" => resume_instructions,
               "answered" => false,
+              "secret" => secret == true ? true : nil,
               "created_at" => time
             }.merge(recipient_keys(recipient, id))
               .merge(reply_to_keys(reply_to, id))
@@ -91,7 +93,10 @@ module Ace
           content = Ace::Support::Items::Atoms::FrontmatterSerializer.rebuild(frontmatter, body_text)
 
           item_file = File.join(item_dir, Atoms::HitlFilePattern.filename(id, file_slug))
-          File.write(item_file, content)
+          # 0600 from the first byte: a HITL case can carry secret
+          # material (secret asks), so it is never world-readable — even
+          # between creation and any later hardening write.
+          File.open(item_file, "w", 0o600) { |file| file.write(content) }
 
           loader = HitlLoader.new
           special_folder = Ace::Support::Items::Atoms::SpecialFolderDetector.detect_in_path(

@@ -4,6 +4,22 @@ All notable changes to ace-handbook-integration-pi will be documented in this fi
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-10
+
+### Fixed
+
+- Use valid private-task commands in the resume prompt and require the matching updated observation/runtime packages.
+
+## [0.8.0] - 2026-10-30
+
+### Changed
+
+- The ace-wake extension now ships from the publishable `ace-wake` asset package:
+  the pi provider manifest declares `extensions_dir: .pi/extensions` with
+  `extensions_package: ace-wake`, the gemspec depends on `ace-wake`, and sync
+  projects the extension from that package — no second editable JavaScript copy
+  in this package (task 8xs.t.pu0.0).
+
 ## [0.7.2] - 2026-10-27
 
 ### Changed

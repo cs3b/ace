@@ -26,6 +26,36 @@ module Ace
             gem_sequences_dir: SHIPPED_SEQUENCES)
         end
 
+        def test_shipped_bootstrap_roles_compose_distinct_idempotent_operational_assignments
+          composer = RoleSequenceComposer.new(project_root: @root,
+            gem_sequences_dir: SHIPPED_SEQUENCES)
+          roles = %w[bootstrap-worker bootstrap-verifier]
+          entries = composer.call(task: "8xu.t.azx", roles: roles)
+          assert_equal roles, entries.map { |entry| entry["role"] }
+          assert_equal 2, entries.map { |entry| entry["assignment"] }.uniq.size
+          repeated = composer.call(task: "8xu.t.azx", roles: roles)
+          assert_equal entries.map { |entry| entry["assignment"] }, repeated.map { |entry| entry["assignment"] }
+          assert repeated.all? { |entry| entry["disposition"] == "existing" }
+        end
+
+        def test_advisor_commission_round_trips_exact_case_and_reuses_assignment
+          task = "8xu.t.abc"
+          folder = File.join(@root, ".ace-tasks", "#{task}-decision")
+          FileUtils.mkdir_p(folder)
+          File.write(File.join(folder, "#{task}-decision.s.md"), "---\nid: #{task}\nstatus: pending\n---\n# Decision\n")
+          composer = RoleSequenceComposer.new(project_root: @root, gem_sequences_dir: SHIPPED_SEQUENCES)
+          first = composer.call(task: task, roles: ["second-captain"])
+          writer = Ace::Coworker::Organisms::StartConfigWriter.new(worktree_path: @root)
+          written = writer.call(task: task, sequence: first, overseer: "overseer", hitl_case: "8yb123")
+          config = YAML.safe_load_file(File.join(@root, written.first.fetch("path")))
+          assert_equal "8yb123", config["case"]
+          assert_includes config["start_prompt"], "8yb123"
+          repeated = composer.call(task: task, roles: ["second-captain"])
+          assert_equal first.first["assignment"], repeated.first["assignment"]
+          assert_equal "reused", writer.call(task: task, sequence: repeated, overseer: "overseer", hitl_case: "8yb123").first["disposition"]
+          assert_equal 1, step_files(first.first["assignment"]).length
+        end
+
         def teardown
           FileUtils.remove_entry(@root)
           super
@@ -69,7 +99,8 @@ module Ace
           refute_equal worker_steps, reviewer_steps
           worker_all = worker_steps.join
           reviewer_all = reviewer_steps.join
-          assert_includes worker_all, "bin/ace-test"
+          assert_includes worker_steps.fetch(1), "required checks from the worker workflow"
+          refute_includes worker_steps.fetch(1), "ace-test <package> all"
           assert_includes reviewer_all, "3/2/10"
           assert_includes reviewer_all, "ace-coworker rounds record"
           refute_includes worker_all, "3/2/10"
@@ -325,9 +356,10 @@ module Ace
           entries = @composer.call(task: "8xg.t.aaa", roles: %w[worker])
           files = step_files(entries[0]["assignment"])
 
-          assert_equal 2, files.length
+          assert_equal 3, files.length
           assert_includes File.basename(files[0]), "010"
           assert_includes File.basename(files[1]), "020"
+          assert_includes File.basename(files[2]), "030-publish-pr"
           first = File.read(files[0])
           assert_includes first, "status: pending"
           assert_includes first, "workflow: wfi://coworker/worker"

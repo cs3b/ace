@@ -7,6 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-16
+
+### Changed
+
+- `AssignmentSnapshot` carries the assignment owner's recovery eligibility (`recovery`) from `ace-assign status` JSON, and the worktree executor inventory projects it per assignment, so the overseer can select explicit managed recoveries without reinterpreting assignment state. Steps carry `added_by`, and the completion verdict honors the owner's recovered-success linkage, so a recovered leg can report success. Recovery is inert until the installed closure is updated to ace-assign >= 0.73.4 (the probe prefers the installed toolchain binary): with an old installed ace-assign, selection may route a recovery that the launcher then refuses with `unbound assignment is not ready for a new executor` — that error means the toolchain predates the recovery contract. With a CURRENT closure, a recovery selection against a still-running receipt refuses with `recorded executor is still running; retire it via process-reports before managed recovery` — the expected first step is reconciling the live executor (process-reports/retire), never a second launch. Requires ace-assign >= 0.73.4.
+
+## [0.10.0] - 2026-11-12
+
+### Changed
+
+- Separate operational verification from code review and include referenced execution evidence plus structured failure receipts.
+- Commission Second Captain with an exact HITL case and report obsolete advisor work to its overseer.
+
+
+## [0.9.1] - 2026-11-12
+
+### Fixed
+
+- Load coworker project context deterministically instead of invoking model compression before every role. Explicitly commissioned compression remains available.
+
+## [0.9.0] - 2026-11-10
+
+### Added
+
+- Preserve actual executor bindings when preparing or commissioning again; prevent identity replacement. Delegate project setup to workers, retain exact-HEAD review/integration gates, and keep reports tied to the selected commission.
+
+## [0.8.0] - 2026-10-31
+
+### Added
+
+- Scoped bootstrap-worker and independent bootstrap-verifier roles use existing
+  assignments to prepare an explicitly commissioned canonical project outside
+  the lab task worktree, without relaxing ordinary product worker boundaries.
+
+## [0.7.0] - 2026-10-30
+
+### Fixed (review rounds 3/3b)
+
+- The integration gate rejects anonymous formal approvals (empty approver);
+  `commission --hitl-case CASE_ID` renders `{{case}}` for per-case presets.
+
+### Added
+
+- `second-captain` advisory role preset + `wfi://coworker/second-captain`
+  workflow (task 8xs.t.pu0.b): delegated per HITL case to write one marked
+  suggestion and stop; never answers in the human's name, approves, gates
+  work, or touches secret cases.
+
+### Changed
+
+- Integration gate binds ALL evidence to the exact candidate head (task
+  8xs.t.pu0.8): test evidence must carry the head it covered (bare
+  executed/passed blocks; a different tested head is stale evidence), and the
+  formal approval — `--approval-head`/`--approval-by` — must name the same
+  head and come from an account other than the author. The integrator
+  re-reads the HEAD immediately before merging through the merge adapter's
+  expected-head condition, so the gate-to-merge race refuses a stale
+  candidate. CI stays advisory.
+
 ## [0.6.2] - 2026-10-23
 
 ### Added

@@ -92,7 +92,8 @@ module Ace
               assignment: {
                 id: assignment.id,
                 name: assignment.name,
-                state: state.assignment_state.to_s
+                state: state.assignment_state.to_s,
+                recovery: state.recovery_eligible?
               },
               steps: state.steps.map { |step| step_to_h(step) },
               active_steps: active_steps.map { |step| step_to_h(step, effective_fork_provider: effective_fork_provider_for(step, scoped_fork_metadata_step(state, step, target.scope, scope_root))) },
@@ -111,6 +112,7 @@ module Ace
               number: step.number,
               name: step.name,
               status: step.status.to_s,
+              added_by: step.added_by,
               skill: step.skill,
               workflow: step.workflow,
               context: step.context,
@@ -161,7 +163,7 @@ module Ace
               details << "Active: #{step_refs(active_steps)}"
             elsif next_step
               details << "Next: #{next_step.number} #{next_step.name}"
-            elsif state.complete?
+            elsif state.assignment_state == :completed
               details << "Next: complete"
             end
 
@@ -277,7 +279,7 @@ module Ace
               effective_fork_provider = effective_fork_provider_for(view.next_step, scoped_fork_step)
               puts "Fork Provider: #{effective_fork_provider}" if effective_fork_provider
               print_scoped_fork_pid_info(scoped_fork_step)
-            elsif view.scoped_state.complete?
+            elsif view.scoped_state.assignment_state == :completed
               puts
               puts "Assignment completed!"
             end

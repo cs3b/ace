@@ -26,6 +26,7 @@ Gem::Specification.new do |spec|
 
   spec.files = Dir.glob(%w[
     lib/**/*
+    libexec/*
     docs/**/*
     handbook/**/*
     exe/*
@@ -43,17 +44,17 @@ Gem::Specification.new do |spec|
   spec.add_dependency "ace-support-core", "~> 0.31"
   spec.add_dependency "ace-support-config", "~> 0.18"
   spec.add_dependency "ace-support-fs", "~> 0.3"
-  spec.add_dependency "ace-assign", "~> 0.70", ">= 0.73.1"
-  spec.add_dependency "ace-git", "~> 0.30"
-  spec.add_dependency "ace-git-worktree", "~> 0.27"
-  spec.add_dependency "ace-task", "~> 0.40"
-  spec.add_dependency "ace-coworker", "~> 0.6.2"
-  spec.add_dependency "ace-hitl", "~> 0.24"
-  spec.add_dependency "ace-runtime", "~> 0.3"
+  spec.add_dependency "ace-assign", "~> 0.70", ">= 0.73.4"
+  spec.add_dependency "ace-git", "~> 0.30", ">= 0.33.0"
+  spec.add_dependency "ace-git-worktree", "~> 0.27", ">= 0.27.4"
+  spec.add_dependency "ace-task", "~> 0.40", ">= 0.41.1"
+  spec.add_dependency "ace-coworker", "~> 0.9", ">= 0.10.1"
+  spec.add_dependency "ace-hitl", "~> 0.26", ">= 0.27.0"
+  spec.add_dependency "ace-runtime", "~> 0.3", ">= 0.4.3"
   spec.add_dependency "ace-tmux", "~> 0.18"
-  spec.add_dependency "ace-herdr", "~> 0.6", ">= 0.8.1"
-  spec.add_dependency "ace-lab", "~> 0.8"
-  spec.add_dependency "ace-review", "~> 0.62.2"
+  spec.add_dependency "ace-herdr", "~> 0.11", ">= 0.11.3"
+  spec.add_dependency "ace-lab", "~> 0.16", ">= 0.16.1"
+  spec.add_dependency "ace-review", "~> 0.62.2", ">= 0.62.3"
 
   spec.add_development_dependency "ace-support-test-helpers", "~> 0.14"
   spec.add_development_dependency "bundler", "~> 2.0"
