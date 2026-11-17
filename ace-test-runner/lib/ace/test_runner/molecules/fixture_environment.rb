@@ -3,6 +3,8 @@
 require "fileutils"
 require "tmpdir"
 
+require "ace/support/cli/toolchain"
+
 module Ace
   module TestRunner
     module Molecules
@@ -11,6 +13,8 @@ module Ace
       # The fixture environment:
       # - starts from the sanitized allowlisted base (Atoms::EnvironmentSanitizer)
       # - replaces HOME and XDG locations with test-owned directories
+      # - restores the selected installed runtime surface (explicit overrides,
+      #   never ambient preservation)
       # - applies explicit fixture overrides after sanitization
       # - validates required explicit configuration, naming missing keys not values
       #
@@ -53,9 +57,40 @@ module Ace
           env = Atoms::EnvironmentSanitizer.sanitize(@parent_env, @policy)
           env["MT_NO_AUTORUN"] = "1"
           apply_fixture_homes(env)
+          apply_selected_runtime_surface(env)
           @policy.overrides.each { |key, value| env[key] = value }
           validate_required_keys!(env)
           env
+        end
+
+        # On an installed toolchain the runner itself resolves gems through an
+        # explicit dependency home (GEM_HOME/GEM_PATH). The hermetic contract
+        # strips ambient GEM_*/BUNDLE_* keys from children, so without an
+        # explicit surface a child cannot resolve bundler or any gem and dies
+        # before the first test runs. Restore the selected runtime as explicit
+        # overrides derived from the running toolchain's Gem environment:
+        # deterministic per runtime, credential-free, applied after
+        # sanitization - never as ambient preservation (which stays rejected).
+        # Per-fixture configuration overrides remain more specific and win.
+        # Keys the policy REQUIRES stay runner-unprovided: a required key names
+        # fixture configuration the package demands explicitly, so requiring
+        # GEM_HOME/GEM_PATH/ACE_TOOLCHAIN still fails setup naming the key
+        # unless the package itself overrides it. PATH is a preserved toolchain
+        # key, not a dependency-home selector, so it is always restored.
+        def apply_selected_runtime_surface(env)
+          return unless Ace::Support::Cli::Toolchain.installed?
+
+          required = @policy.required_keys
+          env["ACE_TOOLCHAIN"] = "installed" unless required.include?("ACE_TOOLCHAIN")
+          unless required.include?("GEM_HOME")
+            env["GEM_HOME"] = Gem.dir
+          end
+          unless required.include?("GEM_PATH")
+            env["GEM_PATH"] = Gem.path.join(File::PATH_SEPARATOR)
+          end
+          path_entries = [Gem.bindir, File.dirname(Gem.ruby),
+            *env["PATH"].to_s.split(File::PATH_SEPARATOR)].compact.uniq
+          env["PATH"] = path_entries.join(File::PATH_SEPARATOR)
         end
 
         def apply_fixture_homes(env)

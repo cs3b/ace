@@ -1,11 +1,18 @@
 ---
 id: 8yf.t.286
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-11-16 00:51:47"
 estimate: TBD
 dependencies: []
 tags: [ace-test-runner, bug, toolchain, hermetic-fixture]
+roles: [worker, reviewer, integrator]
+worktree:
+  branch: 286-ace-test-runner-0282-hermetic-test-children-cannot-resolve-bundler-gembundle-stripped-subprocess-test-workers-die-pre-test-on-installed-runtime
+  path: .ace-wt/ace-t.286
+  created_at: "2026-11-16 20:48:02"
+  updated_at: "2026-11-16 20:48:02"
+  target_branch: main
 ---
 
 # ace-test-runner 0.28.2: hermetic test children cannot resolve bundler (GEM_*/BUNDLE_* stripped) — subprocess test workers die pre-test on installed runtime
@@ -14,8 +21,7 @@ Generic product defect candidate, commissioned SEPARATELY per host
 clarification on 8yf.t.1al (2026-11-16): the host diagnoses only actual
 installation defects; genuine generic runner defects are ACE product work.
 
-## Observed defect (REVISED per host factual correction 2026-11-16 — history:
-## the original worker hypothesis overstated the prohibition)
+## Observed defect (REVISED per host factual correction 2026-11-16 — history: the original worker hypothesis overstated the prohibition)
 
 The installed runner's hermetic fixture contract rejects AMBIENT preservation
 of `GEM_*` / `BUNDLE_*` keys (ace-test-runner 0.28.2 `EnvironmentPolicy`:
@@ -77,4 +83,8 @@ hermeticity guarantees (deterministic env) preserved where they matter;
 no-diff controls on unrelated packages unchanged; executed tests green on
 candidate HEAD; standard PR/approval/integrator gates.
 
-NOT dispatched yet — queued behind the active 8yf.t.1al commission.
+Dispatched and delivered: worker leg 8yfv79 (candidate 093e34e17, record
+verification-8yfv79.md), reviewer leg 8yfv791 (round evidence and
+publication handoff in verification-8yfv791.md). Supersedes the stale
+queued note below, kept for history: originally NOT dispatched yet — queued
+behind the active 8yf.t.1al commission.
