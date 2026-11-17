@@ -196,14 +196,19 @@ delete steps to hide a failure.
 
 Aggregate states and managed recovery: a terminal aggregate containing failed
 steps reports `failed`, never `completed` (so it also stays visible in `list`
-and fail-closed non-prunable). Once the only pending work is a linked retry of
-a failed step, the assignment is recovery-eligible (`status --format json`
-exposes `assignment.recovery`) and the overseer may re-enter it as an explicit
-managed recovery on the SAME assignment. When every failed step holds a done
-linked retry, the aggregate reports `completed` again (recovered success — the
-failed rows stay `failed` for history) and `status --format json` steps carry
-`added_by` for linkage verification. Under `--scope`, `state` and `recovery`
-reflect the scoped subtree, matching the endpoint's scoped semantics.
+and fail-closed non-prunable). Once a failed step has a pending linked retry
+and every other pending step sorts strictly after the first pending linked
+retry in step-sequence order (canonical `StepSorter` order), the assignment
+is recovery-eligible (`status --format json` exposes `assignment.recovery`)
+and the overseer may re-enter it as an explicit managed recovery on the SAME
+assignment — downstream steps (e.g. a publish-approval gate) gated behind the
+retried work do not defeat eligibility, while pending work that is not a
+linked retry sorting at or before the retry point still does. When every
+failed step holds a done linked retry, the aggregate reports `completed`
+again (recovered success — the failed rows stay `failed` for history) and
+`status --format json` steps carry `added_by` for linkage verification. Under
+`--scope`, `state` and `recovery` reflect the scoped subtree, matching the
+endpoint's scoped semantics.
 
 ### Multi-assignment management
 
