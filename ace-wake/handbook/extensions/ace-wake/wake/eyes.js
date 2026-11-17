@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { clip, describeEvent, HEX64 } from "./eyes-digest.js";
+import { clip, describeEvent, HEX64, MAX_NOTE_CHARS } from "./eyes-digest.js";
 
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export const EYES_ENTRY = "ace-wake-eyes";
@@ -39,11 +39,11 @@ export class Eyes {
       .filter((entry) => entry.ref !== undefined).flatMap((entry) => [entry.ref, `${entry.kind}:${entry.ref}`]));
     let restored = 0;
     for (const entry of Object.values(this.s.pending)) {
-      if (entry.ref !== undefined || entry.kind !== undefined) continue;
-      do { restored += 1; entry.ref = `restored-${restored}`; } while (takenRefs.has(entry.ref) || takenRefs.has(`event:${entry.ref}`));
-      takenRefs.add(entry.ref); takenRefs.add(`event:${entry.ref}`);
-      entry.kind = "event";
-      entry.note = `unrecognized event from an older session — ack id ${entry.ref}`;
+      if (entry.ref !== undefined) continue;
+      do { restored += 1; entry.ref = `restored-${restored}`; } while (takenRefs.has(entry.ref) || takenRefs.has(`${entry.kind ?? "event"}:${entry.ref}`));
+      takenRefs.add(entry.ref); takenRefs.add(`${entry.kind ?? "event"}:${entry.ref}`);
+      entry.kind = entry.kind ?? "event";
+      entry.note = `${entry.note ?? "unrecognized event from an older session"} — ack id ${entry.ref}`;
     }
     if (typeof this.s.enabled !== "boolean" || typeof this.s.retired !== "boolean" ||
         !Number.isInteger(this.s.errors) || this.s.errors < 0) throw new Error("Invalid persisted eyes state");
@@ -267,7 +267,7 @@ export class Eyes {
                 candidate = `${original}#${sequence++}`;
               }
               if (candidate !== original) {
-                described.note = described.note.split(original).join(candidate);
+                described.note = clip(described.note.split(original).join(candidate), MAX_NOTE_CHARS);
                 described.ref = candidate;
               }
             } else {
@@ -277,7 +277,7 @@ export class Eyes {
               let candidate;
               do { candidate = `event-${sequence++}`; } while (Object.entries(this.s.pending).some(([k, v]) => k !== e.key && (v.ref === candidate || `${v.kind}:${v.ref}` === `event:${candidate}`)));
               described.ref = candidate;
-              described.note = `${described.note} — ack id ${candidate}`;
+              described.note = clip(`${described.note} — ack id ${candidate}`, MAX_NOTE_CHARS);
             }
             this.s.pending[e.key] = { id: e.id, revision: e.revision, ...described };
           }

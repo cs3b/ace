@@ -3,7 +3,7 @@ import path from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { Eyes, EYES_ENTRY } from "./eyes.js";
-import { renderWake, renderStatus, renderProcessing, wakePresentation, statusPresentation, processingPresentation } from "./eyes-digest.js";
+import { clip, renderWake, renderStatus, renderProcessing, wakePresentation, statusPresentation, processingPresentation } from "./eyes-digest.js";
 
 const execute = promisify(execFile);
 export const EYES_BINDING = "ace-wake-eyes-binding";
@@ -257,7 +257,7 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
       else if (args.action === "ack") {
         const entry = eyes.ackByRef(args.id);
         const staleNote = entry?.stale ? " at the presented revision; a newer revision is pending and will re-report" : "";
-        text = `acknowledged ${entry?.ref ?? args.id}${staleNote}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`;
+        text = `acknowledged ${clip(entry?.ref ?? args.id, 64)}${staleNote}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`;
       }
       else if (args.action === "deadline") {
         if (typeof args.id !== "string" || !args.id.trim()) throw new Error("Deadline requires an operation id");
@@ -302,7 +302,7 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
           case "ack": {
             const entry = eyes.ackByRef(a);
             const staleNote = entry?.stale ? " at the presented revision; a newer revision is pending and will re-report" : "";
-            ctx.ui?.notify?.(`acknowledged ${entry?.ref ?? a}${staleNote}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`, "info");
+            ctx.ui?.notify?.(`acknowledged ${clip(entry?.ref ?? a, 64)}${staleNote}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`, "info");
             await eyes.tick(); break;
           }
           case "deadline":
