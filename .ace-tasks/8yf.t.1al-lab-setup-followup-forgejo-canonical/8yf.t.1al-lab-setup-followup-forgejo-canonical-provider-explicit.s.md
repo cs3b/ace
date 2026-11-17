@@ -62,10 +62,7 @@ implements → reviewer is the independent verifier (product review, PR gates)
    references; PR open with review verdict + formal approval; integrator gate
    recorded (ace-coworker gate) before merge.
 
-### BOUNDED ACCEPTANCE (host commission clarification 2026-11-16, supersedes
-### the blanket full-suite green gate — that gate was an overseer
-### over-addition, not a Captain requirement; recorded here to preserve
-### decision history)
+### BOUNDED ACCEPTANCE (host commission clarification 2026-11-16, supersedes the blanket full-suite green gate — that gate was an overseer over-addition, not a Captain requirement; recorded here to preserve decision history)
 
 For these configuration/documentation/deletion changes, acceptance uses:
 - EXECUTED candidate-versus-unchanged-baseline checks plus focused

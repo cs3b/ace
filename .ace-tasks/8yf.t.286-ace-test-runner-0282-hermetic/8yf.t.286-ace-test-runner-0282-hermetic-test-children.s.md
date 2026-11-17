@@ -21,8 +21,7 @@ Generic product defect candidate, commissioned SEPARATELY per host
 clarification on 8yf.t.1al (2026-11-16): the host diagnoses only actual
 installation defects; genuine generic runner defects are ACE product work.
 
-## Observed defect (REVISED per host factual correction 2026-11-16 — history:
-## the original worker hypothesis overstated the prohibition)
+## Observed defect (REVISED per host factual correction 2026-11-16 — history: the original worker hypothesis overstated the prohibition)
 
 The installed runner's hermetic fixture contract rejects AMBIENT preservation
 of `GEM_*` / `BUNDLE_*` keys (ace-test-runner 0.28.2 `EnvironmentPolicy`:

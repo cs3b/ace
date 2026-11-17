@@ -48,14 +48,14 @@ standing product workflow — same gate chain as release 8yf.t.7j0 (PR87):
    successor acceptance must reconcile the ace-lab line (land the 0.16.3
    source on main with provenance, or successor re-bump with provenance)
    — explicit remaining gate, decided at freeze time, no mutation now.
-3. Reviewer: full 3/2/10 rounds, executed pristine baseline comparison,
+4. Reviewer: full 3/2/10 rounds, executed pristine baseline comparison,
    fresh formal exact-head approval binding the measured PR head.
-4. Integrator: exact-head merge gate (provider enforcement), durable
+5. Integrator: exact-head merge gate (provider enforcement), durable
    evidence, outside project chain.
-5. Publisher: gem push continuation with a FRESH Captain OTP routed to
+6. Publisher: gem push continuation with a FRESH Captain OTP routed to
    this publisher step only (never to dead worker panes); durable
    release receipt.
-6. Post-publish: deployed-runtime proof remains the explicit final gate
+7. Post-publish: deployed-runtime proof remains the explicit final gate
    (original 8yf.t.1al recovery gate stays OPEN until actual deployed
    managed re-entry is proven).
 
