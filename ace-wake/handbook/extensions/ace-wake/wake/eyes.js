@@ -29,6 +29,20 @@ export class Eyes {
     this.s = structuredClone(snapshot || { enabled: false, retired: false, config: defaults,
       pending: {}, acknowledged: {}, deadlines: {}, breaker: null, errors: 0, window: null });
     this.s.config = validateConfig(this.s.config);
+    // Migrate legacy (pre-0.5.0) pending entries: they carry no descriptors,
+    // so no id form could ever address them and they would accumulate toward
+    // the retention breaker. Give each a unique synthetic ref and a note that
+    // names it, keeping the restored session operable without exposing hashes.
+    const takenRefs = new Set(Object.values(this.s.pending)
+      .filter((entry) => entry.ref !== undefined).flatMap((entry) => [entry.ref, `${entry.kind}:${entry.ref}`]));
+    let restored = 0;
+    for (const entry of Object.values(this.s.pending)) {
+      if (entry.ref !== undefined || entry.kind !== undefined) continue;
+      do { restored += 1; entry.ref = `restored-${restored}`; } while (takenRefs.has(entry.ref) || takenRefs.has(`event:${entry.ref}`));
+      takenRefs.add(entry.ref); takenRefs.add(`event:${entry.ref}`);
+      entry.kind = "event";
+      entry.note = `unrecognized event from an older session — ack id ${entry.ref}`;
+    }
     for (const key of ["pending", "acknowledged", "deadlines"])
       if (!this.s[key] || typeof this.s[key] !== "object" || Array.isArray(this.s[key])) throw new Error("Invalid persisted eyes state");
     if (typeof this.s.enabled !== "boolean" || typeof this.s.retired !== "boolean" ||
@@ -240,7 +254,25 @@ export class Eyes {
         }
         if (this.inflight && this.sent.size === 0) this.inflight = false;
         for (const e of result.events) {
-          if (this.s.acknowledged[e.key] !== e.revision) this.s.pending[e.key] = { id: e.id, revision: e.revision, ...describeEvent(e) };
+          if (this.s.acknowledged[e.key] !== e.revision) {
+            const described = describeEvent(e);
+            // Keep kind:ref unique across pending entries: a colliding second
+            // event gets a numbered ref (named in its note) so the kind:id
+            // form stays resolvable instead of dead-ending in ambiguity.
+            if (described.ref !== undefined) {
+              const original = described.ref;
+              let candidate = original;
+              let sequence = 2;
+              while (Object.entries(this.s.pending).some(([k, v]) => k !== e.key && (v.ref === candidate || `${v.kind}:${v.ref}` === `${described.kind}:${candidate}`))) {
+                candidate = `${original}#${sequence++}`;
+              }
+              if (candidate !== original) {
+                described.note = described.note.split(original).join(candidate);
+                described.ref = candidate;
+              }
+            }
+            this.s.pending[e.key] = { id: e.id, revision: e.revision, ...described };
+          }
         }
         observed = true;
       }
