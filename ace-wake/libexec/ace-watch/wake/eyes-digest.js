@@ -37,17 +37,27 @@ const TRUNCATION_MARKER = "… [ace-eyes: truncated]";
 /** Enforce the hard character bound, reserving room for the marker. */
 export function boundText(text, max = MAX_STATUS_CHARS) {
   const source = String(text ?? "");
-  return source.length <= max ? source : `${source.slice(0, Math.max(0, max - TRUNCATION_MARKER.length))}${TRUNCATION_MARKER}`;
+  if (Buffer.byteLength(source) <= max) return source;
+  const limit = Math.max(0, max - Buffer.byteLength(TRUNCATION_MARKER));
+  let prefix = "", used = 0;
+  for (const character of source) {
+    const bytes = Buffer.byteLength(character);
+    if (used + bytes > limit) break;
+    prefix += character; used += bytes;
+  }
+  return prefix + TRUNCATION_MARKER;
 }
 
 /** How many of `lines` land fully inside boundText's preserved prefix: a line
  * cut at the character bound no longer presents what it carries. */
 function fullyVisibleLines(lines, max = MAX_STATUS_CHARS) {
-  const limit = Math.max(0, max - TRUNCATION_MARKER.length);
+  const joined = lines.join("\n");
+  if (Buffer.byteLength(joined) <= max) return lines.length;
+  const limit = Math.max(0, max - Buffer.byteLength(TRUNCATION_MARKER));
   let used = 0;
   let count = 0;
   for (const line of lines) {
-    const add = line.length + (count > 0 ? 1 : 0);
+    const add = Buffer.byteLength(line) + (count > 0 ? 1 : 0);
     if (used + add > limit) break;
     used += add;
     count += 1;
@@ -193,6 +203,8 @@ export function describeEntry(entry) {
 
 function nextAction(entry) {
   switch (entry.kind) {
+    case "source-health":
+      return "inspect ace-overseer observe for this source; repair at its owner before accepting work";
     case "report":
       return "run ace_eyes action process-reports to adopt completed reports and acknowledge them";
     case "question":

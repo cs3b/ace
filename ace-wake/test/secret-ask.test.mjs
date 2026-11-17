@@ -4,10 +4,10 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-import { armPendingAskWatches, requestsDirFor } from "../handbook/extensions/ace-wake/wake/ask-bridge.js";
-import { WakeDispatcher } from "../handbook/extensions/ace-wake/wake/wake-dispatcher.js";
-import { WakeRegistry } from "../handbook/extensions/ace-wake/wake/wake-registry.js";
-import { createWatchPort, nodeReadFn, nodeStatFn, nodeStatfsFn, nodeWatchFactory } from "../handbook/extensions/ace-wake/wake/watch-subscription.js";
+import { armPendingAskWatches, requestsDirFor } from "../libexec/ace-watch/wake/ask-bridge.js";
+import { WakeDispatcher } from "../libexec/ace-watch/wake/wake-dispatcher.js";
+import { WakeRegistry } from "../libexec/ace-watch/wake/wake-registry.js";
+import { createWatchPort, nodeReadFn, nodeStatFn, nodeStatfsFn, nodeWatchFactory } from "../libexec/ace-watch/wake/watch-subscription.js";
 import { createFakeHost } from "./fake-pi-host.mjs";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));

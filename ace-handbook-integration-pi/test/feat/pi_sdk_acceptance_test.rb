@@ -4,20 +4,16 @@ require "open3"
 require "ace/wake"
 require_relative "../test_helper"
 
-# Installed-extension acceptance: the ace-wake extension ships from the
-# ace-wake asset package (handbook/extensions/ace-wake) and projects into
-# .pi/extensions through the pi manifest (extensions_dir +
-# extensions_package). This target proves the deployable artifact — the
-# published ace-wake extension entrypoint, not the test source tree —
-# wakes agents through the real Pi SDK runtime by running the JavaScript
-# acceptance suite against it (no external timer or service).
+# Candidate projection and real Pi SDK acceptance with an offline scripted provider.
+# This exercises the package payload and CLI boundary without a live Lab agent
+# or paid model. Installed release acceptance remains a separate deployment gate.
 class Ace::Handbook::Integration::PiSdkAcceptanceTest < Minitest::Test
   def test_extension_artifact_wakes_agents_through_real_pi_runtime
     skip "node is not installed" unless node_bin
     pi_root = pi_package_root
     skip "pi-coding-agent package not found (install the pi CLI)" unless pi_root
     assert File.file?(extension_entry),
-      "the published ace-wake entrypoint is missing at #{extension_entry}"
+      "the candidate ace-wake entrypoint is missing at #{extension_entry}"
 
     Dir.mktmpdir do |tmpdir|
       project_root = File.join(tmpdir, "project")
@@ -42,7 +38,8 @@ class Ace::Handbook::Integration::PiSdkAcceptanceTest < Minitest::Test
         "pi sync must project the ace-wake entrypoint into .pi/extensions"
 
       stdout, stderr, status = Open3.capture3(
-        { "PI_PKG_ROOT" => pi_root, "EXT_PATH" => extension_entry },
+        { "PI_PKG_ROOT" => pi_root, "EXT_PATH" => extension_entry,
+          "ACE_WATCH_EXECUTABLE" => File.join(ace_wake_package_root, "exe/ace-watch") },
         node_bin, "--test", acceptance_target
       )
       assert status.success?, "ace-wake acceptance failed:\n#{stdout}\n#{stderr}"
@@ -57,13 +54,12 @@ class Ace::Handbook::Integration::PiSdkAcceptanceTest < Minitest::Test
   end
 
   def extension_entry
-    File.join(Ace::Wake.extension_root, "index.js")
+    File.join(ace_wake_package_root, "handbook/extensions/ace-wake/index.js")
   end
 
   def ace_wake_package_root
-    # extension_root is <pkg>/handbook/extensions/ace-wake — three levels
-    # up is the package root (two levels reach only <pkg>/handbook).
-    File.expand_path("../../..", Ace::Wake.extension_root)
+    # Test the candidate sibling package, independently of the operational runtime.
+    File.expand_path("../../../ace-wake", __dir__)
   end
 
   def acceptance_target

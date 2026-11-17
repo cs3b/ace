@@ -4,8 +4,8 @@ import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { describe, it } from "node:test";
 
-import { ASK_REQUEST_SCHEMA, armPendingAskWatches, requestsDirFor } from "../handbook/extensions/ace-wake/wake/ask-bridge.js";
-import { createWatchPort, nodeReadFn, nodeStatFn, nodeStatfsFn, nodeWatchFactory } from "../handbook/extensions/ace-wake/wake/watch-subscription.js";
+import { ASK_REQUEST_SCHEMA, armPendingAskWatches, requestsDirFor } from "../libexec/ace-watch/wake/ask-bridge.js";
+import { createWatchPort, nodeReadFn, nodeStatFn, nodeStatfsFn, nodeWatchFactory } from "../libexec/ace-watch/wake/watch-subscription.js";
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

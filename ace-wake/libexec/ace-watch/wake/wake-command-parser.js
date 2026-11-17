@@ -74,7 +74,7 @@ function usage(kind) {
  * @param {string} raw
  * @returns {Array<{text: string, quoted: boolean}>}
  */
-function tokenize(raw) {
+export function tokenize(raw) {
   const tokens = [];
   let index = 0;
   while (index < raw.length) {

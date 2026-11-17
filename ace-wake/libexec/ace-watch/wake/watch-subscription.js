@@ -153,7 +153,11 @@ export function createWatchPort({ watchFactory, statFn, readFn = nodeReadFn, bas
       // created between the proof and this recomputation stays a change
       // (the scheduled reconcile below delivers it).
       const provenAbsent = new Set(watchers.filter((each) => each.watchPath !== each.path).map((each) => each.path));
-      const fingerprint = aggregateFingerprint(paths, canonicalPath, provenAbsent);
+      const current = aggregateFingerprint(paths, canonicalPath, provenAbsent);
+      const restored = typeof definition.baseline === "string" ? segmentMap(definition.baseline) : null;
+      const fingerprint = restored
+        ? serializeSegments(paths.map(target => [target, restored.get(target) ?? ABSENT_SEGMENT]))
+        : current;
 
       active.set(definition.name, {
         watchers,
@@ -172,6 +176,8 @@ export function createWatchPort({ watchFactory, statFn, readFn = nodeReadFn, bas
       ensurePollTimer();
       return canonicalPath;
     },
+
+    baseline(name) { return active.get(name)?.fingerprint; },
 
     stop(name) {
       stopExisting(name);
@@ -670,26 +676,14 @@ export function createWatchPort({ watchFactory, statFn, readFn = nodeReadFn, bas
     }
     entry.watchers = remaining;
     entry.paths = remaining.map((each) => each.path);
-    // The `=` terminator makes the prefix match the segment of exactly this
-    // target, never a target whose path merely extends it.
-    const droppedPrefix = `${target}=`;
-    entry.fingerprint = withoutSegment(entry.fingerprint, droppedPrefix);
-    entry.previousFingerprint = withoutSegment(entry.previousFingerprint, droppedPrefix);
+    entry.fingerprint = withoutSegment(entry.fingerprint, target);
+    entry.previousFingerprint = withoutSegment(entry.previousFingerprint, target);
   }
 
-  /**
-   * Remove one target's `path=fingerprint` segment from an aggregate
-   * fingerprint string, keeping every other segment verbatim.
-   *
-   * @param {string} fingerprint
-   * @param {string} segmentPrefix The exact `path=` prefix of the removed target.
-   * @returns {string}
-   */
-  function withoutSegment(fingerprint, segmentPrefix) {
-    return fingerprint
-      .split("|")
-      .filter((segment) => !segment.startsWith(segmentPrefix))
-      .join("|");
+  function withoutSegment(fingerprint, target) {
+    const segments = segmentMap(fingerprint);
+    segments.delete(target);
+    return serializeSegments(segments);
   }
 
   /**
@@ -720,22 +714,19 @@ export function createWatchPort({ watchFactory, statFn, readFn = nodeReadFn, bas
    * @returns {string}
    */
   function aggregateFingerprint(paths, primaryPath, forcedAbsent) {
-    return [...paths]
-      .sort()
-      .map((path) => {
+    return serializeSegments([...paths].map((path) => {
         if (forcedAbsent?.has(path)) {
-          return `${path}=${ABSENT_SEGMENT}`;
+          return [path, ABSENT_SEGMENT];
         }
         if (path === primaryPath) {
-          return `${path}=${fingerprintOf(statFn(path), readFn(path))}`;
+          return [path, fingerprintOf(statFn(path), readFn(path))];
         }
         try {
-          return `${path}=${fingerprintOf(statFn(path), readFn(path))}`;
+          return [path, fingerprintOf(statFn(path), readFn(path))];
         } catch {
-          return `${path}=${ABSENT_SEGMENT}`;
+          return [path, ABSENT_SEGMENT];
         }
-      })
-      .join("|");
+      }));
   }
 
   /**
@@ -814,17 +805,19 @@ export function nodeStatfsFn(path) {
   return { type: stats.type };
 }
 
-/**
- * Split an aggregate fingerprint into its per-target `path=signature` map.
- *
- * @param {string} fingerprint
- * @returns {Map<string, string>}
- */
+// JSON tuples preserve arbitrary filenames without delimiter ambiguity.
 function segmentMap(fingerprint) {
-  return new Map(fingerprint.split("|").map((segment) => {
-    const at = segment.indexOf("=");
-    return [segment.slice(0, at), segment.slice(at + 1)];
-  }));
+  return new Map(JSON.parse(fingerprint));
+}
+
+function serializeSegments(segments) {
+  return JSON.stringify([...segments].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+}
+
+export function updateWatchBaseline(baseline, deltas) {
+  const segments = baseline ? segmentMap(baseline) : new Map();
+  for (const row of deltas) segments.set(row.path, row.after);
+  return serializeSegments(segments);
 }
 
 /**
