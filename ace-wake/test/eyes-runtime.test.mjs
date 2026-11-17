@@ -787,3 +787,37 @@ it("operator /eyes status and /eyes ack command paths render the same honest dig
     assert.match(note.message, /^acknowledged q1; 0 pending change\(s\) remain/);
   } finally { await session.shutdown(); fs.rmSync(dir, {recursive: true, force: true}); }
 });
+
+it("an operator /eyes status never authorizes a model ack of an unseen revision (round-10 exploit)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ace-eyes-operator-guard-"));
+  const host = createFakeHost(), tools = new Map();
+  host.pi.registerTool = tool => tools.set(tool.name, tool);
+  let rows = [{ key: "a".repeat(64), revision: "b".repeat(64), id: "a".repeat(64),
+    type: "task", source_id: "t1", status: "pending" }];
+  const session = await startSession(host, {eyes: {
+    now: host.clock.now, schedule: host.setIntervalFn, cancel: host.clearIntervalFn,
+    observe: async () => ({schema: "ace.hitl.observation/v1", events: rows,
+      sources: {tasks: {status: "ok"}}}),
+  }});
+  try {
+    const file = path.join(dir, "eyes.json"); fs.writeFileSync(file, "{}");
+    const call = (args) => tools.get("ace_eyes").execute("call", args, null, null, host.commandContext);
+    await call({action: "start", configPath: file});
+    host.clock.advance(30000); await flush();
+    await session.emit("message_start", {message: {role: "user", content: host.sends[0].text}});
+    await session.settle();
+    // A newer UNDELIVERED revision arrives; the model has only seen b.
+    host.setIdle(false);
+    rows = [{...rows[0], revision: "c".repeat(64), status: "failed"}];
+    host.clock.advance(30000); await flush(); await session.settle();
+    // The operator views status: the notification shows c but must not stamp it.
+    await host.runCommand("eyes", "status");
+    const ack = await call({action: "ack", id: "task:t1"});
+    assert.match(ack.content[0].text, /acknowledged t1 at the presented revision; a newer revision is pending and will re-report/);
+    assert.equal(ack.details.pending, 1);
+    // The operator's own /eyes ack acts under explicit human authority.
+    await host.runCommand("eyes", "ack t1");
+    const note = host.notifications.at(-1);
+    assert.match(note.message, /^acknowledged t1; 0 pending change\(s\) remain/);
+  } finally { await session.shutdown(); fs.rmSync(dir, {recursive: true, force: true}); }
+});

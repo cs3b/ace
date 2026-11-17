@@ -159,7 +159,12 @@ export class Eyes {
    * entry's non-hash persisted id is accepted as a last resort. Ambiguity and
    * unknown ids are refused without side effects, and an ambiguous id names
    * its bounded candidates instead of advising the form that was refused. */
-  ackByRef(ref) {
+  /** Resolve a short id to exactly one pending event and acknowledge it.
+   * Model-facing paths (ace_eyes tool) require the revision to have been
+   * presented this session and hold stale views to the presented revision.
+   * The operator /eyes ack command runs under explicit human authority: it
+   * acknowledges the current pending revision the operator just viewed. */
+  ackByRef(ref, { presentationRequired = true } = {}) {
     if (typeof ref !== "string" || !ref.trim()) throw new Error("Ack requires a pending event id from ace_eyes status");
     const wanted = ref.trim();
     const candidates = Object.entries(this.s.pending).filter(([, value]) =>
@@ -177,18 +182,22 @@ export class Eyes {
       throw new Error(`Ambiguous id ${clip(wanted, 64)} matches ${candidates.length} pending events — ${named.join(" | ")}${more}; ${advice}`);
     }
     const [key, value] = candidates[0];
-    const presented = this.presented.get(key);
-    if (presented === undefined) {
-      throw new Error(`No revision of ${clip(wanted, 64)} was presented in this session; run ace_eyes action status for the current note, then ack`);
-    }
+    if (presentationRequired) {
+      const presented = this.presented.get(key);
+      if (presented === undefined) {
+        throw new Error(`No revision of ${clip(wanted, 64)} was presented in this session; run ace_eyes action status for the current note, then ack`);
+      }
+      // The stale branch requires pending to be NEWER than presented: revisions
+    // only advance (observed revisions overwrite, acknowledged suppress older).
     if (presented !== value.revision) {
-      // Stale view: acknowledge exactly the presented revision and keep the
-      // newer unseen revision pending so it re-reports on the next delivery.
-      this.s.acknowledged[key] = presented;
-      this.sent.delete(key);
-      this.inflight = this.sent.size > 0;
-      this.persist();
-      return { ...value, stale: true };
+        // Stale view: acknowledge exactly the presented revision and keep the
+        // newer unseen revision pending so it re-reports on the next delivery.
+        this.s.acknowledged[key] = presented;
+        this.sent.delete(key);
+        this.inflight = this.sent.size > 0;
+        this.persist();
+        return { ...value, stale: true };
+      }
     }
     this.ack(key, value.revision);
     return { ...value };
