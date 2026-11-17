@@ -9,10 +9,28 @@ require "ace/wake"
 # import relative modules and node builtins — a bare npm import would
 # break the deployed extension at load time.
 class ExtensionImportsTest < Minitest::Test
-  IMPORT_PATTERN = /import\s+[^"']*["']([^"']+)["']|import\s+["']([^"']+)["']|export\s+[^"']*from\s+["']([^"']+)["']/.freeze
+  IMPORT_PATTERN = /^\s*import\s+[^"']*["']([^"']+)["']|^\s*import\s+["']([^"']+)["']|^\s*export\s+(?:\*|\{[^}]*\})\s+from\s+["']([^"']+)["']/.freeze
+
+  def test_installable_gem_contains_the_cli_and_shared_runtime_with_readiness_owner
+    root = File.expand_path("..", __dir__)
+    spec = Dir.chdir(root) { Gem::Specification.load(File.join(root, "ace-wake.gemspec")) }
+    assert_includes spec.executables, "ace-watch"
+    %w[exe/ace-watch lib/ace/wake/cli.rb lib/ace/wake/actor_store.rb
+      libexec/ace-watch/command.js libexec/ace-watch/runner.js
+      libexec/ace-watch/package.json libexec/ace-watch/wake/eyes.js
+      handbook/extensions/ace-wake/index.js].each do |path|
+      assert_includes spec.files, path, "missing installed payload: #{path}"
+    end
+    owner = spec.runtime_dependencies.find { |dependency| dependency.name == "ace-overseer" }
+    refute_nil owner
+    refute owner.match?("ace-overseer", "0.31.4"), "old session-only readiness cannot verify the new actor owner"
+    assert owner.match?("ace-overseer", "0.31.5")
+  end
 
   def test_shipped_javascript_imports_only_relative_modules_and_node_builtins
-    files = Dir.glob(File.join(Ace::Wake.extension_root, "**", "*.js")).sort
+    files = [Ace::Wake.extension_root, Ace::Wake.runtime_root].flat_map do |root|
+      Dir.glob(File.join(root, "**", "*.js"))
+    end.sort
     refute_empty files, "extension sources not found under #{Ace::Wake.extension_root}"
 
     offenders = files.flat_map do |file|

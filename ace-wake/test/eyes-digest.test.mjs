@@ -13,7 +13,7 @@ import {
   renderWake,
   statusPresentation,
   wakePresentation,
-} from "../handbook/extensions/ace-wake/wake/eyes-digest.js";
+} from "../libexec/ace-watch/wake/eyes-digest.js";
 
 const NO_HASH = /[a-f0-9]{40,}/;
 
@@ -321,7 +321,7 @@ describe("boundText", () => {
   it("returns short text unchanged and truncates with a marker", () => {
     assert.equal(boundText("hello"), "hello");
     const long = boundText("y".repeat(MAX_STATUS_CHARS + 100));
-    assert.equal(long.length, MAX_STATUS_CHARS);
+    assert.equal(Buffer.byteLength(long), MAX_STATUS_CHARS);
     assert.ok(long.endsWith("[ace-eyes: truncated]"));
   });
 });

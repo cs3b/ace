@@ -61,6 +61,8 @@ module Ace
             [stat.dev, stat.ino, stat.size, stat.mtime] == [again.dev, again.ino, again.size, again.mtime]
           return false unless header["cwd"] == root && header["id"].to_s.downcase == before.fetch("session_id").downcase
 
+          branch, core_still_current = core_branch(branch, root, stat.uid)
+
           eye = branch.reverse.find { |entry| entry["type"] == "custom" && entry["customType"] == EyesEvidence::ENTRY }
           pid = eye&.dig("data", "observerEvidence", "process", "pid")
           return false unless pid.is_a?(Integer) && pid.positive? && foreground?(executor, pane, pid)
@@ -72,7 +74,7 @@ module Ace
           return false unless @identity.capture(pid) == process && foreground?(executor, pane, pid) && pane_binding(executor, pane) == before
           final = file.stat
           named = File.lstat(path)
-          named.file? && !named.symlink? &&
+          (!core_still_current || core_still_current.call) && named.file? && !named.symlink? &&
             [stat.dev, stat.ino, stat.size, stat.mtime] == [final.dev, final.ino, final.size, final.mtime] &&
             [stat.dev, stat.ino] == [named.dev, named.ino]
         rescue Ace::Herdr::ExecutorError, SystemCallError, IOError, JSON::ParserError, ArgumentError, TypeError, KeyError
@@ -82,6 +84,60 @@ module Ace
         end
 
         private
+
+        # New adapters persist a binding only. Read the wake owner's current
+        # checkpoint for readiness; never keep a second mutable session snapshot.
+        # Legacy sessions remain readable until their host-controlled cutover.
+        def core_branch(branch, root, uid)
+          entry = branch.reverse.find { |row| row["customType"] == EyesEvidence::BINDING }
+          binding = entry&.fetch("data", nil)
+          return [branch, nil] unless entry
+          raise ArgumentError, "invalid wake binding" unless binding.is_a?(Hash)
+          return [branch, nil] unless binding.key?("statePath")
+
+          actor = binding.fetch("actor")
+          raise ArgumentError, "invalid actor binding" unless actor.is_a?(String) && actor.match?(/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\z/)
+          expected = File.join(root, ".ace-local/wake", actor, "state.json")
+          raise ArgumentError, "foreign actor state" unless binding["ownerCwd"] == root && binding["statePath"] == expected
+          %W[#{root}/.ace-local/wake #{root}/.ace-local/wake/#{actor}].each do |directory|
+            st = File.lstat(directory)
+            raise ArgumentError, "unsafe actor directory" unless st.directory? && !st.symlink? && st.uid == uid && (st.mode & 0o077).zero?
+          end
+          state, stat = File.open(expected, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+            st = file.stat
+            raise ArgumentError, "unsafe actor state" unless st.file? && st.uid == uid && (st.mode & 0o077).zero? && st.size <= 16 * 1024 * 1024
+            [JSON.parse(file.read, max_nesting: 64, allow_duplicate_key: false), st]
+          end
+          raise ArgumentError, "actor owner mismatch" unless state.is_a?(Hash) && state["schema"] == "ace.wake.actor/v1" && state["actor"] == actor && state["cwd"] == root
+          raise ArgumentError, "invalid actor checkpoints" unless %w[targets runner observerEvidence eyes].all? { |key| state[key].is_a?(Hash) }
+          target = state.fetch("targets").fetch(binding.fetch("target"))
+          raise ArgumentError, "invalid delivery target" unless target.is_a?(Hash) && target["process"].is_a?(Hash)
+          identity = target.fetch("process")
+          raise ArgumentError, "adapter process mismatch" unless binding["process"] == {"pid" => identity["pid"], "startedAt" => identity["started_at"]}
+          runner = state.fetch("runner")
+          raise ArgumentError, "wake runner is not live" unless same_runner?(runner, uid)
+          evidence = state.fetch("observerEvidence")
+          raise ArgumentError, "invalid source health" unless evidence["sources"].is_a?(Hash) && evidence["sources"].values.all? { |value| value.is_a?(Hash) }
+          sources = evidence.fetch("sources").transform_values { |source| source.fetch("status") }
+          data = state.fetch("eyes").slice("enabled", "retired", "breaker", "errors", "config")
+          data["ownerCwd"] = root
+          data["observerEvidence"] = {"process" => binding.fetch("process"),
+            "observedAt" => evidence.fetch("observedAt"), "sources" => sources}
+          snapshot = {"type" => "custom", "customType" => EyesEvidence::ENTRY, "data" => data}
+          still_current = lambda do
+            current = File.lstat(expected)
+            current.file? && !current.symlink? &&
+              [current.dev, current.ino, current.size, current.mtime] == [stat.dev, stat.ino, stat.size, stat.mtime] &&
+              same_runner?(runner, uid)
+          end
+          [branch + [snapshot], still_current]
+        end
+
+        def same_runner?(runner, uid)
+          captured = @identity.capture(runner.fetch("pid"))
+          captured && captured["uid"] == uid &&
+            captured.slice("pid", "uid", "started_at") == runner.slice("pid", "uid", "started_at")
+        end
 
         def pane_binding(executor, pane)
           json = executor.pane_get(pane).parsed_json
@@ -128,7 +184,7 @@ module Ace
             result["message"]["content"] = prompt if matched
           elsif entry["type"] == "custom" && entry["data"].is_a?(Hash)
             keys = case entry["customType"]
-            when EyesEvidence::BINDING then %w[ownerCwd process]
+            when EyesEvidence::BINDING then %w[ownerCwd process actor statePath target]
             when EyesEvidence::ENTRY then %w[ownerCwd enabled retired breaker errors config observerEvidence]
             else []
             end
