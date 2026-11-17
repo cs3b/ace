@@ -39,7 +39,7 @@ Gem::Specification.new do |spec|
 
   # Runtime dependencies
   spec.add_dependency "ace-support-fs", "~> 0.3"
-  spec.add_dependency "ace-support-cli", "~> 0.6"
+  spec.add_dependency "ace-support-cli", "~> 0.6", ">= 0.6.10"
   spec.add_dependency "ace-support-core", "~> 0.31"
   spec.add_dependency "ace-support-config", "~> 0.18"
   spec.add_dependency "ace-support-test-helpers", "~> 0.14"
