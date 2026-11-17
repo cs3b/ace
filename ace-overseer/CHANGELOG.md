@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.4] - 2026-11-17
+
 ### Fixed
 
 - Eyes readiness no longer permanently refuses a coordinator session when a wake (or any queued user turn) is injected before the first assistant completion: the branch scan continues past an intervening user turn and readiness then requires a later completed assistant turn plus a binding-known healthy snapshot (recovery semantics); without that later proof the scan stays fail-closed and assistant errors during initialization are still rejected.
