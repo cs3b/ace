@@ -7,6 +7,88 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-11-16
+
+### Fixed
+
+- Create fresh HITL event roots PRIVATE 0700 at creation time: `HitlManager.ensure_root_dir` now builds the root with a umask-proof `mkdir_p mode: 0o700` + explicit `chmod 0700` instead of the umask-derived default (`0777 & ~umask`, 0755 under umask 022), so new-worktree event roots are never world-traversable. Existing roots stay untouched (no recursion, no mode flips).
+
+## [0.27.0] - 2026-11-12
+
+### Changed
+
+- Close applied decisions with an atomic lesson and expose consistent semantic report revisions.
+- Include the recipient in semantic observation for cross-project ownership filtering.
+
+
+## [0.26.0] - 2026-11-12
+
+### Added
+
+- Expose canonical local case cancellation through `cancel --case --reason`, preserving audited reasons and idempotence without fabricating human answers or contacting relay services.
+
+## [0.25.1] - 2026-11-10
+
+### Fixed
+
+- Share strict recipient selection between observation and report acceptance; preserve observation owner identity across worktrees.
+
+## [0.25.0] - 2026-10-30
+
+### Fixed (review rounds 3/3b + re-review R2)
+
+- Case writes are crash-atomic under a stable sidecar lock (`<case>.lock`)
+  through the shared `Molecules::CaseFileWriter`: every writer path (reply,
+  suggestion, lesson, lifecycle, field updates, delivery persistence,
+  resume notes) holds the sidecar across tmp+fsync+rename — the
+  flock+rename lost-update race, the in-place `truncate(0)` field update
+  (a killed process could zero the case and lose the answer; SIGKILL
+  regression test added), and unlocked writer paths are closed. Terminal
+  cases (closed/cancelled) refuse new answers, suggestions and lessons;
+  history capture is section-scoped; `history --format table`/`--quiet`
+  are real. Case files are created 0600 and every tmp write
+  is 0600 before rename; corrupt-file parses refuse with a named error
+  (Psych::Exception aligned across paths).
+
+### Added
+
+- `ace-hitl lesson` + `HitlManager#add_lesson` and `ace-hitl history` +
+  `#decision_history` (task 8xs.t.pu0.c): learning from real decisions — one
+  Lesson section per case citing exact question/suggestion/decision
+  revisions (idempotent, never overwriting history, requiring a suggestion
+  to compare against), and a citable, scope-local, secret-free decision
+  history for the next suggestion.
+
+- `ace-hitl suggest` and `HitlManager#add_suggestion` (task 8xs.t.pu0.b): the
+  Second Captain's marked advisory proposal — own section before the Answer
+  (survives answer rewrites), author/rationale/grounds recorded, one per case
+  (identical repeat = duplicate), refused on answered or secret cases, never
+  an answer or approval.
+
+- `ace-hitl ask --secret` (task 8xs.t.pu0.9): the expected answer (e.g. an
+  OTP) is marked secret AT CREATION — no title heuristics; the case carries
+  `secret: true` and the armed wake request flags the bridge to wake with the
+  case reference only, never the value.
+
+- Case lifecycle (task 8xs.t.pu0.6): `ace-hitl apply CASE --ref OWNER_REF`
+  records the applied effect with its owner reference (idempotent per
+  reference, conflicting references rejected), `ace-hitl close CASE` is
+  terminal only after the applied proof (duplicate no-op, closed cases never
+  re-open), `cancel_case` terminates without application, and
+  `ace-hitl sweep [--apply]` lists/removes ONLY the ask-wake request
+  leftovers of terminally closed/cancelled cases — active cases, unknown
+  ids and the canonical decision history are always preserved. Lifecycle
+  state lives in the canonical case file (receipt pending/received,
+  application pending/applied/closed/cancelled); transitions are locked and
+  conflict-rejecting.
+
+- `ace-hitl reply CASE_ID --stdin` (task 8xs.t.pu0.5): receiver-side answer
+  delivery on the owner's machine. Output carries only the case and its state
+  (`received`/`duplicate`); the reference must be the exact case id (no
+  shortcut/latest resolution), identical redelivery is idempotent without a
+  rewrite, a conflicting answer never overwrites the decision, and empty
+  answers/reports/unknown references fail as explicit non-deliveries.
+
 ## [0.24.3] - 2026-10-29
 
 ### Fixed

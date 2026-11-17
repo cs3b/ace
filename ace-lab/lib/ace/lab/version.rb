@@ -2,6 +2,6 @@
 
 module Ace
   module Lab
-    VERSION = "0.13.1"
+    VERSION = "0.16.3"
   end
 end

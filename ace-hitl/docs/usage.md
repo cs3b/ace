@@ -326,8 +326,13 @@ HITL event 8xhkep sent through 1 route(s):
 8xhkep
 ```
 
-The final stdout line is always the bare case id. ask never blocks and never
-polls, carries no urgency language, and has no asker-side timeouts — the
+The final stdout line is always the bare case id. `--secret` marks the
+EXPECTED answer as a secret (e.g. an OTP) at creation — the armed wake then
+carries the CASE REFERENCE ONLY (the value never passes through the model;
+the executor reads it from the case file through its secure channel), and a
+rejected or expired secret answer needs a NEW case, never a replay. ask
+never blocks and never polls, carries no urgency language, and has no
+asker-side timeouts — the
 Captain replies whenever he wants. The answer is delivered TO the agent as
 an ace-wake wake carrying the answer content (see the ace-wake README's ask
 bridge contract); on wake, the agent acts immediately.
@@ -338,6 +343,102 @@ stderr warning notes that delivery is unconfirmed; confirmation is
 asynchronous). Exit 1 only for genuine rejects (a route refusing the
 frame, or a concrete configuration error); no wake request is dropped for
 a rejected ask.
+
+## Reply
+
+`ace-hitl reply CASE_ID --stdin` (task 8xs.t.pu0.5) is the receiver-side
+half of answer delivery: the transport (Hermes) runs it ON THE OWNER'S
+MACHINE, in the owner's directory, with the answer text on stdin — never
+as a shell command or an argv element:
+
+```bash
+echo "Proceed with batch 2" | ace-hitl reply 8xhkep --stdin
+{"case":"8xhkep","state":"received"}
+```
+
+- The output names ONLY the case and its state: `received`, or `duplicate`
+  when the identical answer is redelivered (idempotent — the case file is
+  never rewritten). Success means ace-hitl confirmed the DURABLE write; a
+  reply frame sitting in a transport is not delivery.
+- The reference must be the case's EXACT id from the ask — no shortcut or
+  latest-match resolution, so a reply can never land in a foreign case on
+  collision.
+- Every failure is an explicit non-delivery with no side effects: an empty
+  answer, a report instead of a question, a conflicting (different)
+  answer — a reply never overwrites a human decision — or an unknown
+  reference all exit 1 without writing.
+- The receiver does not need to be running: the answered case file is the
+  durable record; the armed ask wake consumes the change whenever the
+  asking session returns.
+
+## Suggest (Second Captain)
+
+`ace-hitl suggest CASE_ID --by AUTHOR --text ... --rationale ... [--refs a,b]`
+(task 8xs.t.pu0.b): the advisory Second Captain's MARKED proposal — its own
+`## Suggestion` section in the exact case, with author, timestamp, grounds,
+proposal and rationale, inserted BEFORE the `## Answer` section so an answer
+rewrite can never remove it. It is not an Answer, never satisfies a gate,
+and never acts in the human's name: the human decision always outranks it.
+
+- One proposal per case: an identical repeat reports `duplicate` (no-op); a
+  different second proposal is refused.
+- A case the human already answered refuses the suggestion ("discard the
+  late suggestion") without writing; a case marked `secret` (OTP) is never
+  delegated to the advisor.
+- Shortcuts/unknown ids are refused exactly like `reply`.
+
+## Lesson & History (Second Captain learning)
+
+`ace-hitl lesson CASE_ID --by AGENT --relation accepted|rejected|modified
+--takeaway ...` (task 8xs.t.pu0.c): after the human answers a case that
+carried a suggestion, the advisory agent writes ONE `## Lesson` section at
+the same case — its comparison takeaway with references to the exact
+question/suggestion/decision revisions, its own author and time. The lesson
+never overwrites the question, suggestion or decision, never changes the
+answer's author, and reprocessing is idempotent (an identical repeat is a
+`duplicate`; a second different lesson is refused). A case without a
+suggestion has nothing to compare — refused, never a fabricated agreement.
+
+`ace-hitl history [--scope current] [--limit N]`: the citable decision
+history for the NEXT suggestion — answered, NON-SECRET question cases of
+this scope, each row with its checkable references (case id, suggestion,
+decision, lesson+relation). Secret/OTP cases are filtered out before
+anything reaches a model; there is no embedding store, decision index, or
+corpus copy — HITL stays the single source, and the wider lab overseer's
+access is not a license to share other projects' history.
+
+## Case lifecycle
+
+The canonical case file carries the whole lifecycle (task 8xs.t.pu0.6) —
+there is no second registry:
+
+- receipt: `pending` → `received` (the answer was durably delivered);
+- application: `pending` → `applied` → `closed`, or `cancelled` (terminal
+  without application). Reports stay `recorded` — they never await an
+  answer or application.
+
+```bash
+ace-hitl apply 8xhkep --ref pr:398   # the effect owner reference verified by the consumer
+ace-hitl close 8xhkep                # terminal, only after the applied proof
+ace-hitl sweep                       # list transport leftovers of terminal cases
+ace-hitl sweep --apply               # remove ONLY the proven leftovers
+```
+
+Exactly-once belongs to the EFFECT, not the notification count: after a
+crash between effect and `applied`, the consumer first re-checks the effect
+at its owner (PR/release/assignment); an undecidable outcome is an explicit
+reconciliation block, never a blind retry. Re-applying the same effect
+reference is a no-op (`duplicate`); a different reference for an applied
+case is a conflict. A duplicate close is a no-op. A late different answer
+was already rejected at delivery, and a closed case never re-opens — an
+explicit decision change needs a NEW case.
+
+`ace-hitl sweep` qualifies the ask-wake request files against the canonical
+cases: deletion candidates are ONLY requests whose case is terminally
+`closed` or `cancelled`. Active cases (pending/received/applied), unknown
+ids, unparseable requests and the canonical decision history (including the
+history Second Captain learns from) are always preserved; without `--apply`
+the command only lists.
 
 ## Lifecycle event names
 

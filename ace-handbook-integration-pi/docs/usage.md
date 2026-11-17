@@ -1,6 +1,6 @@
 # ace-handbook-integration-pi Usage
 
-PI provider integration: canonical ACE skills project to `.pi/skills`, prompt templates to `.pi/prompts`, and the bundled **ace-wake** extension to `.pi/extensions` -- all via `ace-handbook sync --provider pi`.
+PI provider integration: canonical ACE skills project to `.pi/skills`, prompt templates to `.pi/prompts`, and the **ace-wake** extension (shipped by the `ace-wake` asset package; this package declares `extensions_package: ace-wake`) to `.pi/extensions` -- all via `ace-handbook sync --provider pi`.
 
 This package owns no task, assignment, or queue state. The ace-wake timers/watch
 are a local in-process utility: no cron, daemon, or delivery-queue engine.
@@ -55,7 +55,7 @@ Pi's `sendUserMessage` returns before delivery resolves, and some refusals (no m
 
 The `/continue-work` prompt template (`.pi/prompts/continue-work.md`) is the resume prompt for a pi overseer session. It runs on two triggers: a report notification woke the session, or the session restarted. In both cases it:
 
-1. reads real state — `_overseer` tasks (`ace-task --in _overseer list`), `ace-assign` assignments under `.ace-local/assign/`, and project truth (`ace-task list`, `ace-overseer status`, `ace-git-worktree list`, `git status --short`);
+1. reads real state — `_overseer` tasks (`ace-task list --in _overseer`), `ace-assign` assignments under `.ace-local/assign/`, and project truth (`ace-task list`, `ace-overseer status`, `ace-git-worktree list`, `git status --short`);
 2. processes reports through `ace-overseer process-reports` (dedup by event state — delivery repetition is never work repetition);
 3. continues the SAME commissioned process via `ace-overseer work-on` / `ace-overseer handoff`.
 
@@ -81,6 +81,12 @@ ace-handbook sync --provider pi
 Projects skills, prompts, and the extension in one pass. The extension projection records a receipt (`.pi/extensions/.ace-handbook-projection.json`) so stale projected files are pruned without touching extensions you authored yourself.
 
 ## Semantic eyes (opt-in replacement for periodic model wakes)
+
+Eyes and `/watch`/`/loop` coexist by contract (8xs.t.pu0.2): eyes owns
+standing observation of canonical HITL events, the registry owns timers and
+file watches, and both deliver through the same wake infrastructure. Eyes
+never rejects `/watch add` (or `/loop add`) and never removes an active
+subscription.
 
 After projecting this package's extension with `ace-handbook sync --provider pi`,
 open the project's existing Pi session and run `/eyes start /absolute/path/eyes.json`.

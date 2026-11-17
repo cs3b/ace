@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Retire the project-level legacy route file in this repository: `.ace/hitl/native-route.json` is removed and the last source/doc mentions of it are dropped. Native sync continues to read its route exclusively from the project's `.ace/hitl/config.yml` (`hitl.adapters.routes`); no compatibility layer.
+
 ## [0.9.6] - 2026-10-29
 
 ### Added

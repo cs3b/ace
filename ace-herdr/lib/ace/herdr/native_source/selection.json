@@ -2,10 +2,10 @@
   "schema": "ace.herdr.native-source/v1",
   "repository": "https://github.com/herdrdev/herdr.git",
   "baseline_commit": "7b116c05bfda646af39d2524c54e70c751f57ee8",
-  "source_commit": "7a2e78b4e92d2b694bd8a06c1ef4943915c399b2",
-  "source_tree": "77d1f89f514731239c02b0966c49b9e5f30650da",
+  "source_commit": "84753e6b9955fac56a316e1e99d3cbe7219fad9b",
+  "source_tree": "e948aca926f1511806e03bbea4933c32630122b8",
   "patch_file": "guarded-prompt.patch",
-  "patch_sha256": "92971473f75c116181dc73de138d91f532e1cb62220c13eace2eb5cfd05fa811",
+  "patch_sha256": "c0cd34f66e90fe98a40a08b127b39172182a03a813e8553fcc7961edc6326936",
   "cargo_lock_sha256": "bb3ab17351af496a2cc316a11c81a97f90959cd37c3d5625f2f8028c0133ffca",
   "rust_toolchain_sha256": "0d9298c075817aba62477d23dcda3534cd836b5d5cf1960bd2de54df675ceffd",
   "rust_version": "1.96.1",
@@ -15,7 +15,7 @@
   "committer": {
     "name": "Miguel",
     "email": "mc@cs3b.com",
-    "date": "2026-10-07T00:43:20+01:00"
+    "date": "2026-11-12T11:55:39+00:00"
   },
   "targets": [
     "x86_64-unknown-linux-musl",

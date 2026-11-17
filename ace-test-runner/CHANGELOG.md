@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Restore the selected installed runtime surface (ACE_TOOLCHAIN, GEM_HOME, GEM_PATH, tool PATH) as explicit fixture overrides after sanitization for every hermetic child: suite package workers launch the installed launcher instead of a bundler bootstrap, and subprocess test children run the interpreter directly against the restored dependency home instead of a release bundle binstub that hijacks BUNDLE_GEMFILE to its own Gemfile. Ambient GEM_*/BUNDLE_* preservation stays rejected; installed-mode subprocess test children execute tests instead of dying on bundler activation before the first test runs.
 
+## [0.28.2] - 2026-11-10
+
+### Fixed
+
+- Preserve installed toolchains in suite workers; use the selected Bundler entry point in development and configured dependencies in hermetic test fixtures.
+
 ## [0.28.1] - 2026-10-08
 
 ### Fixed

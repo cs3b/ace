@@ -5,7 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.37.0] - 2026-10-30
+
+### Fixed (review rounds 3/3b)
+
+- `resolve_named_package` raises a typed `UnresolvableExtensionsPackageError`
+  in auto mode when a configured `extensions_package` resolves nowhere;
+  installed mode keeps its fallback rule.
+
+### Added
+
+- `wfi://release/publisher` (task 8xs.t.pu0.9): the publisher coworker role —
+  existing release workflows, ace-lab auth access, OTP as a secret HITL ask,
+  resume that recognizes already-published artifacts by version+digest, and
+  the hand-off to install/verify/record.
+- `wfi://release/cycle-record`: the delivery-cycle evidence record contract
+  (task/cycle, source HEAD, bound review/test evidence, publish
+  versions+digests, runtime paths and outcome) through a normal record-only
+  PR that never triggers a release by itself.
+- Provider manifests can declare `extensions_package`: extension assets project
+  from the named asset package (local sibling directory first, installed gem
+  second), enabling gem-backed extension shipping such as `ace-wake` for the pi
+  provider (task 8xs.t.pu0.0); in `ACE_TOOLCHAIN=installed` mode the packaged
+  extension source is always the installed gem, never the checkout directory.
 
 ## [0.36.2] - 2026-10-27
 

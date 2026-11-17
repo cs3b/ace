@@ -3,29 +3,16 @@
 require_relative "../errors"
 require "open3"
 require "fileutils"
+require "find"
+require "yaml"
+require "rbconfig"
 
 module Ace
   module Lab
     module Molecules
-      # Idempotently converges the install manifest's declared gem set
-      # into the declared target runtime (GEM_HOME; gad.2 gap #1, owner
-      # spec 8xg.t.sbz.7): a gem whose exact declared version is already
-      # present is a no-op (`exists`), a missing gem is installed
-      # (`installed`), a gem present at a different version is updated
-      # (the declared version installed alongside — RubyGems keeps
-      # versions side by side; verify judges the declared set). Probes
-      # and installs run the `gem` executable with GEM_HOME/GEM_PATH
-      # pinned to the target runtime through the SAME argv runner seam
-      # the other prepare molecules use (POSIX `env`, never a shell
-      # string, ADR-031) — so the lab runtime stays isolated from the
-      # installer's own gems and the runner stays injectable for
-      # dry-run and tests. The runtime directory itself is created only
-      # with administrator privileges (the same seam
-      # AccountProvisioner gates creation with) and a symlink or
-      # non-directory at the declared path is refused (the
-      # DirectoryProvisioner takeover posture). Every failure is a
-      # classified per-gem item with an actionable message; command
-      # failures surface only the exit status and the first stderr line.
+      # Install the declared runtime as one Bundler bundle. Dependency
+      # resolution belongs to Bundler; read-only probes below are used only
+      # by explicit diagnostics.
       class GemsetProvisioner
         attr_reader :runner, :privileged, :dry_run
 
@@ -45,13 +32,72 @@ module Ace
 
           gem_home = runtime["gem_home"]
           runtime_failure = ensure_runtime(gem_home)
-          gems.map do |gem|
-            if runtime_failure
-              base(gem, gem_home).merge("status" => "failed", "message" => runtime_failure)
-            else
-              converge(base(gem, gem_home), gem, gem_home)
-            end
+          if runtime_failure
+            return gems.map { |gem| base(gem, gem_home).merge("status" => "failed", "message" => runtime_failure) }
           end
+          if dry_run
+            return gems.map { |gem| base(gem, gem_home).merge("status" => "would_install", "message" => nil) }
+          end
+
+          scope = File.join(RUBY_ENGINE, RbConfig::CONFIG.fetch("ruby_version"))
+          unless gem_home.end_with?("/#{scope}")
+            raise Ace::Lab::InvalidConfigurationError,
+              "gemset gem_home must end in /#{scope} for the Bundler runtime"
+          end
+          bundle_root = File.dirname(File.dirname(gem_home))
+          gemfile = File.join(bundle_root, "Gemfile")
+          raise Ace::Lab::InvalidConfigurationError, "runtime Gemfile must not be a symlink" if File.symlink?(gemfile)
+          content = "source #{Gem.sources.first.uri.to_s.dump}\n" + gems.map do |gem|
+            "gem #{gem.fetch('name').dump}, #{gem.fetch('version').dump}\n"
+          end.join
+          settings_dir = File.join(bundle_root, ".bundle")
+          settings_path = File.join(settings_dir, "config")
+          if File.symlink?(settings_dir) || File.symlink?(settings_path) || File.symlink?("#{gemfile}.lock")
+            raise Ace::Lab::InvalidConfigurationError, "runtime bundle configuration must not be a symlink"
+          end
+          previous = [gemfile, "#{gemfile}.lock", settings_path].to_h do |path|
+            [path, File.file?(path) ? [File.binread(path), File.stat(path).mode & 0o777] : nil]
+          end
+          begin
+            File.write(gemfile, content) unless File.file?(gemfile) && File.read(gemfile) == content
+            FileUtils.mkdir_p(settings_dir)
+            File.write(settings_path, YAML.dump(
+              "BUNDLE_PATH" => bundle_root, "BUNDLE_BIN" => File.join(gem_home, "bin"),
+              "BUNDLE_SHEBANG" => Gem.ruby))
+            result = @runner.call(runtime_argv(gem_home,
+              ["BUNDLE_GEMFILE=#{gemfile}", "BUNDLE_USER_CONFIG=#{File::NULL}", "bundle", "install"]))
+            failure = command_failure("bundle install", result) unless result["status"] == "ok"
+            unless failure
+              converge_runtime_modes(gem_home)
+              install_entrypoints(gem_home, runtime["bin_dir"])
+            end
+          rescue StandardError, Interrupt
+            restore_bundle(previous)
+            raise
+          end
+          restore_bundle(previous) if failure
+          gems.map do |gem|
+            base(gem, gem_home).merge("status" => failure ? "failed" : "installed", "message" => failure)
+          end
+        end
+
+        # A configured bundle controls activation even when another version
+        # is installed beside it. Bundler owns checking its locked closure.
+        def bundle_status(name:, version:, gem_home:)
+          gemfile = File.join(File.dirname(File.dirname(gem_home)), "Gemfile")
+          return nil unless File.file?(gemfile)
+          lock = "#{gemfile}.lock"
+          return [:failed, "runtime bundle lock is missing; rerun ace-lab install"] unless File.file?(lock)
+          require "bundler"
+          specs = Bundler::LockfileParser.new(File.read(lock)).specs
+          unless specs.any? { |spec| spec.name == name && spec.version.to_s == version }
+            return [:failed, "runtime bundle does not lock #{name} at #{version}; rerun ace-lab install"]
+          end
+          result = @runner.call(runtime_argv(gem_home,
+            ["BUNDLE_GEMFILE=#{gemfile}", "BUNDLE_USER_CONFIG=#{File::NULL}", "BUNDLE_FROZEN=true", "bundle", "check", "--dry-run"]))
+          result["status"] == "ok" ? [:ok, nil] : [:failed, command_failure("bundle check", result)]
+        rescue Bundler::BundlerError, SystemCallError => error
+          [:failed, "runtime bundle is unavailable (#{error.class}); rerun ace-lab install"]
         end
 
         # Public READ-ONLY probe (L8.5): the local versions of `name`
@@ -78,7 +124,94 @@ module Ace
           [:ok, versions]
         end
 
+        # Public READ-ONLY probes (verify, task 8xs.t.pu0.0): the same
+        # primitives convergence runs, exposed so readiness reuses the
+        # identical logic instead of reimplementing it.
+        #
+        # Unsatisfied runtime dependencies of the declared gem — the
+        # concrete missing-dependency list readiness reports.
+        # @return [Array(Symbol, Object)] [:ok, reasons] (empty reasons
+        #   = closed) or the failing probe's [:unknown/:failed,
+        #   message] — the same shape newer_versions returns.
+        def closure_failures(name:, version:, gem_home:)
+          queue = [[name, version]]
+          seen = {}
+          reasons = []
+          until queue.empty?
+            current_name, current_version = queue.shift
+            next if seen[[current_name, current_version]]
+
+            seen[[current_name, current_version]] = true
+            deps = runtime_dependencies(name: current_name, version: current_version, gem_home: gem_home)
+            return [:failed, deps] if deps.is_a?(String)
+
+            deps.each do |dep|
+              kind, versions_or_message = runtime_versions(name: dep["name"], gem_home: gem_home)
+              return [kind, versions_or_message] if kind != :ok
+
+              satisfying = satisfying_versions(dep, versions_or_message)
+              if satisfying.empty?
+                reasons << "dependency '#{dep["name"]} (#{dep["requirement"]})' required by gem " \
+                  "'#{current_name}' is not satisfied in runtime '#{gem_home}'"
+              else
+                queue << [dep["name"], satisfying.max_by { |v| Gem::Version.new(v) }]
+              end
+            end
+          end
+          [:ok, reasons]
+        end
+
+        # Installed versions of `name` NEWER than the declared one —
+        # the versions that would win activation and take over the CLI.
+        # @return [Array(String, Object)] [:ok, versions] or the probe's
+        #   [:unknown/:failed, message]
+        def newer_versions(name:, declared_version:, gem_home:)
+          kind, versions_or_message = runtime_versions(name: name, gem_home: gem_home)
+          return [kind, versions_or_message] if kind != :ok
+
+          declared = Gem::Version.new(declared_version)
+          [:ok, versions_or_message.select { |version| Gem::Version.new(version) > declared }]
+        end
+
         private
+
+        def restore_bundle(previous)
+          previous.each do |path, saved|
+            if saved
+              File.binwrite(path, saved.first)
+              File.chmod(saved.last, path)
+            else
+              File.unlink(path) if File.file?(path)
+            end
+          end
+        end
+
+        # Archives may retain the publisher's private/group-only source modes.
+        # This shared runtime must be readable by its unprivileged consumers.
+        # Never follow a packaged symlink into a different filesystem tree.
+        def converge_runtime_modes(gem_home)
+          Find.find(gem_home) do |path|
+            stat = File.lstat(path)
+            next if stat.symlink?
+            next unless stat.directory? || stat.file?
+            mode = stat.directory? || (stat.mode & 0o111).positive? ? 0o755 : 0o644
+            File.chmod(mode, path) unless (stat.mode & 0o7777) == mode
+          end
+        end
+
+        def install_entrypoints(gem_home, directory)
+          return unless directory
+          FileUtils.mkdir_p(directory)
+          Dir.glob(File.join(gem_home, "bin", "ace-*")).each do |source|
+            target = File.join(directory, File.basename(source))
+            if File.symlink?(target)
+              next if File.expand_path(File.readlink(target), directory) == source
+              raise Ace::Lab::InvalidConfigurationError, "executable already belongs to another runtime: #{target}"
+            end
+            raise Ace::Lab::InvalidConfigurationError, "executable already exists: #{target}" if File.exist?(target)
+            File.symlink(source, target)
+          end
+        end
 
         def base(gem, gem_home)
           {"name" => gem["name"], "version" => gem["version"], "gem_home" => gem_home}
@@ -108,41 +241,44 @@ module Ace
           "gem runtime '#{gem_home}' could not be created (#{e.class.name}); rerun ace-lab prepare"
         end
 
-        def converge(base, gem, gem_home)
-          kind, versions_or_message = runtime_versions(name: gem["name"], gem_home: gem_home)
-          # Prepare's fail-closed posture: an unprobeable runtime (no
-          # `gem` executable — the :unknown probe kind) fails the item in
-          # wet AND dry runs, exactly as the wet run would fail; verify
-          # maps the same probe kind to its offline `unknown` posture.
-          return base.merge("status" => "failed", "message" => versions_or_message) if kind != :ok
+        # The runtime (non-development) dependencies of an installed
+        # gem, from `gem dependency <name> --version <v>` plain-text
+        # output: "dep (~> 2.0, runtime)" lines under the gem header.
+        # @return [Array<Hash{"name","requirement"}>, String] or a
+        #   classified failure message
+        def runtime_dependencies(name:, version:, gem_home:)
+          result = @runner.call(runtime_argv(gem_home,
+            ["gem", "dependency", name, "--version", version]))
+          if result["status"] == "enoent"
+            return "gem not found in PATH; install RubyGems and rerun ace-lab prepare"
+          end
+          return "gem dependency failed (#{exit_detail(result["status"])}); rerun ace-lab prepare" \
+            unless result["status"] == "ok"
 
-          versions = versions_or_message
-          return base.merge("status" => "exists", "message" => nil) if versions.include?(gem["version"])
+          result["out"].lines.filter_map do |line|
+            match = line.match(/\A\s+([A-Za-z0-9._-]+) \(([^)]*)\)\s*\z/)
+            next if match.nil?
 
-          status = versions.empty? ? "install" : "update"
-          return base.merge("status" => "would_#{status}", "message" => nil) if @dry_run
+            parts = match[2].split(",").map(&:strip)
+            type = %w[runtime development].include?(parts.last) ? parts.pop : "runtime"
+            next if type == "development"
 
-          failure = install(gem, gem_home)
-          return base.merge("status" => "failed", "message" => failure) if failure
-
-          if status == "install"
-            base.merge("status" => "installed", "message" => nil)
-          else
-            base.merge("status" => "updated", "message" => nil)
+            requirement = parts.join(", ")
+            requirement = ">= 0" if requirement.empty?
+            {"name" => match[1], "requirement" => requirement}
           end
         end
 
-        # Installs the EXACT declared version into the runtime. Sources
-        # are the gem command's own defaults — fetching from the
-        # configured gem source is provisioning network access, the same
-        # envelope as cloning a declared repository remote.
-        # @return [String, nil] the classified failure, nil on success
-        def install(gem, gem_home)
-          result = @runner.call(runtime_argv(gem_home,
-            ["gem", "install", gem["name"], "--version", gem["version"], "--no-document"]))
-          return nil if result["status"] == "ok"
-
-          command_failure("gem install", result)
+        def satisfying_versions(dep, versions)
+          requirement = dep["requirement"].split(",").map(&:strip)
+          constraint = Gem::Requirement.new(*requirement)
+          versions.select do |version|
+            # RubyGems can activate an explicitly installed prerelease even
+            # when the depending gem uses a normal version requirement.
+            # Dependency#match? filters prereleases intended for discovery;
+            # closure checks must describe what this installed runtime can use.
+            constraint.satisfied_by?(Gem::Version.new(version))
+          end
         end
 
         # Environment variables that would drag the INVOKING process's
@@ -163,14 +299,23 @@ module Ace
         # sees ONLY the target runtime.
         def runtime_argv(gem_home, argv)
           ["env"] +
-            BUNDLER_ENV_KEYS.flat_map { |key| ["-u", key] } +
-            ["GEM_HOME=#{gem_home}", "GEM_PATH=#{gem_home}"] + argv
+            (BUNDLER_ENV_KEYS + ENV.keys.grep(/\ABUNDLER?_/)).uniq.flat_map { |key| ["-u", key] } +
+            ["GEM_HOME=#{gem_home}", "GEM_PATH=#{gem_home}",
+             "PATH=#{[File.dirname(Gem.ruby), File.join(gem_home, "bin"), ENV.fetch("PATH", "")].join(File::PATH_SEPARATOR)}"] + argv
         end
 
         # `gem list <name> --exact --local` prints one `name (v1, v2)`
         # line when the name is present in the runtime and nothing when
-        # it is absent. A present-but-unparseable line is a failed probe
-        # (nil, fail closed), never a guessed empty list.
+        # it is absent. A DEFAULT gem's bundled version appears as a
+        # `default: V` part (`abbrev (default: 0.1.2)`,
+        # `json (2.9.4, default: 2.9.1)`): the marked V is the default
+        # gem's own version, every other part is an additionally
+        # installed version — both are present in the runtime, so the
+        # normalized list carries the marked version in place of the
+        # marker. Every candidate is validated by Gem::Version itself —
+        # platform-suffixed or otherwise malformed strings fail the
+        # probe (nil, fail closed) instead of crashing a later
+        # Gem::Version.new caller; never a guessed empty list.
         def parse_versions(out, name)
           line = out.lines.find { |candidate| candidate.start_with?("#{name} ") }
           return [] if line.nil?
@@ -178,7 +323,17 @@ module Ace
           match = line.chomp.match(/\A#{Regexp.escape(name)} \((.*)\)\z/)
           return nil if match.nil?
 
-          match[1].split(",").map(&:strip)
+          versions = match[1].split(",").map(&:strip).map do |part|
+            default = part.match(/\Adefault: (\S+)\z/)
+            default ? default[1] : part
+          end
+          begin
+            versions.each { |version| Gem::Version.new(version) }
+          rescue ArgumentError
+            return nil
+          end
+
+          versions
         end
 
         # Classified one-line command failure: status plus the first

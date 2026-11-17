@@ -10,6 +10,7 @@ require_relative "cli/commands/observe"
 require_relative "cli/commands/prune"
 require_relative "cli/commands/projects"
 require_relative "cli/commands/agents"
+require_relative "cli/commands/start"
 
 module Ace
   module Overseer
@@ -19,6 +20,7 @@ module Ace
       PROGRAM_NAME = "ace-overseer"
 
       REGISTERED_COMMANDS = [
+        ["start", "Start the lab or project overseer"],
         ["work-on", "Start local task work"],
         ["handoff", "Hand the task worktree to the next role"],
         ["process-reports", "Process ace-hitl reports and continue the queue"],
@@ -30,6 +32,7 @@ module Ace
       ].freeze
 
       HELP_EXAMPLES = [
+        "ace-overseer start                    # Start in the current directory",
         "ace-overseer work-on 148              # Launch task in worktree",
         "ace-overseer handoff --task 148       # Hand the worktree to the next role",
         "ace-overseer process-reports          # Interpret reports, continue the queue",
@@ -37,6 +40,7 @@ module Ace
         "ace-overseer prune                    # Clean up finished tasks"
       ].freeze
 
+      register "start", Commands::Start
       register "work-on", Commands::WorkOn
       register "handoff", Commands::Handoff
       register "process-reports", Commands::ProcessReports

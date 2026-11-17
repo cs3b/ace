@@ -101,6 +101,10 @@ Show instructions for the active, next, or explicit step.
 
 Start the next workable pending step, or an explicit step number.
 
+Use `ace-assign start 020 --assignment abc123` to start an exact step in a
+selected assignment. Scoped targets (`abc123@010`) still reject steps outside
+that subtree.
+
 ### `ace-assign finish [STEP] --message VALUE`
 
 Complete the active step with report content.
@@ -138,7 +142,9 @@ ace-assign add --yaml add-task.yml --after 010 --child
 
 ### `ace-assign retry STEP_REF`
 
-Retry a failed step by creating a new linked step.
+Retry a failed step by creating a new linked step (a pending sibling linked by
+`added_by: retry_of:NNN`; the failed original is preserved). Retrying a retry is
+refused — retry the original step named in the error.
 
 ```bash
 ace-assign retry 040
@@ -180,13 +186,29 @@ If several assignments are open, scope every command to the exact assignment
 
 ```bash
 ace-assign status --assignment abc123
-ace-assign finish --message report.md --assignment abc123
+ace-assign finish 020 --message report.md --assignment abc123
 ```
 
 ### Recovery from failure
 
 Keep the failed step intact; add a retry or a fix step, then continue. Do not
 delete steps to hide a failure.
+
+Aggregate states and managed recovery: a terminal aggregate containing failed
+steps reports `failed`, never `completed` (so it also stays visible in `list`
+and fail-closed non-prunable). Once a failed step has a pending linked retry
+and every other pending step sorts strictly after the first pending linked
+retry in step-sequence order (canonical `StepSorter` order), the assignment
+is recovery-eligible (`status --format json` exposes `assignment.recovery`)
+and the overseer may re-enter it as an explicit managed recovery on the SAME
+assignment — downstream steps (e.g. a publish-approval gate) gated behind the
+retried work do not defeat eligibility, while pending work that is not a
+linked retry sorting at or before the retry point still does. When every
+failed step holds a done linked retry, the aggregate reports `completed`
+again (recovered success — the failed rows stay `failed` for history) and
+`status --format json` steps carry `added_by` for linkage verification. Under
+`--scope`, `state` and `recovery` reflect the scoped subtree, matching the
+endpoint's scoped semantics.
 
 ### Multi-assignment management
 
@@ -218,3 +240,21 @@ plans. Each plan keeps its own history.
 The old protected/attempt-evidence and installation paths are removed from the
 local flow. No journal, admission service, or second queue is required to
 create, read, or drive an assignment.
+
+
+### Reading assignments from another project in Ruby
+
+Use the installed owner's explicit-root inventory when observing a worktree:
+
+```ruby
+Ace::Assign::Molecules::AssignmentDiscoverer
+  .for_project(project_root: worktree_path)
+  .find_all(include_completed: true)
+```
+
+The call resolves that directory's configuration cascade without changing cwd or
+`Ace::Assign.config`. Relative `cache_dir` and `CACHE_BASE` values resolve against
+the supplied root; absolute values remain absolute. An explicit root takes
+precedence over `PROJECT_ROOT_PATH`. CLI commands retain their existing cwd-based
+cache resolution, including relative `CACHE_BASE`. The API reads current owner
+records on every invocation; it creates no observation cache.

@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-11-15
+
+### Fixed
+
+- Use the configured native executable and session environment for bounded readiness observations.
+
+## [0.11.2] - 2026-11-12
+
+### Changed
+
+- Pin native handoff schema 2 retaining terminal IDs and guarded process handles with close-on-exec descriptors.
+
+
+## [0.11.1] - 2026-11-12
+
+### Fixed
+
+- Preserve child session, remote and help arguments when launching with an explicit environment.
+
+## [0.11.0] - 2026-11-11
+
+### Added
+
+- Add ace-herdr start using native configuration; apply configured binary, socket, native config and toolchain consistently to startup and agent dispatch, including managed Pi extensions.
+
+## [0.10.0] - 2026-11-10
+
+### Added
+
+- Launch ordinary agents with an explicit private JSON environment file, without exposing credentials in terminal commands. Preserve real pane/session identity and refuse cold auto-resume without the original environment. Retain protected installed extensions and package reproducible native source builds for Linux ARM64, including cross-building on macOS.
+
+## [0.9.0] - 2026-10-30
+
+### Changed
+
+- `HerdrExecutor#agent_start` accepts harness passthrough `args:` forwarded
+  after `--` (model/thinking/standing-instruction flags), used by
+  `ace-overseer start` (8xs.t.pu0.1).
+
 ## [0.8.1] - 2026-10-20
 
 ### Fixed

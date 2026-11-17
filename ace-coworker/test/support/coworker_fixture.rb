@@ -56,14 +56,15 @@ module CoworkerFixture
     config_path
   end
 
-  def status_json(state:, steps:, id: "fix001", name: "fixture-work")
+  def status_json(state:, steps:, id: "fix001", name: "fixture-work", recovery: false)
     require "json"
     steps_payload = steps.map do |s|
-      {"number" => s.fetch(:number), "name" => s.fetch(:name), "status" => s.fetch(:status)}
+      {"number" => s.fetch(:number), "name" => s.fetch(:name), "status" => s.fetch(:status),
+       "added_by" => s[:added_by]}
     end
     done = steps_payload.count { |s| s["status"] == "done" }
     JSON.generate({
-      assignment: {id: id, name: name, state: state},
+      assignment: {id: id, name: name, state: state, recovery: recovery},
       steps: steps_payload,
       active_steps: steps_payload.select { |s| s["status"] == "active" },
       progress: "#{done}/#{steps_payload.size} done"

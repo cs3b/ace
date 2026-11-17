@@ -48,6 +48,12 @@ module Ace
             policy: @environment_policy,
             parent_env: ENV.to_h
           ).build
+          # This child is operational ACE, not a test process. Restore only the
+          # selected runtime through its owner; its test children will apply the
+          # hermetic policy again. Never bootstrap installed ACE from a checkout.
+          if Ace::Support::Cli::Toolchain.installed?
+            fixture_environment.env.merge!(Ace::Support::Cli::Toolchain.child_environment)
+          end
           fixture_environment.env[Models::EnvironmentPolicy::SUITE_CHANNEL_KEY] =
             @environment_policy.channel_payload
 
