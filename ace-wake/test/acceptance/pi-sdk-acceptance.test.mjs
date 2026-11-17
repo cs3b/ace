@@ -79,10 +79,6 @@ function streamHandler(script) {
 /**
  * Start a hermetic SDK session with the projected ace-wake extension loaded
  * the way pi loads project extensions.
- */
-/**
- * Start a hermetic SDK session with the projected ace-wake extension loaded
- * the way pi loads project extensions.
  *
  * `autoDiscover` omits additionalExtensionPaths so discovery must find the
  * extension from the project `.pi/extensions/` directory on its own — the

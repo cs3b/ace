@@ -93,7 +93,7 @@ module Ace
           binding = entry&.fetch("data", nil)
           return [branch, nil] unless entry
           raise ArgumentError, "invalid wake binding" unless binding.is_a?(Hash)
-          return [branch, nil] unless binding.key?("statePath")
+          return [branch, nil] unless %w[statePath actor target].any? { |key| binding.key?(key) }
 
           actor = binding.fetch("actor")
           raise ArgumentError, "invalid actor binding" unless actor.is_a?(String) && actor.match?(/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\z/)

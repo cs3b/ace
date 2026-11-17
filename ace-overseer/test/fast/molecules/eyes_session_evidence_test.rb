@@ -92,6 +92,17 @@ class EyesSessionEvidenceTest < Minitest::Test
     refute ready?
   end
 
+  def test_incomplete_new_binding_cannot_fall_back_to_an_old_healthy_session_snapshot
+    legacy = Marshal.load(Marshal.dump(@records.last))
+    core_state
+    @records[1]["data"].delete("statePath")
+    legacy["parentId"] = @records.last.fetch("id")
+    legacy["data"]["ownerCwd"] = @root
+    @records << legacy
+    write_session
+    refute ready?
+  end
+
   def test_core_binding_refuses_foreign_path_process_and_public_state
     path, data = core_state
     @records[1]["data"]["statePath"] = "/another/project/state.json"; write_session

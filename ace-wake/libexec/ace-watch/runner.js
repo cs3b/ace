@@ -23,7 +23,10 @@ function call(args, input) {
 }
 function emit(result) {
   if (!result.events?.length) return;
-  process.stdout.write(config.json ? JSON.stringify(result) + "\n" : result.text + "\n");
+  // Confirm only after the OS accepts the complete output. Async stdout.write
+  // can report EPIPE after a premature confirmation has already cleared work.
+  const bytes = Buffer.from(config.json ? JSON.stringify(result) + "\n" : result.text + "\n");
+  for (let offset = 0; offset < bytes.length;) offset += fs.writeSync(1, bytes, offset, bytes.length - offset);
   if (config.target === "terminal") {
     for (const event of result.events) call(["delivery", "confirm", event.id]);
     call(["delivery", "settle"]);

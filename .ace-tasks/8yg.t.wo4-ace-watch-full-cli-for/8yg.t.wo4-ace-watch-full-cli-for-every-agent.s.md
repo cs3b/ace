@@ -162,7 +162,7 @@ in the existing xnx task. No unresolved user-facing naming choice remains.
 
 Shared CLI/runtime, Pi adapter and readiness-reader changes are implemented in
 `/lab/ace/.ace-wt/ace-t.wo4`. Candidate versions: ace-wake 0.6.0 and ace-overseer
-0.31.5; nothing built/published/installed from this candidate. See
+0.31.5; no candidate release prepared, published or operationally installed. See
 [executed evidence](implementation-evidence.md) for scoped green checks, exact
 source/offline-SDK measurements and wider-suite limitations. Independent review,
 merge and phase-c installed acceptance remain open; status stays in-progress.
