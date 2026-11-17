@@ -110,11 +110,17 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
   }
 
   switch (args[0]) {
-    case "status":
-      arity(1); text = `actor ${actor} · ${statePath}\n${cliText(renderStatus(snapshot()))}`;
-      if (target.status !== "accepted") text += `\ndelivery ${o.target} ${target.status}; reconcile its receipt before retry`;
+    case "status": {
+      arity(1);
+      const lines = [`actor ${actor} · ${clip(statePath, 200)}`,
+        `runner ${state.runner ? (request.runner_live === true ? "active" : "not live; restart ace-watch run") : "stopped"}`,
+        `subscriptions ${state.subscriptions.watches.length} watches (${state.subscriptions.watches.filter(row => row.error).length} failed), ${state.subscriptions.loops.length} loops; inspect watch list / loop list`,
+        ...(target.status !== "accepted" ? [`delivery ${o.target} ${target.status}; reconcile its receipt before retry`] : []),
+        ...cliText(renderStatus(snapshot())).split("\n")];
+      text = boundText((lines.length > 10 ? [...lines.slice(0, 9), "(more Eyes rows: ace-watch eyes status)"] : lines).join("\n"));
       extra.subscriptions = state.subscriptions;
       extra.runner = state.runner ? { ...state.runner, active: request.runner_live === true } : null; break;
+    }
     case "state":
       arity(2);
       if (args[1] !== "import") throw new Error("Unknown state operation");

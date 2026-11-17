@@ -21,12 +21,12 @@ remain separate, including known rejection versus uncertain outcomes.
 ## Executed checks
 
 - `ace-test ace-wake all --direct --config-path .ace-local/test/wo4-offline-sdk.yml`:
-  PASS 22 Ruby tests / 209 assertions, including the nested JS suite:
+  PASS 24 Ruby tests / 228 assertions, including the nested JS suite:
   **162 JS tests, 25 suites, 162 passed, zero failed or skipped**.
-  Report: `.ace-local/test/reports/wake/fb76007a-edf0-4948-9ec5-17735d18d98b/`.
+  Report: `.ace-local/test/reports/wake/5eae986f-9836-4ef5-bc60-e275c78c58f6/`.
 - `ace-test ace-overseer test/fast/molecules/eyes_session_evidence_test.rb test/fast/organisms/event_observation_test.rb --direct`:
-  PASS 20 tests / 92 assertions.
-  Report: `.ace-local/test/reports/overseer/a93e931f-e659-47d4-a14c-5096e7ae5a22/`.
+  PASS 21 tests / 93 assertions.
+  Report: `.ace-local/test/reports/overseer/f2fe8582-28bc-4156-845d-1a753dd087ad/`.
 - `ace-test ace-handbook-integration-pi test/feat/pi_sdk_acceptance_test.rb --direct --config-path .ace-local/test/wo4-offline-sdk.yml`:
   PASS 1 test / 6 assertions, real projection plus real SDK with scripted provider.
   Report: `.ace-local/test/reports/handbook-integration-pi/1fcc882e-13f3-4f83-a062-96e7f6d53048/`.
@@ -73,8 +73,30 @@ Base detailed report: `/lab/ace/.ace-wt/ace-t.xnx-release/.ace-local/test/report
 The installed runner still stops its segmented all target despite --no-fail-fast;
 explicit affected-file runs above provide the additional executed coverage.
 
-The default monorepo suite was also executed; final receipt will be appended.
-Its broader failures are not all classified as baseline by the narrower comparison.
+`ace-test-suite --parallel 6` completed with exit 1 after 553.30 seconds:
+19 packages passed, 34 failed; 10,941 tests passed, 792 failed/errors and 53
+skipped according to its receipt. This is not a green suite. The ace-runtime
+worker became stuck in unchanged `test_generation_ends_only_after_real_child_is_reaped`:
+parent wait plus child `STDIN.read`. Only those two owned test PIDs were killed
+after identity/uid verification, allowing the suite to return a failed runtime
+receipt (zero completed tests). Runtime report:
+`.ace-local/test/reports/runtime/44fc304d-ba3e-43b1-91b7-3f8675665e81/`.
+Other package report paths remain under `.ace-local/test/reports/`; the broader
+failures are not all classified as baseline by the narrower comparison.
+The suite's wake discovery selected zero tests, so it supplies no wake proof;
+the explicit full wake run above supplies the executed coverage.
+
+The existing Overseer packaging tests internally build/install disposable fixture
+gems and discard them. They are not release artifacts or operational installs;
+no approved release-cache artifact is changed. A source/installed path error in
+the changed observation tests was fixed before their green run. The final full
+status test initially expected the wrong health wording and failed; its corrected
+assertion and all final checks above pass. Earlier diagnostic reports remain.
+
+Additional final edge coverage: broken foreground stdout cannot confirm or
+remove pending work; full status names runner/subscription counts within ten
+lines/2,048 bytes; an incomplete new binding cannot fall back to an old healthy
+session snapshot. The final standalone Overseer check includes this added case.
 
 ## Gates still open
 

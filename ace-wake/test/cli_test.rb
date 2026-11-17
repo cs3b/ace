@@ -177,6 +177,18 @@ class WatchCliTest < Minitest::Test
     assert_empty state.dig("subscriptions", "loops")
   end
 
+  def test_full_status_names_runner_subscriptions_and_health_within_the_text_bound
+    start
+    call("loop", "add", "timer", "--interval", "1", "--message", "tick")
+    result = call("status")
+    assert_includes result["text"], "actor self"
+    assert_includes result["text"], "runner stopped"
+    assert_includes result["text"], "0 watches (0 failed), 1 loops"
+    assert_includes result["text"], "sources: 1 ok"
+    assert_operator result["text"].bytesize, :<=, 2048
+    assert_operator result["text"].lines.length, :<=, 10
+  end
+
   def test_large_watch_delta_uses_stdin_without_argument_size_limits
     File.write(File.join(@root, "file.txt"), "start")
     call("watch", "add", "file", "--path", "file.txt", "--message", "changed", "--redact")
@@ -295,6 +307,22 @@ class WatchCliTest < Minitest::Test
       Process.kill("KILL", runner.pid) if runner&.alive?
     end
     assert_nil state["runner"]
+  end
+
+  def test_broken_foreground_output_does_not_confirm_or_discard_work
+    call("loop", "add", "timer", "--interval", "0.2", "--message", "tick")
+    Open3.popen3(@env, RbConfig.ruby, CLI, "--json", "run", chdir: @root) do |stdin, stdout, stderr, runner|
+      stdout.close
+      Timeout.timeout(6) { sleep 0.02 until state.dig("targets", "terminal", "status") == "waiting" }
+      sleep 0.3
+      assert_equal "waiting", state.dig("targets", "terminal", "status")
+      refute_empty state.dig("subscriptions", "pending")
+      Process.kill("TERM", runner.pid)
+      assert Timeout.timeout(5) { runner.value }.success?, stderr.read
+    ensure
+      Process.kill("KILL", runner.pid) if runner&.alive?
+    end
+    assert_equal "waiting", state.dig("targets", "terminal", "status")
   end
 
   def test_attached_runner_exits_on_channel_close_and_real_loop_can_be_cancelled
