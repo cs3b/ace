@@ -3,6 +3,7 @@ import path from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { Eyes, EYES_ENTRY } from "./eyes.js";
+import { clip, renderWake, renderStatus, renderProcessing, wakePresentation, statusPresentation, processingPresentation } from "./eyes-digest.js";
 
 const execute = promisify(execFile);
 export const EYES_BINDING = "ace-wake-eyes-binding";
@@ -129,10 +130,9 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
       },
       deliver: async (batch) => {
         if (!ctx.model) return false;
-        const text = `[ace-eyes] Pending task/assignment/HITL/deadline revisions: ${JSON.stringify(batch)}. ` +
-          "Read the original state owners. For reports use ace_eyes action process-reports; it accepts, continues and acknowledges exact completed revisions. " +
-          "Reconcile uncertain effects; never repeat external actions on wake alone. For other event types, after handling each exact revision, " +
-          "acknowledge with the ace_eyes tool (action ack, key, revision). Settlement alone is not acknowledgement.";
+        const omitted = Math.max(0, Object.keys(eyes.s.pending).length - batch.length);
+        const presented = wakePresentation(batch, omitted);
+        const text = renderWake(batch, omitted);
         const previous = attempt;
         attempt = { text, accepted: false };
         const result = pi.sendUserMessage(text, { deliverAs: "followUp" });
@@ -140,6 +140,7 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
         // Neither completion nor void is proof of message consumption.
         const submitted = await result;
         if (submitted === false) attempt = previous;
+        else eyes.markPresented(presented);
         return submitted !== false;
       } });
     const configPath = env.ACE_OVERSEER_EYES_CONFIG;
@@ -175,12 +176,28 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
     const message = event.message;
     if (message?.role === "assistant" && message.stopReason === "error") eyes?.quota(message.errorMessage);
   });
+  // Shared by the ace_eyes tool and the /eyes command: both close over this
+  // registerEyes scope (eyes, observedSources). Only MODEL-visible renders
+  // (the tool's status result) record presented revisions; an operator
+  // notification must never authorize a model acknowledgement.
+  const statusSnapshot = () => ({
+    summary: eyes.summary(), sources: observedSources,
+    pending: Object.entries(eyes.s.pending), deadlines: Object.keys(eyes.s.deadlines).length,
+  });
+  const statusText = (filter) => renderStatus(statusSnapshot(), { filter });
+  const presentStatus = (filter) => {
+    const snapshot = statusSnapshot();
+    eyes.markPresented(statusPresentation(snapshot, { filter }));
+    return renderStatus(snapshot, { filter });
+  };
   pi.registerTool?.({
-    name: "ace_eyes", label: "Eyes observation", description: "Start standing observation with an existing config file, read pending semantic events or acknowledge an exact handled revision. Action process-reports invokes the existing report owner and acknowledges only its completed exact revisions. Other events require explicit ack. Does not reset quota. Deadlines require an operation identity and revision; cancel when no longer active.",
+    name: "ace_eyes", label: "Eyes observation", description: "Start standing observation with an existing config file, read a compact digest of pending semantic events, or acknowledge one exactly handled event by its short id. Acks are held to the revision presented this session by wake or status; a stale id acknowledges its presented revision and keeps any newer unseen revision pending. Action process-reports invokes the existing report owner and acknowledges only its completed exact revisions; other events require explicit ack. Does not reset quota. Deadlines require an operation id and revision; cancel when no longer active.",
     parameters: { type: "object", properties: {
       action: { type: "string", enum: ["start", "status", "process-reports", "ack", "deadline", "cancel"] },
       configPath: { type: "string" },
-      key: { type: "string" }, revision: { type: "string" },
+      id: { type: "string", description: "Short event id from ace_eyes status (for ack); for deadline/cancel pass the bare operation name" },
+      filter: { type: "string", description: "Optional status filter: event kind or id substring" },
+      revision: { type: "string", description: "Deadline operation revision (deadline action)" },
       at: { type: "integer", description: "Absolute Unix epoch timestamp in milliseconds, NOT a duration. For five minutes from now use the current epoch milliseconds plus 300000; a past timestamp is immediately due." }
     }, required: ["action"], additionalProperties: false },
     execute: async (_id, args, _signal, _onUpdate, ctx) => {
@@ -188,7 +205,20 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
         if (!ctx) throw new Error("Eyes session not initialized");
         await bind(ctx);
       }
+      // Tool metadata mirrors bounded scalars only: no per-event keys,
+      // revisions, deadlines map or receipt timings reach the model.
+      const boundedDetails = (receipt) => ({
+        ...eyes.summary(),
+        ...(observedSources ? { sources: Object.fromEntries(Object.entries(observedSources)
+          .map(([name, source]) => [name, source?.status])) } : {}),
+        ...(receipt ? { processing: {
+          counts: receipt.counts,
+          acknowledged: receipt.outcomes.filter((row) =>
+            row.acknowledge === true && row.accepted === true && row.cleanup === "complete").length,
+        } } : {}),
+      });
       let processing;
+      let text;
       if (args.action === "start") {
         if (!ctx || typeof args.configPath !== "string" || !args.configPath.trim()) {
           throw new Error("Eyes start requires configPath and the current session context");
@@ -224,17 +254,36 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
             current.ack(receipt.key, receipt.revision);
         }
       }
-      else if (args.action === "ack") eyes.ack(args.key, args.revision);
-      else if (args.action === "deadline") eyes.deadline(args.key, args.at, args.revision);
-      else if (args.action === "cancel") eyes.cancelDeadline(args.key);
+      else if (args.action === "ack") {
+        const entry = eyes.ackByRef(args.id);
+        const staleNote = entry?.stale ? " at the presented revision; a newer revision is pending and will re-report" : "";
+        text = `acknowledged ${clip(entry?.ref ?? args.id, 64)}${staleNote}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`;
+      }
+      else if (args.action === "deadline") {
+        if (typeof args.id !== "string" || !args.id.trim()) throw new Error("Deadline requires an operation id");
+        eyes.deadline(args.id, args.at, args.revision);
+        text = `deadline ${args.id} registered for ${new Date(args.at).toISOString()}`;
+      }
+      else if (args.action === "cancel") {
+        if (typeof args.id !== "string" || !args.id.trim()) throw new Error("Cancel requires an operation id");
+        eyes.cancelDeadline(args.id);
+        text = `deadline ${args.id} cancelled`;
+      }
       else if (args.action !== "status") throw new Error("Unknown eyes action");
       // Do not send a second wake from inside the running model turn. The next
       // observation delivers remaining coalesced revisions through the same owner.
-      const details = { ...eyes.summary(), ...(processing ? { processing } : {}), sources: observedSources, pending: eyes.s.pending, deadlines: eyes.s.deadlines };
-      return { content: [{ type: "text", text: JSON.stringify(details) }], details };
+      if (args.action === "process-reports") {
+        // The receipt digest is the model-visible surface here: only its
+        // rendered rows — bound to still-pending exact revisions — become
+        // presented. An event the receipt does not name still requires a
+        // visible status or wake before it can be acknowledged.
+        eyes.markReceiptPresented(processingPresentation(processing));
+        text = renderProcessing(processing, Object.keys(eyes.s.pending).length);
+      } else if (text === undefined) text = presentStatus(args.filter);
+      return { content: [{ type: "text", text }], details: boundedDetails(processing) };
     }
   });
-  pi.registerCommand("eyes", { description: "Event-driven HITL observation: start CONFIG | status | ack KEY REV | deadline NAME REVISION EPOCH_MS | cancel NAME | resume quota-verified | retire",
+  pi.registerCommand("eyes", { description: "Event-driven HITL observation: start CONFIG | status [FILTER] | ack ID | deadline NAME REVISION EPOCH_MS | cancel NAME | resume quota-verified | retire",
     handler: async (args, ctx) => {
       try {
         if (!eyes) await bind(ctx);
@@ -249,8 +298,15 @@ export function registerEyes(pi, { observe = observeHitl, processReports: proces
             if (current !== eyes || generation !== bindingGeneration) throw new Error("Eyes session changed during start");
             break;
           }
-          case "status": ctx.ui?.notify?.(JSON.stringify({ ...eyes.summary(), pending: eyes.s.pending, deadlines: eyes.s.deadlines }), "info"); break;
-          case "ack": eyes.ack(a, b); await eyes.tick(); break;
+          case "status": ctx.ui?.notify?.(statusText(a), "info"); break;
+          case "ack": {
+            // Operator authority: the human just viewed /eyes status and is
+            // acknowledging the current revision themselves.
+            const entry = eyes.ackByRef(a, { presentationRequired: false });
+            const staleNote = entry?.stale ? " at the presented revision; a newer revision is pending and will re-report" : "";
+            ctx.ui?.notify?.(`acknowledged ${clip(entry?.ref ?? a, 64)}${staleNote}; ${Object.keys(eyes.s.pending).length} pending change(s) remain`, "info");
+            await eyes.tick(); break;
+          }
           case "deadline":
             if (rest.length !== 1) throw new Error("Deadline requires operation identity, revision and epoch milliseconds");
             eyes.deadline(a, Number(rest[0]), b); await eyes.tick(); break;

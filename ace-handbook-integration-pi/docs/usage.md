@@ -140,17 +140,23 @@ identity, preserving the newest revision. Restart reconciles the same pending
 revisions; accepted notification or agent settlement never means business work
 completed. The agent reads originals and invokes the existing `ace-overseer
 process-reports`/assignment/task owners, which retain report adoption and effect
-receipts. It then calls `ace_eyes` with `action: "ack"`, `key`, and exact `revision`.
-A newer revision arriving during handling remains pending. Never rerun a merge,
-publish or worker start merely because a notification reappeared; reconcile its
-existing operation receipt. Operator equivalents are `/eyes status` and
-`/eyes ack KEY REVISION`.
+receipts. It then calls `ace_eyes` with `action: "ack"` and the short event `id`
+from its status digest — the tool resolves exactly one pending event internally
+(`deadline:<name>` for deadlines, `kind:id` when a bare id is ambiguous),
+refuses unknown or ambiguous targets, and holds the acknowledgement to the
+revision the agent was shown: a newer revision arriving during handling stays
+pending and re-reports. Never rerun a merge, publish or worker start merely because a
+notification reappeared; reconcile its existing operation receipt. Operator
+equivalents are `/eyes status [FILTER]` and `/eyes ack ID`. Wakes, status and
+action results are bounded plain text (≤10 lines / ~2 KB) — semantic deltas
+with next actions and omitted counts, never pending-map JSON or raw 64-hex
+keys/revisions.
 
 Only an actual operation deadline is wake-worthy. The agent tool accepts
-`action: "deadline"`, operation `key`, `revision`, and epoch-millisecond `at`;
+`action: "deadline"`, operation `id`, `revision`, and epoch-millisecond `at`;
 the operator equivalent is `/eyes deadline NAME REVISION EPOCH_MS`. Deadlines
-are one-shot per identity/revision/time. Cancel with `action: "cancel"` or
-`/eyes cancel NAME` when the condition no longer applies. Registering a deadline
+are one-shot per identity/revision/time. Cancel with `action: "cancel"` (id)
+or `/eyes cancel NAME` when the condition no longer applies. Registering a deadline
 is an owner decision, not an authorization or an automatic business action.
 
 Observation failures are capped (`maxErrors`, default 3), subprocesses have a

@@ -240,6 +240,10 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
       await waitFor(()=>session.isIdle);
       const state=session.sessionManager.getBranch().filter(e=>e.customType==="ace-wake-eyes").at(-1).data;
       assert.equal(userTextsOf(session).filter(text=>text.includes("[ace-eyes]")).length,1);
+      const wake=userTextsOf(session).find(text=>text.includes("[ace-eyes]"));
+      assert.ok(wake.length<=2048,`wake text stays bounded, got ${wake.length} chars`);
+      assert.doesNotMatch(wake,/[a-f0-9]{40,}/,"the wake carries the delta, not raw revisions");
+      assert.match(wake,/event1 changed — handle it, then run ace_eyes action ack id event1/);
       assert.equal(state.window.wakes,1,"defer during compaction, then one actually accepted notification");
       assert.equal(Object.keys(state.pending).length,1,"notification acceptance is not business acknowledgement");
       assert.equal(state.breaker,null);
@@ -320,9 +324,9 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
     }finally{release();cleanup();}
   });
 
-  it("registers the eyes acknowledgement tool with the real SDK schema validator", async () => {
+  it("registers the eyes observation tool with the real SDK schema validator", async () => {
     const { session, cleanup } = await startWakeSession({script:[
-      {kind:"tool",toolName:"ace_eyes",arguments:{action:"status"}},
+      {kind:"tool",toolName:"ace_eyes",arguments:{action:"status",filter:"report"}},
       {kind:"text",text:"read status"}
     ]});
     try {
@@ -330,8 +334,12 @@ describe("ace-wake installed acceptance", { timeout: 90_000 }, () => {
       const result = session.messages.find(message => message.role === "toolResult" && message.toolName === "ace_eyes");
       assert.ok(result, "SDK must discover and execute the projected eyes tool");
       assert.ok(!result.isError, JSON.stringify(result.content));
-      assert.equal(JSON.parse(result.content[0].text).enabled, false);
-      assert.equal(JSON.parse(result.content[0].text).pending && Object.keys(JSON.parse(result.content[0].text).pending).length, 0);
+      const text = result.content[0].text;
+      assert.match(text, /^eyes off$/m, "unstarted eyes render a one-line off state");
+      assert.match(text, /no pending event matches "report"/);
+      assert.ok(!text.includes("\"enabled\""), "tool results are plain text, not JSON dumps");
+      assert.ok(text.length <= 2048, `status text stays bounded, got ${text.length} chars`);
+      assert.doesNotMatch(text, /[a-f0-9]{40,}/, "no raw hashes reach the model");
     } finally {cleanup();}
   });
 
