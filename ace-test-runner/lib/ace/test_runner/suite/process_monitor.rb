@@ -4,6 +4,8 @@ require "open3"
 require "json"
 require "timeout"
 
+require "ace/support/cli/toolchain"
+
 module Ace
   module TestRunner
     module Suite
@@ -208,12 +210,18 @@ module Ace
         private
 
         def build_command(package, options)
+          # On an installed toolchain the suite worker is operational ACE, not
+          # a test process: launch the installed RubyGems launcher with the
+          # runtime surface the fixture environment restores (GEM_HOME/GEM_PATH/
+          # PATH). A bundler bootstrap cannot work hermetically - bundler setup
+          # would re-activate the checkout lockfile's pinned bundler version,
+          # which the sanitized child gem surface does not carry.
+          # Development mode keeps Bundler's exec entry point so switching the
+          # locked Bundler version does not drop Ruby preload setup and fail
+          # before tests start.
           cmd_parts = if Ace::Support::Cli::Toolchain.installed?
             [RbConfig.ruby, Ace::Support::Cli::Toolchain.executable("ace-test")]
           else
-            # Bundler's version switch may re-exec a script without Ruby's -r
-            # options. Its supported exec entrypoint restores setup after that
-            # switch and uses the tested checkout's dependency definition.
             [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby, ace_test_executable]
           end
 

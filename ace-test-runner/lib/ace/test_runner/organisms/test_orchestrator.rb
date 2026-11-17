@@ -4,7 +4,10 @@ require_relative "../formatters/base_formatter"
 require_relative "../molecules/config_loader"
 require_relative "../molecules/pattern_resolver"
 require_relative "../atoms/report_directory_resolver"
+require_relative "../atoms/command_builder"
 require_relative "sequential_target_executor"
+
+require "ace/support/cli/toolchain"
 
 module Ace
   module TestRunner
@@ -181,6 +184,18 @@ module Ace
 
         private
 
+        # Subprocess test children resolve their dependencies from the fixture
+        # environment's runtime surface. On an installed toolchain that surface
+        # is the selected dependency home (GEM_HOME/GEM_PATH); wrapping the
+        # child in `bundle exec` would instead run the release bundle binstub,
+        # which hijacks BUNDLE_GEMFILE to its own install-relative Gemfile and
+        # demands its pinned bundler version - impossible hermetically, so
+        # children run the interpreter directly against the restored runtime.
+        # Development mode keeps the bundler bootstrap (locked dependency set).
+        def test_command_builder
+          Atoms::CommandBuilder.new(bundler: !Ace::Support::Cli::Toolchain.installed?)
+        end
+
         def setup_components
           @configuration = build_configuration(@options)
           @pattern_resolver = Molecules::PatternResolver.new(@configuration)
@@ -207,7 +222,8 @@ module Ace
           @test_executor = Molecules::SmartTestExecutor.new(
             timeout: @configuration.timeout,
             force_mode: force_mode,
-            launch_env: @fixture_environment.env
+            launch_env: @fixture_environment.env,
+            command_builder: test_command_builder
           )
           @result_parser = Atoms::ResultParser.new
           @failure_analyzer = Molecules::FailureAnalyzer.new

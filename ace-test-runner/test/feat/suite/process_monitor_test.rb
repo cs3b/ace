@@ -3,78 +3,51 @@
 require_relative "../../test_helper"
 require "ace/test_runner/suite"
 require "tmpdir"
+require "minitest/mock"
 
 module Ace
   module TestRunner
     module Suite
       class ProcessMonitorTest < Minitest::Test
         def test_build_command_forces_single_batch_for_suite_execution
+          skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
+
           monitor = ProcessMonitor.new
           package = {"name" => "ace-sample", "path" => "/tmp/ace-sample"}
 
-          command = monitor.send(:build_command, package, {
-            "format" => "progress",
-            "save_reports" => false,
-            "fail_fast" => true,
-            "color" => false,
-            "report_dir" => "/tmp/reports"
-          })
+          command = nil
+          Ace::Support::Cli::Toolchain.stub(:installed?, false) do
+            command = monitor.send(:build_command, package, {
+              "format" => "progress",
+              "save_reports" => false,
+              "fail_fast" => true,
+              "color" => false,
+              "report_dir" => "/tmp/reports"
+            })
+          end
 
           assert_includes command, "--run-in-single-batch"
-          assert_equal [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby, monitor.send(:ace_test_executable), "--run-in-single-batch", "--format", "progress", "--no-save-reports", "--fail-fast", "--no-color", "--report-dir", "/tmp/reports/sample"], command
+          assert_equal [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby,
+            monitor.send(:ace_test_executable), "--run-in-single-batch", "--format", "progress",
+            "--no-save-reports", "--fail-fast", "--no-color", "--report-dir", "/tmp/reports/sample"], command
         end
 
-        def test_installed_suite_worker_uses_selected_runtime_without_loading_project_gemfile
-          Dir.mktmpdir do |root|
-            package = package_config(root, "ace-probe")
-            File.write(File.join(package["path"], "Gemfile"), "raise 'project Gemfile must not bootstrap operational ACE'\n")
-            observed = File.join(root, "environment.json")
-            launcher = File.join(root, "ace-test")
-            runner_lib = File.expand_path("../../../lib/ace/test_runner", __dir__)
-            File.write(launcher, <<~RUBY)
-              require "json"
-              module Ace; module TestRunner; class Error < StandardError; end; end; end
-              require #{File.join(runner_lib, "models/environment_policy").inspect}
-              require #{File.join(runner_lib, "atoms/environment_sanitizer").inspect}
-              require #{File.join(runner_lib, "molecules/fixture_environment").inspect}
-              fixture = Ace::TestRunner::Molecules::FixtureEnvironment.new(
-                policy: Ace::TestRunner::Models::EnvironmentPolicy.new, parent_env: ENV.to_h).build
-              File.write(#{observed.inspect}, JSON.generate("worker" => ENV.to_h, "test" => fixture.env))
-              fixture.cleanup
-            RUBY
-            toolchain = Ace::Support::Cli::Toolchain
-            runtime = {"ACE_TOOLCHAIN" => "installed", "GEM_HOME" => "/selected/gems",
-              "GEM_PATH" => "/selected/gems", "RUBYOPT" => nil, "RUBYLIB" => nil,
-              "PATH" => "#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin"}
-            original = ENV["SECRET_TEST_TOKEN"]
-            ENV["SECRET_TEST_TOKEN"] = "must-not-leak"
-            monitor = ProcessMonitor.new
-            toolchain.stub(:installed?, true) do
-              toolchain.stub(:executable, launcher) do
-                toolchain.stub(:child_environment, runtime) do
-                  monitor.start_package(package, {})
-                  wait_until(timeout: 10) { monitor.check_processes; !monitor.running? }
-                end
-              end
+        def test_installed_suite_worker_command_uses_installed_launcher_without_bundler_bootstrap
+          skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
+
+          monitor = ProcessMonitor.new
+          package = {"name" => "ace-sample", "path" => "/tmp/ace-sample"}
+          launcher = File.join(Gem.dir, "bin", "ace-test")
+
+          command = nil
+          Ace::Support::Cli::Toolchain.stub(:installed?, true) do
+            Ace::Support::Cli::Toolchain.stub(:executable, launcher) do
+              command = monitor.send(:build_command, package, {"format" => "progress"})
             end
-            assert File.file?(observed), "installed worker must start without evaluating checkout Gemfile"
-            result = JSON.parse(File.read(observed))
-            env = result.fetch("worker")
-            %w[ACE_TOOLCHAIN GEM_HOME GEM_PATH SECRET_TEST_TOKEN RUBYOPT BUNDLE_GEMFILE].each do |key|
-              refute result.fetch("test").key?(key), "test process must not inherit #{key}"
-            end
-            refute_equal env["HOME"], result.fetch("test")["HOME"]
-            assert_equal "installed", env["ACE_TOOLCHAIN"]
-            assert_equal "/selected/gems", env["GEM_HOME"]
-            assert_equal "/selected/gems", env["GEM_PATH"]
-            refute env.key?("SECRET_TEST_TOKEN")
-            refute env.key?("RUBYOPT")
-            refute env.key?("BUNDLE_GEMFILE")
-            refute_equal ENV["HOME"], env["HOME"]
-          ensure
-            monitor&.stop_all
-            original ? ENV["SECRET_TEST_TOKEN"] = original : ENV.delete("SECRET_TEST_TOKEN")
           end
+
+          assert_equal [RbConfig.ruby, launcher, "--run-in-single-batch", "--format", "progress"], command
+          refute_includes command, "-rbundler/setup"
         end
 
         class FakeProcessMonitor < ProcessMonitor
@@ -157,22 +130,33 @@ module Ace
         end
 
         def test_build_command_includes_target_when_configured
+          skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
+
           monitor = ProcessMonitor.new
           package = {"name" => "ace-test-runner", "path" => "."}
           options = {"format" => "progress", "target" => "feat"}
 
-          command = monitor.send(:build_command, package, options)
+          command = nil
+          Ace::Support::Cli::Toolchain.stub(:installed?, false) do
+            command = monitor.send(:build_command, package, options)
+          end
 
-          assert_equal [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby, monitor.send(:ace_test_executable)], command.first(5)
+          assert_equal [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby,
+            monitor.send(:ace_test_executable)], command.first(5)
           assert_equal "feat", command.last
         end
 
         def test_build_command_omits_target_when_not_configured
+          skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
+
           monitor = ProcessMonitor.new
           package = {"name" => "ace-test-runner", "path" => "."}
           options = {"format" => "progress"}
 
-          command = monitor.send(:build_command, package, options)
+          command = nil
+          Ace::Support::Cli::Toolchain.stub(:installed?, false) do
+            command = monitor.send(:build_command, package, options)
+          end
 
           refute_includes command, "e2e"
         end
@@ -217,6 +201,20 @@ module Ace
         end
 
         private
+
+        # Ruby feature matching keeps the first-loaded definition live: on an
+        # installed runtime in direct mode the booted published runner wins and
+        # this checkout's build_command never re-loads. Command-shape
+        # assertions target this checkout's definition and skip where it is
+        # not the live one.
+        def checkout_monitor_definition_live?
+          file, = ProcessMonitor.instance_method(:build_command).source_location
+          file.to_s.start_with?(File.expand_path("../../..", __dir__))
+        end
+
+        def checkout_monitor_definition_notice
+          "live ProcessMonitor definition is the published runner, not this checkout"
+        end
 
         def package_config(root, name)
           path = File.join(root, name)

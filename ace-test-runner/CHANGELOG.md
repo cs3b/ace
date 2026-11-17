@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Supersede the released 0.28.2 suite-worker-only runtime preservation (upstream acb22a288): that contract asserted an inner fixture environment on an installed runtime carries no GEM_HOME/ACE_TOOLCHAIN/GEM_PATH, which starved hermetic test children of their dependency surface. Under the corrected hermetic contract (host factual correction on 8yf.t.1al) every hermetic child carries the restored surface, so reconciling this branch with main replaces that assertion instead of preserving it. Note the propagation semantics: every hermetic test child on an installed runtime now runs with ACE_TOOLCHAIN=installed, so nested tooling invocations from tests observe installed-mode source-guard semantics rather than an unset toolchain. Development-mode suite workers now launch Bundler's exec entrypoint (`bundle exec ruby ace-test`) instead of `ruby -rbundler/setup`, matching the released 0.28.2 shape so a locked-Bundler version switch cannot drop Ruby preload setup.
+
+### Fixed
+
+- Restore the selected installed runtime surface (ACE_TOOLCHAIN, GEM_HOME, GEM_PATH, tool PATH) as explicit fixture overrides after sanitization for every hermetic child: suite package workers launch the installed launcher instead of a bundler bootstrap, and subprocess test children run the interpreter directly against the restored dependency home instead of a release bundle binstub that hijacks BUNDLE_GEMFILE to its own Gemfile. Ambient GEM_*/BUNDLE_* preservation stays rejected; installed-mode subprocess test children execute tests instead of dying on bundler activation before the first test runs.
+
 ## [0.28.2] - 2026-11-10
 
 ### Fixed

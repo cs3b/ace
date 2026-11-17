@@ -13,6 +13,11 @@ module Ace
       # Deterministic test children start from an empty environment and receive only:
       # - preserved toolchain/process keys (PATH, locale, temp directories)
       # - fixture-owned HOME/XDG replacements (applied by Molecules::FixtureEnvironment)
+      # - the selected installed runtime surface (ACE_TOOLCHAIN, GEM_HOME, GEM_PATH,
+      #   runtime-leading PATH) on installed toolchains - restored by
+      #   Molecules::FixtureEnvironment as explicit post-sanitization values, never
+      #   as ambient preservation; keys this policy REQUIRES stay runner-unprovided
+      #   so require: keeps naming fixture configuration the package must supply
       # - explicit fixture overrides supplied through runner configuration
       #
       # Everything else - ambient LAB_* and ACE_* runtime/provider configuration,
