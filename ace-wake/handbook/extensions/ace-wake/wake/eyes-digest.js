@@ -390,17 +390,18 @@ function processingLayout(processing, pendingAfter = 0) {
   }
   if (outcomes.length > shown.length) lines.push(`(+${outcomes.length - shown.length} more outcomes)`);
   lines.push(`acknowledged ${acknowledged} completed report revision(s); ${Number(pendingAfter)} pending change(s) remain`);
-  return { lines, rows: shown.map((row) => ({ key: row.key, revision: row.revision })) };
+  return { lines, rows: shown.map((row, index) => ({ key: row.key, revision: row.revision, line: index + 1 })) };
 }
 
 /** The receipt rows actually rendered, with their exact key/revision: the
  * runtime binds them against current pending entries so the digest presents
- * nothing it does not name. */
+ * nothing it does not name. Rows are numbered by render position before
+ * filtering, so a key-less row cannot shift another row's line. */
 export function processingPresentation(processing) {
   const { lines, rows } = processingLayout(processing);
   return presentedWithinCharBound(
-    rows.filter((row) => typeof row.key === "string" && typeof row.revision === "string")
-      .map((row, index) => ({ ...row, line: index + 1 })), lines.slice(0, MAX_STATUS_LINES));
+    rows.filter((row) => typeof row.key === "string" && typeof row.revision === "string"),
+    lines.slice(0, MAX_STATUS_LINES));
 }
 
 /**

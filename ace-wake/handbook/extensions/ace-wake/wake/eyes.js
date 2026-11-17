@@ -29,6 +29,8 @@ export class Eyes {
     this.s = structuredClone(snapshot || { enabled: false, retired: false, config: defaults,
       pending: {}, acknowledged: {}, deadlines: {}, breaker: null, errors: 0, window: null });
     this.s.config = validateConfig(this.s.config);
+    for (const key of ["pending", "acknowledged", "deadlines"])
+      if (!this.s[key] || typeof this.s[key] !== "object" || Array.isArray(this.s[key])) throw new Error("Invalid persisted eyes state");
     // Migrate legacy (pre-0.5.0) pending entries: they carry no descriptors,
     // so no id form could ever address them and they would accumulate toward
     // the retention breaker. Give each a unique synthetic ref and a note that
@@ -43,8 +45,6 @@ export class Eyes {
       entry.kind = "event";
       entry.note = `unrecognized event from an older session — ack id ${entry.ref}`;
     }
-    for (const key of ["pending", "acknowledged", "deadlines"])
-      if (!this.s[key] || typeof this.s[key] !== "object" || Array.isArray(this.s[key])) throw new Error("Invalid persisted eyes state");
     if (typeof this.s.enabled !== "boolean" || typeof this.s.retired !== "boolean" ||
         !Number.isInteger(this.s.errors) || this.s.errors < 0) throw new Error("Invalid persisted eyes state");
     this.save = save; this.observe = observe; this.deliver = deliver; this.now = now; this.status = status;
@@ -270,6 +270,14 @@ export class Eyes {
                 described.note = described.note.split(original).join(candidate);
                 described.ref = candidate;
               }
+            } else {
+              // An unknown or malformed event shape derives no ref; without one
+              // it could never be acknowledged and would only feed the breaker.
+              let sequence = 1;
+              let candidate;
+              do { candidate = `event-${sequence++}`; } while (Object.entries(this.s.pending).some(([k, v]) => k !== e.key && (v.ref === candidate || `${v.kind}:${v.ref}` === `event:${candidate}`)));
+              described.ref = candidate;
+              described.note = `${described.note} — ack id ${candidate}`;
             }
             this.s.pending[e.key] = { id: e.id, revision: e.revision, ...described };
           }

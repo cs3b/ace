@@ -750,3 +750,40 @@ it("a receipt row presents its named pending event; unnamed events stay unacked 
     assert.match(lateAck.content[0].text, /acknowledged q2; 0 pending change\(s\) remain/);
   } finally { await session.shutdown(); fs.rmSync(dir, {recursive: true, force: true}); }
 });
+
+it("operator /eyes status and /eyes ack command paths render the same honest digests", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ace-eyes-operator-"));
+  const host = createFakeHost(), tools = new Map();
+  host.pi.registerTool = tool => tools.set(tool.name, tool);
+  let rows = [{ key: "a".repeat(64), revision: "b".repeat(64), id: "q1", type: "question" }];
+  const session = await startSession(host, {eyes: {
+    now: host.clock.now, schedule: host.setIntervalFn, cancel: host.clearIntervalFn,
+    observe: async () => ({schema: "ace.hitl.observation/v1", events: rows,
+      sources: {tasks: {status: "ok"}}}),
+  }});
+  try {
+    const file = path.join(dir, "eyes.json"); fs.writeFileSync(file, "{}");
+    // Deliver the wake (presents q1), then run the operator command surface.
+    await host.runCommand("eyes", `start ${file}`);
+    await session.emit("message_start", {message: {role: "user", content: host.sends[0].text}});
+    host.clock.advance(30000); await flush();
+    await session.settle();
+    assert.equal(host.sends.length, 1);
+    await host.runCommand("eyes", "status");
+    let note = host.notifications.at(-1);
+    assert.equal(note.type, "info");
+    assert.match(note.message, /^eyes observing · pending 1 · wakes 1\/20 this hour · sources: 1 ok\n- question q1 awaiting answer$/);
+    await host.runCommand("eyes", "status question");
+    note = host.notifications.at(-1);
+    assert.match(note.message, /^eyes observing · pending 1 · wakes 1\/20 this hour · sources: 1 ok\n- question q1 awaiting answer$/);
+    rows = [];
+    host.clock.advance(30000); await flush(); await session.settle();
+    await host.runCommand("eyes", "status nothing-here");
+    note = host.notifications.at(-1);
+    assert.match(note.message, /^eyes observing · no matches · wakes 1\/20 this hour · sources: 1 ok\nno pending event matches "nothing-here"$/);
+    // The operator ack resolves the presented revision through the same guard.
+    await host.runCommand("eyes", "ack q1");
+    note = host.notifications.at(-1);
+    assert.match(note.message, /^acknowledged q1; 0 pending change\(s\) remain/);
+  } finally { await session.shutdown(); fs.rmSync(dir, {recursive: true, force: true}); }
+});
