@@ -1,7 +1,7 @@
 PATH
   remote: ace-assign
   specs:
-    ace-assign (0.73.4)
+    ace-assign (0.73.5)
       ace-b36ts (~> 0.14)
       ace-bundle (~> 0.45.1)
       ace-git (~> 0.30)
@@ -296,7 +296,7 @@ PATH
 PATH
   remote: ace-overseer
   specs:
-    ace-overseer (0.31.3)
+    ace-overseer (0.31.4)
       ace-assign (~> 0.70, >= 0.73.4)
       ace-coworker (~> 0.9, >= 0.10.1)
       ace-git (~> 0.30, >= 0.33.0)
@@ -481,9 +481,9 @@ PATH
 PATH
   remote: ace-test-runner
   specs:
-    ace-test-runner (0.28.2)
+    ace-test-runner (0.28.3)
       ace-b36ts (~> 0.14)
-      ace-support-cli (~> 0.6)
+      ace-support-cli (~> 0.6, >= 0.6.10)
       ace-support-config (~> 0.18)
       ace-support-core (~> 0.31)
       ace-support-fs (~> 0.3)
