@@ -92,6 +92,120 @@ class EyesSessionEvidenceTest < Minitest::Test
     refute ready?
   end
 
+  # Task 8yp.t.isu: the work-on moment of a binding-only (ace-wake 0.6.0)
+  # session. The adapter persists a binding only, so the reader synthesizes
+  # the trailing eyes entry from the wake owner's checkpoint while the
+  # session's latest turn is still open: a later commission (user message at
+  # 15 s) followed by the assistant tool call that runs work-on.
+  def active_turn(observed_at: 19_000)
+    path, data = core_state
+    @records.concat([
+      {"id" => "commission", "parentId" => "two", "type" => "message",
+       "timestamp" => "1970-01-01T00:00:15.000Z", "message" => {"role" => "user", "content" => "delegate the task"}},
+      {"id" => "working", "parentId" => "commission", "type" => "message",
+       "timestamp" => "1970-01-01T00:00:16.000Z", "message" => {"role" => "assistant", "stopReason" => "toolUse"}}
+    ])
+    write_session
+    data["observerEvidence"]["observedAt"] = observed_at
+    File.write(path, JSON.generate(data))
+    [path, data]
+  end
+
+  # (a) Ready during the active turn, including a user turn that arrives just
+  # after a scheduled observation: `ace_eyes status` and work-on never acquire
+  # a fresh observation, so freshness is the cadence + timeoutMs window only.
+  def test_binding_only_session_proves_readiness_during_an_active_turn
+    path, data = active_turn
+    assert ready?
+    data["observerEvidence"]["observedAt"] = 14_000
+    File.write(path, JSON.generate(data))
+    assert ready?
+  end
+
+  # (a2) The same branch with a snapshot older than cadence + timeoutMs.
+  def test_binding_only_session_refuses_a_stale_checkpoint_during_an_active_turn
+    window = 30_000 + 60_000
+    path, data = active_turn(observed_at: 20_000 - window)
+    assert ready?
+    data["observerEvidence"]["observedAt"] = 20_000 - window - 1
+    File.write(path, JSON.generate(data))
+    refute ready?
+  end
+
+  # (b) A session whose only turn is still open has not proven initialization.
+  def test_binding_only_session_whose_only_turn_is_in_progress_is_not_ready
+    core_state
+    @records.delete_at(3)
+    @records << {"id" => "working", "parentId" => "one", "type" => "message",
+      "timestamp" => "1970-01-01T00:00:11.000Z", "message" => {"role" => "assistant", "stopReason" => "toolUse"}}
+    write_session
+    refute ready?
+    # A wake injected before any completion (8yf.t.fg3 shape) stays unproven.
+    @records.insert(2, {"id" => "wake", "parentId" => "one", "type" => "message",
+      "timestamp" => "1970-01-01T00:00:10.500Z", "message" => {"role" => "user", "content" => "[ace-eyes] Pending revisions"}})
+    @records.last["parentId"] = "wake"
+    write_session
+    refute ready?
+  end
+
+  # (c) An assistant error fails closed, in the active turn or during
+  # initialization.
+  def test_binding_only_session_refuses_an_assistant_error_in_the_active_turn
+    core_state
+    @records.concat([
+      {"id" => "commission", "parentId" => "two", "type" => "message",
+       "timestamp" => "1970-01-01T00:00:15.000Z", "message" => {"role" => "user", "content" => "delegate the task"}},
+      {"id" => "failed", "parentId" => "commission", "type" => "message",
+       "timestamp" => "1970-01-01T00:00:16.000Z", "message" => {"role" => "assistant", "stopReason" => "error"}},
+      {"id" => "working", "parentId" => "failed", "type" => "message",
+       "timestamp" => "1970-01-01T00:00:17.000Z", "message" => {"role" => "assistant", "stopReason" => "toolUse"}}
+    ])
+    write_session
+    refute ready?
+    @records[3]["message"]["stopReason"] = "error"
+    @records.delete_at(4)
+    @records.delete_at(4)
+    @records.last["parentId"] = "two"
+    write_session
+    refute ready?
+  end
+
+  # (d) Degraded evidence, a dead runner or a foreign binding stay refused.
+  def test_binding_only_session_refuses_a_degraded_or_unbound_checkpoint_during_an_active_turn
+    path, data = active_turn
+    data["observerEvidence"]["sources"]["tasks"]["status"] = "degraded"
+    File.write(path, JSON.generate(data))
+    refute ready?
+    data["observerEvidence"]["sources"]["tasks"]["status"] = "ok"
+    data["runner"]["pid"] = 999
+    File.write(path, JSON.generate(data))
+    refute ready?
+    data["runner"] = @process
+    data["targets"]["pi:session"]["process"] = @process.merge("started_at" => "linux:#{@uuid}:999")
+    File.write(path, JSON.generate(data))
+    refute ready?
+  end
+
+  # (e) Legacy sessions keep the completed-turn rule for persisted rows: a
+  # row after the completed turn proves readiness mid-turn; a persisted row
+  # reached without a completed turn after the latest user turn never does.
+  def test_persisted_rows_keep_the_completed_turn_rule_during_an_active_turn
+    snapshot = @records.pop
+    @records.concat([
+      snapshot,
+      {"id" => "commission", "parentId" => "three", "type" => "message",
+       "timestamp" => "1970-01-01T00:00:15.000Z", "message" => {"role" => "user", "content" => "delegate the task"}},
+      {"id" => "working", "parentId" => "commission", "type" => "message",
+       "timestamp" => "1970-01-01T00:00:16.000Z", "message" => {"role" => "assistant", "stopReason" => "toolUse"}}
+    ])
+    write_session
+    assert ready?
+    @records.delete_at(3)
+    @records[3]["parentId"] = "one"
+    write_session
+    refute ready?
+  end
+
   def test_incomplete_new_binding_cannot_fall_back_to_an_old_healthy_session_snapshot
     legacy = Marshal.load(Marshal.dump(@records.last))
     core_state

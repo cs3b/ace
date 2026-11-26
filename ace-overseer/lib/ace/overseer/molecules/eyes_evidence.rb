@@ -12,7 +12,11 @@ module Ace
         BINDING = "ace-wake-eyes-binding"
         BIRTH = /\A(?:linux:[0-9a-f-]{36}:[1-9][0-9]*|darwin:[1-9][0-9]*:[0-9]{1,6})\z/
 
-        def self.ready?(branch:, root:, process:, prompt:, required_sources:, now_ms:, expected_config: nil)
+        # `checkpoint_entry:` marks the trailing eyes entry as the wake owner's
+        # live checkpoint synthesized for this evaluation (binding-only
+        # adapters persist no eyes rows) rather than a persisted session row.
+        def self.ready?(branch:, root:, process:, prompt:, required_sources:, now_ms:, expected_config: nil,
+          checkpoint_entry: false)
           return false unless branch.is_a?(Array) && root.is_a?(String) && process.is_a?(Hash) &&
             prompt.is_a?(String) && !prompt.empty? && required_sources.is_a?(Array) &&
             !required_sources.empty? && required_sources.all? { |name| name.is_a?(String) && !name.empty? } &&
@@ -35,6 +39,12 @@ module Ace
           # itself: it requires a subsequent completed assistant turn plus a
           # binding-known healthy snapshot (recovery semantics below). An
           # assistant error during initialization still fails closed.
+          # A persisted eyes row proves observation only through that rule.
+          # The live checkpoint additionally proves it during an open turn:
+          # once the bound process completed a turn after its binding, its
+          # current fresh healthy observation needs no completed turn after
+          # the latest user message (`ace_eyes status` and work-on never
+          # acquire one), only the ordinary cadence + timeoutMs window.
           prefix = branch[0...eye_index]
           prompt_index = prefix.rindex do |entry|
             message = entry.is_a?(Hash) && entry["type"] == "message" ? entry["message"] : nil
@@ -53,22 +63,25 @@ module Ace
             required_sources: required_sources, now_ms: now_ms, prompt_at: prompt_at, fresh: true)
 
           complete = false
+          initialized = false
           known_bindings = {}
           branch[0..prompt_index].each do |entry|
             data = entry.is_a?(Hash) && entry["type"] == "custom" && entry["customType"] == BINDING && entry["data"]
             known_bindings[data["process"]] = true if data.is_a?(Hash) && data["ownerCwd"] == root && data["process"].is_a?(Hash)
           end
-          branch[(prompt_index + 1)..eye_index].each do |entry|
+          ((prompt_index + 1)..eye_index).each do |index|
+            entry = branch[index]
             data = entry.is_a?(Hash) && entry["type"] == "custom" && entry["customType"] == BINDING && entry["data"]
             known_bindings[data["process"]] = true if data.is_a?(Hash) && data["ownerCwd"] == root && data["process"].is_a?(Hash)
             prior_identity = entry.is_a?(Hash) && entry.dig("data", "observerEvidence", "process")
             prior_binding = prior_identity.is_a?(Hash) && prior_identity["pid"].is_a?(Integer) &&
               prior_identity["pid"].positive? && prior_identity["startedAt"].is_a?(String) &&
               prior_identity["startedAt"].match?(BIRTH) && known_bindings[prior_identity]
-            if complete && prior_binding && snapshot_healthy?(entry, root: root, identity: prior_identity,
+            # The current binding was found in the prefix before the last
+            # snapshot; initial proof may precede a process restart.
+            proved = complete || (index == eye_index && checkpoint_entry && initialized)
+            if proved && prior_binding && snapshot_healthy?(entry, root: root, identity: prior_identity,
                 required_sources: required_sources, now_ms: now_ms, prompt_at: prompt_at, fresh: false)
-              # The current binding was found in the prefix before the last
-              # snapshot; initial proof may precede a process restart.
               return true
             end
             message = entry.is_a?(Hash) && entry["type"] == "message" ? entry["message"] : nil
@@ -85,6 +98,9 @@ module Ace
             next unless message["role"] == "assistant"
             if message["stopReason"] == "stop"
               complete = true
+              # Initialization is a completed turn of the currently bound
+              # process; a turn that preceded its binding proves nothing.
+              initialized = true if index > binding_index
               next
             end
             return false unless message["stopReason"] == "toolUse"
