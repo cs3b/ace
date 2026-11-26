@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.6] - 2026-11-26
+
 ### Fixed
 
 - Eyes readiness for binding-only sessions (ace-wake 0.6.0) is provable during an open turn. `work-on` and `process-reports` were refused with "delegation requires the coordinator's active eyes" whenever the coordinator evaluated them inside its own turn, because the checkpoint synthesized as the session's trailing eyes entry was held to the persisted-row rule (a completed assistant turn after the latest user message). The trailing checkpoint now proves live observation once the bound process completed a turn after its binding, by the ordinary freshness window (`observedAt` within cadence + timeoutMs of now) alone: no observation after the latest user message is required, because `ace_eyes status` and `work-on` never acquire one. A session whose only turn is still open, an assistant `error`, a dead runner, degraded sources or stale evidence still fails closed, and legacy persisted rows keep the completed-turn rule.
