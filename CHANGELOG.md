@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- **ace-overseer v0.31.6**: prove eyes readiness during an active turn for binding-only (ace-wake 0.6.0) sessions — work-on/process-reports no longer refuse delegation from inside the coordinator's own turn (8yp.t.isu, PR #97).
 - **ace-assign v0.73.5**: allow downstream pending work in recovery eligibility — a failed assignment with a pending linked retry stays recovery-eligible when every other pending step sorts strictly after the first pending linked retry in canonical Atoms::StepSorter order (PR91, merged via bbc175f1b); nil-numbered pending step strays excluded from retry-boundary comparison.
 - **ace-overseer v0.31.4**: recover eyes readiness after a wake or queued user turn is injected before the first assistant completion — branch scan continues past intervening user turns and requires later completed assistant turn plus binding-known healthy snapshot (PR90, merged via 16d2c7012).
 - **ace-test-runner v0.28.3**: restore selected installed runtime surface (ACE_TOOLCHAIN, GEM_HOME, GEM_PATH, tool PATH) as explicit fixture overrides for hermetic subprocess test children, avoiding bundler activation death on installed runtimes (PR92, merged via 5ba82a966); raised ace-support-cli runtime dependency floor to `~> 0.6, >= 0.6.10`.

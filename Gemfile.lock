@@ -296,7 +296,7 @@ PATH
 PATH
   remote: ace-overseer
   specs:
-    ace-overseer (0.31.5)
+    ace-overseer (0.31.6)
       ace-assign (~> 0.70, >= 0.73.4)
       ace-coworker (~> 0.9, >= 0.10.1)
       ace-git (~> 0.30, >= 0.33.0)
