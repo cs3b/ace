@@ -142,4 +142,88 @@ class EyesEvidenceTest < Minitest::Test
     @branch << Marshal.load(Marshal.dump(@branch[4]))
     assert ready?
   end
+
+  # Task 8yp.t.isu: binding-only adapters persist no eyes rows. The trailing
+  # entry is then the wake owner's live checkpoint, read while the session's
+  # latest turn is still open (a later commission, then the tool call that
+  # runs work-on). Its observation precedes the commission: `ace_eyes status`
+  # and work-on never acquire a fresh one.
+  def active_turn
+    @branch.insert(4, {"type" => "message", "timestamp" => "1970-01-01T00:00:19.500Z",
+      "message" => {"role" => "user", "content" => "delegate the task"}})
+    @branch.insert(5, {"type" => "message", "message" => {"role" => "assistant", "stopReason" => "toolUse"}})
+  end
+
+  def test_checkpoint_entry_proves_readiness_during_an_active_turn
+    active_turn
+    assert ready?(checkpoint_entry: true)
+    # The same shape as a persisted row keeps the completed-turn rule.
+    refute ready?
+  end
+
+  def test_checkpoint_entry_freshness_is_the_ordinary_window
+    active_turn
+    assert ready?(checkpoint_entry: true, now_ms: 19_000 + 30_000 + 60_000)
+    refute ready?(checkpoint_entry: true, now_ms: 19_000 + 30_000 + 60_001)
+  end
+
+  def test_checkpoint_entry_requires_a_completed_turn_after_the_binding
+    base = Marshal.load(Marshal.dump(@branch))
+    active_turn
+    @branch.delete_at(3)
+    refute ready?(checkpoint_entry: true)
+    @branch = Marshal.load(Marshal.dump(base))
+    @branch.delete_at(3)
+    @branch.delete_at(3)
+    @branch.insert(2, {"type" => "message", "message" => {"role" => "user", "content" => "[ace-eyes] Pending revisions"}})
+    refute ready?(checkpoint_entry: true)
+    # A completed turn that preceded the current binding proves nothing.
+    @branch = Marshal.load(Marshal.dump(base))
+    binding, _, entry = @branch.values_at(0, 1, 4)
+    turn = @branch[2, 2]
+    later = [{"type" => "message", "message" => {"role" => "user", "content" => "delegate the task"}},
+      {"type" => "message", "message" => {"role" => "assistant", "stopReason" => "toolUse"}}]
+    @branch = [@branch[1]] + turn + [binding] + later + [entry]
+    refute ready?(checkpoint_entry: true)
+    @branch.insert(4, *turn)
+    assert ready?(checkpoint_entry: true)
+  end
+
+  def test_checkpoint_entry_refuses_an_assistant_error
+    active_turn
+    @branch.insert(5, {"type" => "message", "message" => {"role" => "assistant", "stopReason" => "error"}})
+    refute ready?(checkpoint_entry: true)
+    @branch.delete_at(5)
+    @branch[3]["message"]["stopReason"] = "error"
+    refute ready?(checkpoint_entry: true)
+    @branch[3]["message"]["stopReason"] = "aborted"
+    refute ready?(checkpoint_entry: true)
+  end
+
+  def test_checkpoint_entry_refuses_degraded_foreign_or_broken_evidence
+    active_turn
+    evidence = @branch.last.fetch("data").fetch("observerEvidence")
+    evidence["sources"]["hitl"] = "degraded"
+    refute ready?(checkpoint_entry: true)
+    evidence["sources"].delete("hitl")
+    refute ready?(checkpoint_entry: true)
+    evidence["sources"]["hitl"] = "ok"
+    @branch.last.fetch("data")["breaker"] = {"reason" => "quota"}
+    refute ready?(checkpoint_entry: true)
+    @branch.last.fetch("data")["breaker"] = nil
+    refute ready?(checkpoint_entry: true, process: @identity.merge("started_at" => "linux:01234567-89ab-cdef-0123-456789abcdef:99999"))
+    refute ready?(checkpoint_entry: true, root: "/lab/other")
+  end
+
+  def test_persisted_rows_keep_the_completed_turn_rule_beside_a_checkpoint
+    active_turn
+    persisted = Marshal.load(Marshal.dump(@branch.last))
+    @branch.insert(4, persisted)
+    assert ready?(checkpoint_entry: true)
+    assert ready?
+    persisted.fetch("data").fetch("observerEvidence")["sources"]["hitl"] = "degraded"
+    assert ready?(checkpoint_entry: true)
+    # Legacy: a later healthy row after the user turn still needs a completed turn.
+    refute ready?
+  end
 end

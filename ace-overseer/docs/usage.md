@@ -599,9 +599,19 @@ the operational runtime when installed mode is chosen.
 
 With ace-wake 0.6.0, ace-watch owns the actor checkpoint; Pi stores only a
 binding to that state. Readiness verifies the live runner, current Pi process,
-private state path, healthy source evidence and the existing completed-turn
-contract. Legacy sessions remain readable until explicit host cutover; an
-invalid new binding never falls back to old healthy snapshots.
+private state path and healthy source evidence, and reads the checkpoint as the
+session's trailing eyes entry. The bound process proves initialization with one
+completed assistant turn after its binding; during a later open turn (a new
+commission, then the tool call that runs `work-on`) the checkpoint's current
+observation proves live eyes by the ordinary freshness window alone (`observedAt`
+within cadence + timeoutMs of now). No observation after the latest user
+message is required, because `ace_eyes status` and `work-on` never acquire one,
+so a user turn arriving just after a scheduled observation delegates on the
+first attempt. A session whose only turn is still open, an assistant `error`, a
+dead runner, degraded sources or stale evidence still fails closed. Legacy
+sessions remain readable until explicit host cutover; their persisted eyes rows
+keep the completed-turn rule, and an invalid new binding never falls back to
+old healthy snapshots.
 
 Humans and any agent can use ace-watch --actor NAME eyes status/observe, exact
 revision ACK, report processing and resume without starting Pi or a model.
