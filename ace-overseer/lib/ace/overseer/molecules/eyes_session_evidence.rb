@@ -61,20 +61,23 @@ module Ace
             [stat.dev, stat.ino, stat.size, stat.mtime] == [again.dev, again.ino, again.size, again.mtime]
           return false unless header["cwd"] == root && header["id"].to_s.downcase == before.fetch("session_id").downcase
 
-          branch, core_still_current = core_branch(branch, root, stat.uid)
+          branch, checkpoint = core_branch(branch, root, stat.uid)
 
           eye = branch.reverse.find { |entry| entry["type"] == "custom" && entry["customType"] == EyesEvidence::ENTRY }
           pid = eye&.dig("data", "observerEvidence", "process", "pid")
           return false unless pid.is_a?(Integer) && pid.positive? && foreground?(executor, pane, pid)
           process = @identity.capture(pid)
           return false unless process && process["uid"] == stat.uid
+          # The trailing eyes entry of a binding-only session is the wake
+          # owner's live checkpoint, never a row persisted by an earlier turn.
           return false unless EyesEvidence.ready?(branch: branch, root: root, process: process,
-            prompt: prompt, required_sources: required_sources, expected_config: expected_config, now_ms: @clock.call)
+            prompt: prompt, required_sources: required_sources, expected_config: expected_config, now_ms: @clock.call,
+            checkpoint_entry: !checkpoint.nil?)
           # The owner or its session may change while the file is read.
           return false unless @identity.capture(pid) == process && foreground?(executor, pane, pid) && pane_binding(executor, pane) == before
           final = file.stat
           named = File.lstat(path)
-          (!core_still_current || core_still_current.call) && named.file? && !named.symlink? &&
+          (!checkpoint || checkpoint.call) && named.file? && !named.symlink? &&
             [stat.dev, stat.ino, stat.size, stat.mtime] == [final.dev, final.ino, final.size, final.mtime] &&
             [stat.dev, stat.ino] == [named.dev, named.ino]
         rescue Ace::Herdr::ExecutorError, SystemCallError, IOError, JSON::ParserError, ArgumentError, TypeError, KeyError
@@ -88,6 +91,8 @@ module Ace
         # New adapters persist a binding only. Read the wake owner's current
         # checkpoint for readiness; never keep a second mutable session snapshot.
         # Legacy sessions remain readable until their host-controlled cutover.
+        # Returns [branch, checkpoint]: nil for a legacy session, otherwise the
+        # guard proving the synthesized trailing entry is still current.
         def core_branch(branch, root, uid)
           entry = branch.reverse.find { |row| row["customType"] == EyesEvidence::BINDING }
           binding = entry&.fetch("data", nil)
