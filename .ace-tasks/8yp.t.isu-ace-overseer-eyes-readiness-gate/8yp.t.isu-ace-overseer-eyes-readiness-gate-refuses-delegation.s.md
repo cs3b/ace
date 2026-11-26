@@ -112,12 +112,22 @@ workflow passes without a host-timed retry.
 
 ## Success criteria
 
-- [ ] Reproduced on 0.31.5 source with a unit test before the fix (active-turn
+- [x] Reproduced on 0.31.5 source with a unit test before the fix (active-turn
       binding-only branch refused).
-- [ ] Fix proves readiness mid-turn under the stated conditions; fail-closed cases
+      — worker 8ypkha, 2026-11-26: 2 failures on the pristine lib through the real
+      reader (`verification-8ypkha.md` §1).
+- [x] Fix proves readiness mid-turn under the stated conditions; fail-closed cases
       (b)–(e) remain; legacy path unchanged; package suite green via `ace-test`.
+      — worker 8ypkha at `ca68496d2`: (a)/(a2)/(b)–(e) pinned by 12 added tests; Eyes
+      files 40/40 green on the installed runtime and the dev bundle. The rest of the
+      package suite is baseline-identical against origin/main 12baedeb (matched
+      pre-existing failures listed in `verification-8ypkha.md` §2–§3; host ruling:
+      matched baseline evidence, not full green). Awaiting the independent reviewer.
 - [ ] Independent reviewer receipt; non-draft PR; integrator receipt; release and
       host install; live `work-on` dispatch succeeds from an armed Pi overseer.
+      — worker leg complete; the non-draft PR is published from the head carrying
+      this record (number, URL and exact head SHA in the completion receipt);
+      reviewer, integrator, release, host install and installed acceptance pending.
 
 ## Recovery authorization (Captain goal 8xd.t.w9b.7, 2026-11-26 — host relay)
 
