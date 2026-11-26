@@ -103,3 +103,28 @@ scripts: `repro/readiness-gate-diag.rb` in this task folder (run with
       (b)–(e) remain; legacy path unchanged; package suite green via `ace-test`.
 - [ ] Independent reviewer receipt; non-draft PR; integrator receipt; release and
       host install; live `work-on` dispatch succeeds from an armed Pi overseer.
+
+## Recovery authorization (Captain goal 8xd.t.w9b.7, 2026-11-26 — host relay)
+
+The Captain confirmed the defect and authorized a **bounded recovery**: because
+`ace-overseer work-on` is unusable on the deployed runtime, the existing
+commissioned ACE role panes in herdr session `lab-fresh` (workspace `ace`) are
+commissioned **directly by Herdr brief** for this defect-recovery train only —
+worker (author), independent reviewer (tests and formal approval of the exact
+head), integrator (merge) — preserving every acceptance and role gate (tests,
+3/2/10 review rounds, non-author formal approval, integrator gate). No new
+driver, launcher or credential path; the readiness gate itself is not modified
+or bypassed. Work happens in product source against canonical Forgejo main
+(`origin/main 12baedeb`) in the isolated task worktree
+`/lab/ace/.ace-wt/ace-t.isu` (branch `isu-ace-overseer-eyes-readiness-gate-…`).
+
+After the merge: normal publishing of the corrected ace-overseer gem (version
+bump, changelog, build, publish) with a fresh RubyGems OTP requested privately
+through the supported HITL route only when ready; the host deploys the published
+release. Closure of the goal: published + host-installed fix, live `work-on`
+accepted from inside a real managed Pi turn, then the original #408/#399/#381
+commissions (8yp.t.ily/ilz/im0) resume through standard delegation.
+
+Reporting: native HITL on the captain route, same thread as `8ypitw`
+(tags `three-github-issues`, `delegation-blocker`), after each role outcome with
+task, actual actor/pane, exact head and current gate.
