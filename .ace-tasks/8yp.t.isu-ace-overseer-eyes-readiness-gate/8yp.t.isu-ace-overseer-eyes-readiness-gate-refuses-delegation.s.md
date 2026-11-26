@@ -62,10 +62,12 @@ acceptance session and therefore did not exercise this path.
 ## Required behaviour
 
 Readiness for a binding-only session must be provable during an active turn: the
-current healthy, fresh snapshot (observed after the latest user message) bound to
-the live process and a known binding proves observation even though the latest
-turn has not completed, as long as the session shows at least one completed
-assistant turn after the binding (initialization proven) and no assistant error.
+current healthy, fresh snapshot bound to the live process and a known binding
+proves observation even though the latest turn has not completed, as long as the
+session shows at least one completed assistant turn after the binding
+(initialization proven) and no assistant error. "Fresh" means the existing
+window only (observedAt within cadence + timeoutMs of now); it must NOT require
+an observation after the latest user message.
 Keep the fg3 guarantee: a session whose only turn is still incomplete, a dead
 runner, degraded sources, stale evidence, foreign binding or assistant `error`
 still fails closed.
@@ -77,7 +79,11 @@ still fails closed.
   synthesized binding-only ENTRY as described; keep the legacy ENTRY path intact.
 - Tests in `ace-overseer/test/fast/molecules/eyes_session_evidence_test.rb` and
   `eyes_evidence` tests: (a) binding-only branch with binding, first prompt,
-  completed turn, later user message, assistant `toolUse` in progress → ready;
+  completed turn, later user message, assistant `toolUse` in progress → ready,
+  including when the snapshot's observedAt PRECEDES the latest user message by
+  less than cadence + timeoutMs (a user turn arriving just after a scheduled
+  observation; `ace_eyes status` and `work-on` never acquire a fresh observation);
+  (a2) the same branch with a snapshot older than cadence + timeoutMs → not ready;
   (b) binding-only branch whose first and only turn is in progress → not ready;
   (c) assistant `error` in the latest turn → not ready; (d) stale/degraded
   snapshot during an active turn → not ready; (e) legacy rows unchanged.
@@ -94,6 +100,15 @@ route (direct commission by the Captain/host with the env-file session boundary,
 or a temporary exception) is a Captain decision recorded in HITL. Reproduction
 scripts: `repro/readiness-gate-diag.rb` in this task folder (run with
 `ACE_RELEASE=/opt/ace/releases/<sha> /usr/bin/ruby … <session.jsonl> <pi pid> /lab/ace [fake]`).
+
+## Acceptance note (Captain/host, 2026-11-26 13:46 UTC)
+
+The ordinary managed path must pass on a new user turn that arrives just after a
+scheduled observation: the packaged workflows call `ace_eyes status`, and status
+does not acquire a fresh observation, so a rule that requires observation after
+the user turn would create a second timing-dependent delegation refusal. The
+overseer owns this behaviour and the review evidence; closure means the normal
+workflow passes without a host-timed retry.
 
 ## Success criteria
 
