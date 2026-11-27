@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require_relative "../../support/auto_toolchain"
 
 module Organisms
   class ForegroundStartTest < AceOverseerTestCase
+    include AutoToolchain
+
     class ForbiddenHerdr
       def method_missing(name, *)
         raise "bare start must not call Herdr: #{name}"
