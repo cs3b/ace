@@ -415,7 +415,11 @@ module Ace
                   message_stop_reason ||= last_assistant["stopReason"]
                 end
               when "agent_settled"
-                settled = true if terminal_event
+                next unless terminal_event
+                if event["aborted"] == true
+                  raise Ace::LLM::ProviderError, "Pi JSON stream reported agent_settled with aborted=true"
+                end
+                settled = true
               end
             end
 

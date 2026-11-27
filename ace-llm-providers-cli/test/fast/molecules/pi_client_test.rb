@@ -407,8 +407,8 @@ describe "PiClient" do
                     "content" => [{"type" => "text", "text" => "Native review"}]}
     end
 
-    def terminal_stream(message, prior: [], **terminal_fields)
-      [*prior, {type: "agent_end", messages: [message], **terminal_fields}, {type: "agent_settled"}]
+    def terminal_stream(message, prior: [], aborted: false, **terminal_fields)
+      [*prior, {type: "agent_end", messages: [message], **terminal_fields}, {type: "agent_settled", aborted: aborted}]
         .map { |event| JSON.generate(event) }.join("\n")
     end
 
@@ -428,6 +428,16 @@ describe "PiClient" do
             result.dig(:metadata, :native_receipt))
         end
       end
+    end
+
+    it "rejects aborted settlement even when both assistant snapshots report a native stop" do
+      output = terminal_stream(@assistant, prior: [{type: "message_end", message: @assistant}], aborted: true)
+
+      error = assert_raises(Ace::LLM::ProviderError) do
+        @client.send(:parse_pi_response, build_capture(stdout: output), "Review", {})
+      end
+      assert_match(/agent_settled.*aborted/, error.message)
+      assert_equal :no_response, error.execution_evidence&.outcome
     end
 
     it "does not fill in missing identity or promote incomplete or errored events" do
