@@ -9,6 +9,11 @@ class CliRoutingTest < AceLlmTestCase
   include Ace::TestSupport::ConfigHelpers
   include Ace::TestSupport::CliHelpers
 
+  def invoke_cli(cli_class, args)
+    # This in-process test exercises checkout routing, not installed closure validation.
+    Ace::Support::Cli::Toolchain.stub(:verify_loaded!, nil) { super }
+  end
+
   # Helper method to invoke CLI
   def invoke_llm_cli(args)
     invoke_cli_stdout(Ace::LLM::CLI, args)

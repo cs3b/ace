@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Retain a compact native receipt from Pi's successful, settled final assistant message when all four identity fields are present.
+
+### Fixed
+
+- Reject aborted Pi settlements even when the final assistant message reports a successful stop.
+
 ## [0.36.3] - 2026-11-10
 
 ### Fixed

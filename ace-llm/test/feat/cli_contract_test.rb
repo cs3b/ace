@@ -25,8 +25,14 @@ class CliContractTest < AceLlmTestCase
   private
 
   def run_cli(*args)
-    exe_path = File.expand_path("../../exe/ace-llm", __dir__)
-    stdout, stderr, status = Open3.capture3(RbConfig.ruby, exe_path, *args)
+    toolchain = Ace::Support::Cli::Toolchain
+    exe_path = if toolchain.installed?
+      spec = Gem::Specification.find_by_name("ace-llm")
+      File.join(Gem.bindir(spec.base_dir), "ace-llm")
+    else
+      File.expand_path("../../exe/ace-llm", __dir__)
+    end
+    stdout, stderr, status = Open3.capture3(toolchain.child_environment, RbConfig.ruby, exe_path, *args)
     {stdout: stdout, stderr: stderr, status: status}
   end
 end

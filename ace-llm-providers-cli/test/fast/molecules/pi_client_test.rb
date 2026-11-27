@@ -400,6 +400,68 @@ describe "PiClient" do
     end
   end
 
+  describe "native execution receipts" do
+    before do
+      @assistant = {"role" => "assistant", "provider" => "zai", "model" => "glm-5.3",
+                    "thinkingLevel" => "high", "stopReason" => "stop", "usage" => {"input" => 8},
+                    "content" => [{"type" => "text", "text" => "Native review"}]}
+    end
+
+    def terminal_stream(message, prior: [], aborted: false, **terminal_fields)
+      [*prior, {type: "agent_end", messages: [message], **terminal_fields}, {type: "agent_settled", aborted: aborted}]
+        .map { |event| JSON.generate(event) }.join("\n")
+    end
+
+    it "retains only the final native assistant identity from a no-session invocation" do
+      output = terminal_stream(@assistant, prior: [{type: "message_end", message: @assistant}])
+      runner = lambda do |command, **|
+        assert_includes command, "--no-session"
+        assert_equal "json", command.fetch(command.index("--mode") + 1)
+        build_capture(stdout: output)
+      end
+      @client.stub(:pi_available?, true) do
+        Ace::LLM::Providers::CLI::Molecules::SafeCapture.stub(:call, runner) do
+          result = @client.generate("Review", cli_args: ["--thinking", "max"])
+          assert_equal "Native review", result[:text]
+          assert_equal "zai/glm-5.3-flash", result.dig(:metadata, :model)
+          assert_equal({provider: "zai", model: "glm-5.3", thinking_level: "high", stop_reason: "stop"},
+            result.dig(:metadata, :native_receipt))
+        end
+      end
+    end
+
+    it "rejects aborted settlement even when both assistant snapshots report a native stop" do
+      output = terminal_stream(@assistant, prior: [{type: "message_end", message: @assistant}], aborted: true)
+
+      error = assert_raises(Ace::LLM::ProviderError) do
+        @client.send(:parse_pi_response, build_capture(stdout: output), "Review", {})
+      end
+      assert_match(/agent_settled.*aborted/, error.message)
+      assert_equal :no_response, error.execution_evidence&.outcome
+    end
+
+    it "does not fill in missing identity or promote incomplete or errored events" do
+      %w[provider model thinkingLevel stopReason role].each do |field|
+        refute @client.send(:parse_ndjson, terminal_stream(@assistant.reject { |key, _| key == field }))[3], field
+      end
+      %w[length error aborted toolUse].each do |reason|
+        _, _, finish_reason, receipt = @client.send(:parse_ndjson, terminal_stream(@assistant.merge("stopReason" => reason)))
+        assert_equal reason, finish_reason
+        assert_nil receipt
+      end
+      assert_nil @client.send(:parse_ndjson, terminal_stream(@assistant, stopReason: "error"))[3]
+    end
+
+    it "does not attribute a superseded retry event or conflicting assistant snapshots" do
+      prior = [{type: "message_end", message: @assistant}, {type: "agent_end", willRetry: true, messages: [@assistant]}]
+      recovered = terminal_stream(@assistant.merge("thinkingLevel" => nil), prior: prior)
+      assert_nil @client.send(:parse_ndjson, recovered)[3]
+
+      mismatch = terminal_stream(@assistant, prior: [{type: "message_end", message: @assistant.merge("model" => "other")}])
+      assert_nil @client.send(:parse_ndjson, mismatch)[3]
+    end
+  end
+
   describe "parse_ndjson" do
     it "keeps only the final assistant turn" do
       ndjson = <<~NDJSON
