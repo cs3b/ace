@@ -29,8 +29,8 @@ class ReviewSessionConcurrencyTest < AceReviewTest
   class PreparedManager < Ace::Review::Organisms::ReviewManager
     private
 
-    def prepare_review_config(_options)
-      {success: true, config: {models: ["google:gemini-2.5-flash"]}}
+    def prepare_review_config(options)
+      {success: true, config: {models: [options.model || "google:gemini-2.5-flash"]}}
     end
 
     def extract_review_content(_config, options)
@@ -184,6 +184,43 @@ class ReviewSessionConcurrencyTest < AceReviewTest
       threads&.each { |thread| thread.kill if thread.alive? }
       threads&.each(&:join)
     end
+  end
+
+  def test_review_and_feedback_persist_their_own_native_pi_receipts
+    requested = "pi:glm"
+    model = "zai/glm-5.3"
+    review_receipt = {provider: "zai", model: "glm-5.3", thinking_level: "high", stop_reason: "stop"}
+    feedback_receipt = review_receipt.merge(model: "glm-5.3-flash", thinking_level: "medium")
+    feedback_text = JSON.generate(findings: [], native_receipts: {synthesis: "untrusted"})
+    responses = [["Review body", review_receipt], [feedback_text, feedback_receipt], [feedback_text, nil]]
+    fake_query = lambda do |selector, _prompt, output:, **|
+      assert_equal requested, selector
+      text, receipt = responses.shift
+      File.write(output, text)
+      execution = {provider: "pi", model: model, identity_source: "resolved_request", status: "succeeded"}
+      execution[:native_receipt] = receipt if receipt
+      {text: text, metadata: {finish_reason: "stop"}, model: model, provider: "pi", execution: execution}
+    end
+
+    Ace::LLM::QueryInterface.stub(:query, fake_query) do
+      result = PreparedManager.new(project_root: @test_dir).execute_review(
+        subject: "receipt subject", model: requested, auto_execute: true, no_feedback: true
+      )
+      assert result[:success], result.inspect
+      session = result.fetch(:session_dir)
+      metadata = YAML.safe_load_file(File.join(session, "llm_metadata.yml"), permitted_classes: [Time, Date, Symbol])
+      assert_equal requested, metadata["requested_selector"]
+      assert_equal "resolved_request", metadata.dig("execution", :identity_source)
+      assert_equal review_receipt, metadata.dig("execution", :native_receipt)
+
+      cleaned = File.join(session, "feedback-synthesis.cleaned.json")
+      command = Ace::Review::CLI::Commands::FeedbackSubcommands::Create.new
+      capture_io { command.call(session: session, model: requested) }
+      assert_equal({"synthesis" => feedback_receipt.transform_keys(&:to_s)}, JSON.parse(File.read(cleaned))["native_receipts"])
+      capture_io { command.call(session: session, model: requested) }
+      refute JSON.parse(File.read(cleaned)).key?("native_receipts")
+    end
+    assert_empty responses
   end
 
   def test_exact_path_feedback_creation_consumes_only_that_single_model_report

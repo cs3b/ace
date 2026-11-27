@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Expose Pi's observed backend receipt in successful execution metadata, separately from the resolved request identity.
+
 ## [0.42.0] - 2026-09-29
 
 ### Fixed

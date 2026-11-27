@@ -230,6 +230,7 @@ module Ace
           parse_synthesis_response(
             result[:response],
             all_reviewers,
+            native_receipt: result.dig(:execution, :native_receipt),
             session_dir: session_dir,
             model: synthesis_model
           )
@@ -298,7 +299,8 @@ module Ace
         # @param response [String] LLM response (should be JSON)
         # @param available_reviewers [Array<String>] List of available reviewers
         # @return [Hash] Result with :success, :items, :metadata or :error
-        def parse_synthesis_response(response, available_reviewers, session_dir:, model:)
+        def parse_synthesis_response(response, available_reviewers, session_dir:, model:, native_receipt: nil)
+          native_receipts = {synthesis: native_receipt}.compact
           parse_result = parse_json_candidate(response)
 
           unless parse_result[:success]
@@ -306,6 +308,7 @@ module Ace
             return repair_result unless repair_result[:success]
 
             parse_result = parse_json_candidate(repair_result[:response], stage: "repair")
+            native_receipts[:repair] = repair_result[:native_receipt] if repair_result[:native_receipt]
           end
 
           return error_result(parse_result[:error]) unless parse_result[:success]
@@ -328,6 +331,9 @@ module Ace
           items = findings.each_with_index.map do |finding, idx|
             create_feedback_item(finding, available_reviewers, id: ids[idx])
           end
+          # The model's JSON is finding data, never a source of execution evidence.
+          data.delete("native_receipts")
+          data["native_receipts"] = native_receipts unless native_receipts.empty?
           persist_cleaned_json(session_dir, data)
 
           metadata = {
@@ -336,6 +342,7 @@ module Ace
             reviewers_count: available_reviewers.length
           }
 
+          metadata[:native_receipts] = native_receipts unless native_receipts.empty?
           display_synthesis_complete(items.length, metadata[:consensus_findings])
 
           {success: true, items: items, metadata: metadata}
@@ -427,7 +434,7 @@ module Ace
             return error_result("Invalid JSON response and repair failed: #{result[:error]}")
           end
 
-          {success: true, response: result[:response]}
+          {success: true, response: result[:response], native_receipt: result.dig(:execution, :native_receipt)}
         end
 
         def repair_system_prompt

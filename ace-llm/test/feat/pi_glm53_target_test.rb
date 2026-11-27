@@ -99,6 +99,31 @@ module Ace
         assert_equal 1, attempts, "unknown model must fail closed with no fallback attempts"
       end
 
+      def test_native_receipt_is_distinct_from_the_resolved_pi_request
+        receipt = {provider: "other-backend", model: "observed-model", thinking_level: "high", stop_reason: "stop"}
+        client = FakeClient.new
+        client.define_singleton_method(:generate) do |_messages, **_options|
+          {text: "ok", metadata: {finish_reason: "stop", native_receipt: receipt}}
+        end
+        registry = FakeFallbackRegistry.new("pi" => client)
+        Molecules::ClientRegistry.stub(:new, registry) do
+          result = QueryInterface.query("pi:zai/glm-5.3", "test prompt", fallback: false, cli_args: ["--thinking max"])
+          assert_equal "pi", result[:provider]
+          assert_equal "zai/glm-5.3", result[:model]
+          assert_equal "max", result[:thinking_level]
+          assert_equal "resolved_request", result.dig(:execution, :identity_source)
+          assert_equal receipt, result.dig(:execution, :native_receipt)
+        end
+      end
+
+      def test_incomplete_or_non_pi_execution_does_not_promote_a_receipt
+        %w[pi codex].zip(%w[length stop]).each do |provider, reason|
+          response = {metadata: {finish_reason: reason, native_receipt: {model: "observed"}}}
+          execution = QueryInterface.send(:execution_identity, provider, "requested", nil, nil, response, {})
+          refute execution.key?(:native_receipt)
+        end
+      end
+
       def test_no_fallback_preserves_one_exact_provider_model_target
         captured = {}
 
