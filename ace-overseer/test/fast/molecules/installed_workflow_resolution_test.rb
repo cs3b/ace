@@ -176,6 +176,11 @@ class InstalledConsumerEnvironment
   def command_env
     {
       "HOME" => @home,
+      # The installed consumer runs on the installed toolchain: packaged
+      # executables then skip bundler/setup (the probe closure carries no
+      # project Gemfile) and the installed closure guard runs in the probe,
+      # proving the packaged content loads no source.
+      "ACE_TOOLCHAIN" => "installed",
       "GEM_HOME" => gem_home,
       "GEM_PATH" => gem_home,
       "GEM_SPEC_CACHE" => File.join(@root, "gem-spec-cache"),
