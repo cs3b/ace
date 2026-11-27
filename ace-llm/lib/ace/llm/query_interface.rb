@@ -441,8 +441,15 @@ module Ace
         else
           "incomplete"
         end
-        {provider: provider, model: model, preset: preset, thinking_level: effective_thinking_level(provider, thinking_level, options),
-         identity_source: "resolved_request", status: status}
+        identity = {provider: provider, model: model, preset: preset,
+                    thinking_level: effective_thinking_level(provider, thinking_level, options),
+                    identity_source: "resolved_request", status: status}
+        # Pi's observed backend may differ from the selector. Keep both without
+        # changing the meaning of the transport identity (or round evidence).
+        if provider == "pi" && status == "succeeded" && (receipt = response.dig(:metadata, :native_receipt))
+          identity[:native_receipt] = receipt
+        end
+        identity
       end
       private_class_method :execution_identity
 

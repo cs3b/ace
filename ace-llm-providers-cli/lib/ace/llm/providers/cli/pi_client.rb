@@ -310,13 +310,14 @@ module Ace
             end
 
             begin
-              text, usage, finish_reason = parse_ndjson(capture.stdout)
+              text, usage, finish_reason, native_receipt = parse_ndjson(capture.stdout)
             rescue Ace::LLM::ProviderError => error
               raise capture.with_no_response_evidence(error)
             end
             response = {"usage" => normalize_usage(usage), "finish_reason" => finish_reason}
 
             metadata = build_metadata(response, text, prompt, options)
+            metadata[:native_receipt] = native_receipt if native_receipt
 
             {
               text: text,
@@ -372,7 +373,7 @@ module Ace
           # NDJSON is one JSON object per line, with event types like message_end, agent_end.
           #
           # @param stdout [String] The raw stdout from Pi CLI
-          # @return [Array<String, Hash>] Tuple of [extracted_text, usage_hash]
+          # @return [Array] Text, usage, finish reason, and optional native receipt
           def parse_ndjson(stdout)
             lines = stdout.split("\n")
             text_parts = []
@@ -380,6 +381,7 @@ module Ace
             terminal_event = nil
             settled = false
             message_stop_reason = nil
+            last_assistant_end = nil
 
             lines.each do |line|
               next if line.strip.empty?
@@ -391,6 +393,7 @@ module Ace
                 message = event["message"] || {}
                 if message["role"].nil? || message["role"] == "assistant"
                   text_parts = extract_message_text(message)
+                  last_assistant_end = message
                   usage = message["usage"]
                   message_stop_reason = message["stopReason"] if message["stopReason"]
                 end
@@ -401,6 +404,7 @@ module Ace
                   usage = nil
                   terminal_event = nil
                   message_stop_reason = nil
+                  last_assistant_end = nil
                   next
                 end
                 terminal_event = event
@@ -429,9 +433,29 @@ module Ace
             else
               terminal_reason || message_stop_reason || "success"
             end
-            [text, usage || {}, finish_reason]
+            native_receipt = if successful_reasons.include?(finish_reason.to_s.downcase)
+              terminal_assistant = terminal_event.dig("messages", -1)
+              if terminal_assistant && extract_message_text(terminal_assistant).join == text
+                receipt = native_assistant_receipt(terminal_assistant)
+                # Do not combine fields across events or attribute earlier text to a later turn.
+                receipt if !last_assistant_end || (
+                  native_assistant_receipt(last_assistant_end) == receipt && extract_message_text(last_assistant_end).join == text
+                )
+              end
+            end
+            [text, usage || {}, finish_reason, native_receipt]
           rescue JSON::ParserError
             raise Ace::LLM::ProviderError, "Pi JSON stream contains invalid events"
+          end
+
+          def native_assistant_receipt(message)
+            return unless message["role"] == "assistant" && !message["errorMessage"]
+
+            provider, model, thinking_level, stop_reason = message.values_at("provider", "model", "thinkingLevel", "stopReason")
+            return unless [provider, model].all? { |id| id.is_a?(String) && id.match?(/\A[[:alnum:]_.:\/+-]{1,256}\z/) }
+            return unless %w[off minimal low medium high xhigh max].include?(thinking_level) && stop_reason == "stop"
+
+            {provider: provider, model: model, thinking_level: thinking_level, stop_reason: stop_reason}
           end
 
           def extract_message_text(message)
