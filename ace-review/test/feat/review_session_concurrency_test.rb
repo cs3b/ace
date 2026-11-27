@@ -249,7 +249,14 @@ class ReviewSessionConcurrencyTest < AceReviewTest
     Dir.mkdir(path)
     File.write(File.join(path, "review.md"), "historical")
     create_test_preset("isolated", "instructions:\n  base: prompt://base/system\nsubject: {}\n")
-    out, err, status = Open3.capture3(RbConfig.ruby, File.join(REPO_ROOT, "bin/ace-review"),
+    toolchain = Ace::Support::Cli::Toolchain
+    exe_path = if toolchain.installed?
+      spec = Gem::Specification.find_by_name("ace-review")
+      File.join(Gem.bindir(spec.base_dir), "ace-review")
+    else
+      File.join(REPO_ROOT, "bin/ace-review")
+    end
+    out, err, status = Open3.capture3(toolchain.child_environment, RbConfig.ruby, exe_path,
       "--preset", "isolated", "--subject", "sentinel", "--session-dir", path, "--auto-execute", chdir: @test_dir)
     refute status.success?, out + err
     assert_includes out + err, "Cannot allocate review session"
