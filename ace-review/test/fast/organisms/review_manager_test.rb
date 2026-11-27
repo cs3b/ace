@@ -1373,13 +1373,17 @@ class ReviewManagerTest < AceReviewTest
       FileUtils.mkdir_p(preset_dir)
       path = File.join(preset_dir, "local.yml")
       File.write(path, "description: Committed preset\n")
-      system("git", "-C", root, "add", ".ace/review/presets/local.yml", exception: true)
+      # Own the config provenance in the same fixture commit as the preset.
+      File.write(File.join(root, ".ace/review/config.yml"), "{}\n")
+      system("git", "-C", root, "add", ".ace/review/config.yml", ".ace/review/presets/local.yml", exception: true)
       system("git", "-C", root, "-c", "user.name=ACE", "-c", "user.email=ace@example.test",
         "commit", "-qm", "fixture", exception: true)
       head = Open3.capture2("git", "-C", root, "rev-parse", "HEAD").first.strip
       manager = Ace::Review::Organisms::ReviewManager.new(project_root: root)
       manager.preset_manager.load_preset("local")
       sources = manager.send(:validate_pr_preset_sources!, head_sha: head)
+      assert_includes sources, {kind: "reviewed_head", path: ".ace/review/config.yml",
+                                sha256: Digest::SHA256.file(File.join(root, ".ace/review/config.yml")).hexdigest}
       assert_includes sources, {kind: "reviewed_head", path: ".ace/review/presets/local.yml",
                                 sha256: Digest::SHA256.file(path).hexdigest}
 

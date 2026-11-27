@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Preserve Pi native execution receipts in review metadata and in the cleaned feedback synthesis artifact when supplied by the adapter.
+
 ## [0.62.3] - 2026-11-10
 
 ### Fixed
