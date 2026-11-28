@@ -1,8 +1,13 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require_relative "../../support/auto_toolchain"
 
+# The ready handoff prints the next leg's start command for the running
+# toolchain; the project-bundle (auto) command is the one asserted here.
 class HandoffCommandTest < AceOverseerTestCase
+  include AutoToolchain
+
   class FakeHandoffOrchestrator
     attr_reader :calls
 

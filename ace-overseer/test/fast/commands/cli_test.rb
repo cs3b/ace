@@ -1,9 +1,15 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require_relative "../../support/auto_toolchain"
 require "ace/support/cli"
 
+# In-process CLI runs load this checkout's package source; the installed
+# runner's closure guard refuses that load, so the CLI surface is exercised
+# on the project (auto) toolchain.
 class CliTest < AceOverseerTestCase
+  include AutoToolchain
+
   # Helper to invoke CLI using the CLI runner pattern
   def invoke_cli(args)
     stdout, stderr = capture_io do

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require_relative "../../support/auto_toolchain"
 require "ace/overseer/cli/commands/start"
 require "shellwords"
 
@@ -147,7 +148,15 @@ module Commands
         RUBY
         env = ENV.keys.grep(/\AHERDR/).to_h { |key| [key, nil] }
         env["PATH"] = [bin, ENV.fetch("PATH")].join(File::PATH_SEPARATOR)
-        out, err, status = Open3.capture3(env, RbConfig.ruby, "-e", script, root)
+        # The bare CLI runs on the project (auto) toolchain from this checkout's
+        # package and sibling sources, like every in-process test here. A child
+        # cannot inherit that selection: the installed runner strips the bundler
+        # selectors a development child relies on and restores its own installed
+        # surface, which would load a published ace-overseer and start the
+        # installed foreground branch instead.
+        env["ACE_TOOLCHAIN"] = "auto"
+        source_paths = AutoToolchain.source_paths.flat_map { |path| ["-I", path] }
+        out, err, status = Open3.capture3(env, RbConfig.ruby, *source_paths, "-e", script, root)
         assert status.success?, err
         before = out[/BEFORE=(\d+)/, 1]
         assert before

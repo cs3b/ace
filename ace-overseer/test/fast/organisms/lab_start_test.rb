@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require_relative "../../support/auto_toolchain"
 require "fileutils"
 
 module Organisms
@@ -9,6 +10,8 @@ module Organisms
   # each project overseer through the SAME operation as a standalone
   # start, reports per-project readiness, and never duplicates sessions.
   class LabStartTest < AceOverseerTestCase
+    include AutoToolchain
+
     class FakePaneResult
       def initialize(payload)
         @payload = payload

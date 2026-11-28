@@ -1,12 +1,19 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require_relative "../../support/auto_toolchain"
 
 module Organisms
   # Task 8xs.t.pu0.1: start/reuse/blocked semantics of the project
   # overseer session, herdr-backed, with a fake executor and a real
   # temporary git repository for root resolution.
+  #
+  # The fake executor models the project shell (runtime setup, pane run,
+  # agent start); the installed-agent branch has its own tests below with an
+  # explicit env:, so every test here selects the project-bundle branch.
   class StartOrchestratorTest < Minitest::Test
+    include AutoToolchain
+
     GUIDE = "wfi://overseer/start"
 
     class FakePaneResult
@@ -662,7 +669,8 @@ module Organisms
       # a linked worktree of the same repository is the same project
       worktree = File.join(@dir, "linked-worktree")
       `git -C #{@root.shellescape} worktree add --quiet #{worktree.shellescape} 2>/dev/null`
-      skip "git worktree unavailable" unless File.directory?(File.join(worktree, ".git"))
+      # a linked worktree carries a .git FILE pointing at the owner's repository
+      skip "git worktree unavailable" unless File.exist?(File.join(worktree, ".git"))
 
       report = orchestrator(executor, cwd: worktree).call
       assert_equal "reused", report["status"]
