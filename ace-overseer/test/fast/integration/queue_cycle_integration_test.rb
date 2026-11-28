@@ -2,6 +2,7 @@
 
 require_relative "../../test_helper"
 require_relative "../../support/sibling_cli"
+require_relative "../../support/auto_toolchain"
 require "fileutils"
 require "open3"
 require "json"
@@ -22,12 +23,11 @@ module Ace
         # ever running is re-dispatched on the next process-reports run
         # through the duplicate-with-recorded-success recovery path.
         class QueueCycleIntegrationTest < AceOverseerTestCase
+          include AutoToolchain
+
           REPO_ROOT = File.expand_path("../../../..", __dir__)
-          COWORKER_BIN = File.join(REPO_ROOT, "bin", "ace-coworker")
-          OVERSEER_BIN = File.join(REPO_ROOT, "bin", "ace-overseer")
-          HITL_BIN = File.join(REPO_ROOT, "bin", "ace-hitl")
-          TASK_BIN = File.join(REPO_ROOT, "bin", "ace-task")
-          ASSIGN_BIN = File.join(REPO_ROOT, "bin", "ace-assign")
+          COWORKER_BIN = [RbConfig.ruby, File.join(REPO_ROOT, "ace-coworker", "exe", "ace-coworker")].freeze
+          OVERSEER_BIN = [RbConfig.ruby, File.join(REPO_ROOT, "ace-overseer", "exe", "ace-overseer")].freeze
           TASK_REF = "8xh.t.cyc"
 
           def setup
@@ -61,7 +61,7 @@ module Ace
             # The agent (no automatic launcher) executes the printed
             # start command: the config prepare wrote really starts.
             worker_assignment = prepare_result["assignments"][0]["assignment"]
-            out, err, status = run_cli(COWORKER_BIN, "start",
+            out, err, status = run_cli(*COWORKER_BIN, "start",
               "--config", ".ace-local/coworker/prepare/worker.yml", chdir: worktree)
             assert status.success?, "worker start command failed: #{out}#{err}"
             assert_includes out, "role:              worker"
@@ -95,7 +95,7 @@ module Ace
 
             # The agent executes the next role's printed start command.
             reviewer_assignment = prepare_result["assignments"][1]["assignment"]
-            out, err, status = run_cli(COWORKER_BIN, "start",
+            out, err, status = run_cli(*COWORKER_BIN, "start",
               "--config", ".ace-local/coworker/prepare/reviewer.yml", chdir: worktree)
             assert status.success?, "reviewer start command failed: #{out}#{err}"
             assert_includes out, "role:              reviewer"
@@ -129,7 +129,7 @@ module Ace
             impl_step = "#{manager}.1"
             event = deliver_report(title: "Premature success", assignment: assignment)
             [true, false].each do |dry_run|
-              args = [OVERSEER_BIN, "process-reports"]
+              args = [*OVERSEER_BIN, "process-reports"]
               args << "--dry-run" if dry_run
               out, err, status = run_cli(*args)
               assert status.success?, out + err
@@ -174,13 +174,13 @@ module Ace
           private
 
           def report_revision(id)
-            out, err, status = run_cli(OVERSEER_BIN, "observe", "--owner", "overseer", "--scope", "all")
+            out, err, status = run_cli(*OVERSEER_BIN, "observe", "--owner", "overseer", "--scope", "all")
             assert status.success?, out + err
             JSON.parse(out).fetch("events").find { |event| event["id"] == id }.fetch("revision")
           end
 
           def prepare_sequence
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", TASK_REF, "--roles", "worker,reviewer", "--to", "overseer", "--format", "json")
             assert status.success?, "prepare failed: #{out}#{err}"
             payload = JSON.parse(out)
@@ -212,7 +212,7 @@ module Ace
           end
 
           def process_reports
-            out, err, status = run_cli(OVERSEER_BIN, "process-reports")
+            out, err, status = run_cli(*OVERSEER_BIN, "process-reports")
             assert status.success?, "process-reports failed: #{out}#{err}"
             out
           end
@@ -342,17 +342,21 @@ module Ace
             commit_all("fixture")
           end
 
-          # Project-root binstubs delegating to the repo's pinned
-          # binstubs, so subprocesses (prepare's executor/HITL probes)
-          # never resolve stale installed gems through mise shims.
+          # Every CLI child runs this checkout's package from source, on the
+          # same load path as the in-process tests, through its exe/ entry.
+          # A development bundle is not a prerequisite of the installed
+          # toolchain: bin/ binstubs (require "bundler/setup" against the
+          # checkout lockfile) and the gem home its children inherit do not
+          # hold the project's development dependencies there.
           def copy_binstubs
             bin_dir = File.join(@dir, "bin")
             FileUtils.mkdir_p(bin_dir)
-            %w[ace-assign ace-hitl ace-task].each do |name|
+            %w[ace-assign ace-hitl ace-task ace-nav].each do |name|
+              package = name == "ace-nav" ? "ace-support-nav" : name
               wrapper = File.join(bin_dir, name)
               File.write(wrapper, <<~SH)
                 #!/bin/sh
-                exec "#{File.join(REPO_ROOT, 'bin', name)}" "$@"
+                exec "#{RbConfig.ruby}" "#{File.join(REPO_ROOT, package, 'exe', name)}" "$@"
               SH
               FileUtils.chmod(0o755, wrapper)
             end
@@ -367,34 +371,33 @@ module Ace
           # Sibling choreography (ace-task/ace-assign/ace-hitl) runs
           # in-process through the same CLI entries minus process boot
           # (see SiblingCli). The packages under test — ace-coworker and
-          # ace-overseer — keep running through their binstubs.
+          # ace-overseer — keep running as real processes.
           def run_task(*argv, chdir: @dir)
-            SiblingCli.run_task(*argv, chdir: chdir,
-              env: {"BUNDLE_GEMFILE" => File.join(REPO_ROOT, "Gemfile"), "RUBYLIB" => @rt_dir})
+            SiblingCli.run_task(*argv, chdir: chdir, env: sibling_env)
           end
 
           def run_assign(*argv, chdir: @dir)
-            SiblingCli.run_assign(*argv, chdir: chdir,
-              env: {"BUNDLE_GEMFILE" => File.join(REPO_ROOT, "Gemfile"), "RUBYLIB" => @rt_dir})
+            SiblingCli.run_assign(*argv, chdir: chdir, env: sibling_env)
           end
 
           def run_hitl(*argv, chdir: @dir)
-            SiblingCli.run_hitl(*argv, chdir: chdir,
-              env: {"BUNDLE_GEMFILE" => File.join(REPO_ROOT, "Gemfile"), "RUBYLIB" => @rt_dir})
+            SiblingCli.run_hitl(*argv, chdir: chdir, env: sibling_env)
           end
 
           def run_cli(*argv, chdir: @dir)
-            previous_path = ENV["PATH"]
-            ENV["PATH"] = File.join(REPO_ROOT, "bin") + File::PATH_SEPARATOR + previous_path.to_s
-            previous_gemfile = ENV["BUNDLE_GEMFILE"]
-            previous_rubylib = ENV["RUBYLIB"]
-            ENV["BUNDLE_GEMFILE"] = File.join(REPO_ROOT, "Gemfile")
-            ENV["RUBYLIB"] = @rt_dir
-            Open3.capture3(*argv, chdir: chdir)
-          ensure
-            ENV["BUNDLE_GEMFILE"] = previous_gemfile
-            ENV["RUBYLIB"] = previous_rubylib
-            ENV["PATH"] = previous_path
+            Open3.capture3(sibling_env, *argv, chdir: chdir)
+          end
+
+          # Children inherit this process's environment — the toolchain
+          # AutoToolchain selected and, where the runner provides one, its
+          # development bundle — plus the stub runtime adapter and this
+          # checkout's package sources on RUBYLIB: the exe/ entries load their
+          # own package with require_relative and resolve every other ace-*
+          # package the way the in-process tests do. The checkout Gemfile is
+          # never selected for them: on the installed toolchain its
+          # development dependencies exist nowhere in the inherited gem home.
+          def sibling_env
+            {"RUBYLIB" => [@rt_dir, *AutoToolchain.source_paths].join(File::PATH_SEPARATOR)}
           end
 
           def run_git(*argv)

@@ -1,13 +1,21 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require_relative "../../support/auto_toolchain"
+require "bundler/version"
 require "rubygems/package"
 require "rubygems/installer"
 require "ace/overseer/molecules/project_bundle"
 require "ace/overseer/organisms/start_orchestrator"
 
 module Molecules
+  # ProjectBundle selects the installed branch from the ambient
+  # ACE_TOOLCHAIN; the installed branch is covered by its explicit test
+  # with stubbed Toolchain seams, every other test selects the
+  # project-bundle branch.
   class ProjectBundleTest < AceOverseerTestCase
+    include AutoToolchain
+
     def setup
       @dir = Dir.mktmpdir("project-bundles")
     end
@@ -54,8 +62,17 @@ module Molecules
       FileUtils.mkdir_p(File.join(root, ".bundle"))
       File.write(File.join(root, ".bundle/config"), "---\nBUNDLE_PATH: vendor/bundle\n")
       FileUtils.mkdir_p(File.join(root, "bin"))
-      File.write(File.join(root, "bin/ace-overseer"), <<~'SCRIPT')
+      # The child runs without the parent's RubyGems selectors (GEM_HOME,
+      # GEM_PATH, RUBYOPT, RUBYLIB are cleared by ProjectBundle) and must
+      # resolve its gems from the project lock alone. Bundler is not a locked
+      # dependency: where the interpreter does not ship it as a default gem
+      # the project binstub names its library, never a parent gem home.
+      bundler = Gem::Specification.find_by_name("bundler")
+      bundler_lib = File.join(bundler.full_gem_path, "lib") unless bundler.default_gem?
+      File.write(File.join(root, "bin/ace-overseer"), <<~BOOTSTRAP + <<~'SCRIPT')
         #!/usr/bin/env ruby
+        #{"$LOAD_PATH.unshift #{bundler_lib.inspect}" if bundler_lib}
+      BOOTSTRAP
         require "bundler/setup"
         require "ace_start_fixture"
         abort "wrong child role" unless ARGV == %w[start --scope project --format json]

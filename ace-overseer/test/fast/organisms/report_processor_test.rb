@@ -1,8 +1,13 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require_relative "../../support/auto_toolchain"
 
+# The continuation message prints the start command of the running
+# toolchain; the project-bundle (auto) command is the one asserted here.
 class ReportProcessorTest < AceOverseerTestCase
+  include AutoToolchain
+
   FakeTask = Struct.new(:id, :status, :metadata, :subtasks, :dependencies, keyword_init: true)
 
   class FakeInbox
