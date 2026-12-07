@@ -1,16 +1,21 @@
 # frozen_string_literal: true
 
-# Dead-code stubs for ace-llm inside Spinel-compiled ace binaries.
+# Stubs for ace-llm inside Spinel-compiled ace binaries.
 #
-# ace-support-config's setup_doctor lazily requires ace/llm to probe
-# LLM provider health. Those methods are unreachable from CLI commands
-# compiled here, but Spinel's whole-program analysis must still type
-# them. Every stub raises if ever invoked; all call sites rescue
-# StandardError and degrade to nil/[]. If ace-llm ever lands on this
-# path for real, the answer is compiling ace-llm too, not these stubs.
+# ace-support-config's setup_doctor requires ace-llm lazily to probe LLM
+# provider health, so Spinel's whole-program analysis must type these
+# names even though ace-llm itself is not compiled in. Every stub raises
+# if invoked; the call sites rescue and degrade (`doctor` then reports
+# the LLM checks as blockers). A compiled `ace-config doctor` therefore
+# cannot answer the provider questions; the answer to that is compiling
+# ace-llm too, not widening these stubs.
 
 module Ace
   module LLM
+    def self.configuration
+      raise "ace-llm unavailable in compiled binary"
+    end
+
     module Molecules
       class ClientRegistry
         def initialize(options = nil)
@@ -67,6 +72,10 @@ module Ace
 
     module Models
       class RoleConfig
+        def self.from_hash(_hash)
+          raise "ace-llm unavailable in compiled binary"
+        end
+
         def candidates_for(_role)
           raise "ace-llm unavailable in compiled binary"
         end

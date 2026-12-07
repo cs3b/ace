@@ -17,7 +17,12 @@
 
 module Psych
   class Exception < StandardError; end
-  class SyntaxError < Exception; end
+
+  # CRuby's Psych::SyntaxError carries the position and ace code prints
+  # it (`e.line`, `e.column`).
+  class SyntaxError < Exception
+    attr_accessor :line, :column
+  end
 end
 
 # NOTE: Encoding::CompatibilityError / InvalidByteSequenceError are
