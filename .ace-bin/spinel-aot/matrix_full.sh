@@ -59,6 +59,11 @@ done
 check "encode -f day"         encode -q -f day "2025-01-06 12:30:00"
 check "encode ISO-Z"          encode -q "2025-01-06T12:30:00Z"
 check "encode +offset"        encode -q "2025-01-06T12:30:00+01:00"
+# Run 5: the encoder's `.utc` normalisation is back (it had been lowered
+# away), so the zone offset must reach the compiled parsers too
+check "encode +offset 2h"     encode -q "2025-01-06T12:30:00+02:00"
+check "encode +offset 5:30"   encode -q "2025-01-06T12:30:00+05:30"
+check "encode -offset"        encode -q "2025-01-06T12:30:00-01:00"
 check "encode date-only"      encode -q "2025-01-06"
 check "encode readable"       encode -q "2025-01-06 12:30:00"
 check "encode legacy ts"      encode -q "20250106-123000"
