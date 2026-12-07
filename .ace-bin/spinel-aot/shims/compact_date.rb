@@ -13,7 +13,22 @@
 class CompactDate
   MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
-  attr_reader :year, :month, :day
+  # Not `attr_reader :year, :month, :day`: a reader of the name `day`
+  # beside Time#day makes the compiler answer `time.day` with this
+  # class's reader alone and raise NoMethodError for a Time, where the
+  # same methods written out take the general dispatch, which answers
+  # both (repros/time_day_beside_user_reader.rb). Same semantics.
+  def year
+    @year
+  end
+
+  def month
+    @month
+  end
+
+  def day
+    @day
+  end
 
   def self.leap?(year)
     year = year.to_i
