@@ -20,3 +20,5 @@ Shim layer at .ace-local/ace-aot/shims/ (loaded before gem sources via entry -I)
 - **timeout.rb**: pass-through (documented divergence).
 
 Excluded-from-copy pattern (build.sh) keeps CRuby-only files out of compiled builds.
+
+**Superseded in Run 5 (2026-12-07):** the timeout, Dir.glob and OptionParser shims were deleted in Run 3 (Spinel ships them natively); the shims live in `.ace-bin/spinel-aot/shims/` (yaml, compact_date, date, rubygems, ace/llm). Current layer: `.ace-bin/spinel-aot/results/baseline.md`.

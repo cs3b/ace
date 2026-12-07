@@ -23,3 +23,10 @@ THE blocker task: what stops shipping Spinel-compiled ace CLIs to production tod
 **Verdict:** viable pilot (b36ts proves it), not yet a production channel. Re-evaluate per Spinel release — the blocker list shrinks fast upstream. Full detail: docs/research/spinel-aot-pilot.md.
 
 Research PR: cs3b/ace#350 (branch spinel-aot-pilot).
+
+**Run 5 (2026-12-07):** the two blockers that matter now are compiler faults, each with a reduced reproducer in `.ace-bin/spinel-aot/repros/`:
+(1) a class method named like a Regexp method (`Command.options` beside `OptionParser::Arguable#options`) is compiled to the Regexp arm alone — broken by upstream #12931, live at master `e40bbbaf2`; a 13-line local fix (`patches/0001`) is validated against 386 tests of Spinel own suite;
+(2) `attr_reader :day` beside Time#day drops the Time arm — every compiler since 2026-09; avoided by writing the Date shim readers out.
+With both, ace-b36ts is green on current upstream (19/19, 48/48, no refusal); ace-config compiles with no copy-time patch (`.ace-bin/spinel-aot/results/ace-config.md`).
+Still open: reporting (1) upstream; which of the 13 copy-time patches remain needed (`.ace-local/ace-aot/logs/sweep/summary.txt`); the binary nearly doubled upstream (2.50 MB to 4.61 MB); codesign / CI matrix / multiplexed binary are untouched.
+The lists above are the Run 1 state; `docs/research/spinel-aot-pilot.md` has the current one.

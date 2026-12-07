@@ -21,3 +21,5 @@ Benchmarks at .ace-local/ace-aot/bench.sh — 20 runs/case, median wall + max RS
 | peak RSS | 3.8-4.1 MB | 34.8 MB | 23.8 MB | 23.2 MB |
 
 Artifact: 1.27 MB self-contained binary (libc/libm only). Full methodology: docs/research/spinel-aot-pilot.md.
+
+**Superseded in Run 5 (2026-12-07):** numbers for the full-stack binary are in `.ace-bin/spinel-aot/results/baseline.md` (`.ace-bin/spinel-aot/row.sh` builds one row and benchmarks it). The 1.27 MB / 33x figures were the Gate A binary, removed in Run 5.
