@@ -1,21 +1,42 @@
 #!/bin/bash
 # Run 4 extended matrix: full CLI surface vs CRuby.
+# Run 5: NATIVE selects the binary; stderr is compared too and tallied
+# separately (the pass/fail line keeps the Run 4 definition: stdout + rc).
 set -u
 WT="$(cd "$(dirname "$0")/../.." && pwd)"
-NATIVE="$WT/.ace-local/ace-aot/ace-b36ts-full"
+NATIVE="${NATIVE:-$WT/.ace-local/ace-aot/ace-b36ts-full}"
 RUBY="$WT/bin/ace-b36ts"
-pass=0; fail=0; n=0
+TMP="${TMPDIR:-/tmp}"
+CERR="$TMP/m-c.err"
+NERR="$TMP/m-n.err"
+pass=0; fail=0; n=0; same_err=0; diff_err=0
+norm_err() {
+  sed -e "s#$NATIVE#<prog>#g" -e "s#$RUBY#<prog>#g" "$1"
+}
+stderr_note() {
+  if cmp -s "$CERR.n" "$NERR.n"; then
+    same_err=$((same_err+1))
+    echo " (stderr: identical)"
+  else
+    diff_err=$((diff_err+1))
+    echo " (stderr: DIFFERS)"
+  fi
+}
 check() {
   desc="$1"; shift
   n=$((n+1))
-  cruby_out=$(cd "$WT" && "$RUBY" "$@" 2>/tmp/m-c.err; echo "rc=$?")
-  native_out=$(cd "$WT" && "$NATIVE" "$@" 2>/tmp/m-n.err; echo "rc=$?")
+  cruby_out=$(cd "$WT" && "$RUBY" "$@" 2>"$CERR"; echo "rc=$?")
+  native_out=$(cd "$WT" && "$NATIVE" "$@" 2>"$NERR"; echo "rc=$?")
+  norm_err "$CERR" > "$CERR.n"
+  norm_err "$NERR" > "$NERR.n"
   if [ "$cruby_out" = "$native_out" ]; then
-    pass=$((pass+1)); echo "PASS: $desc"
+    pass=$((pass+1)); printf 'PASS: %s' "$desc"; stderr_note
   else
-    fail=$((fail+1)); echo "FAIL: $desc"
-    echo "$cruby_out" > /tmp/m-c.out; echo "$native_out" > /tmp/m-n.out
-    diff /tmp/m-c.out /tmp/m-n.out | head -8
+    fail=$((fail+1)); printf 'FAIL: %s' "$desc"; echo
+    echo "$cruby_out" > "$TMP/m-c.out"; echo "$native_out" > "$TMP/m-n.out"
+    diff "$TMP/m-c.out" "$TMP/m-n.out" | head -8
+    echo "  stderr diff (cruby vs native):"
+    diff "$CERR.n" "$NERR.n" | head -8
   fi
 }
 check "root (no args)"
@@ -62,4 +83,6 @@ check "decode empty"          decode
 check "config plain"          config
 check "config verbose"        config --verbose
 check "config extra arg"      config xyz
-echo "matrix: $pass/$n passed, $fail failed"
+echo ""
+echo "matrix: $pass/$n passed, $fail failed | stderr identical in $same_err/$n ($diff_err differ)"
+[ "$fail" = "0" ]

@@ -1,34 +1,42 @@
 #!/bin/sh
 # Benchmark: compiled binary vs interpreter paths.
-# 20 runs per case; reports median wall time + max RSS.
+# RUNS runs per case; reports min / median / p95 wall time and the median
+# peak RSS. Run 5: targets the full-stack binary (Run 4 only measured the
+# Gate A binary, which the full stack replaced).
 
 WT="$(cd "$(dirname "$0")/../.." && pwd)"
-NATIVE="$WT/.ace-local/ace-aot/ace-b36ts-native"
+NATIVE="${NATIVE:-$WT/.ace-local/ace-aot/ace-b36ts-full}"
 BINSTUB="$WT/bin/ace-b36ts"
 EXE="$WT/ace-b36ts/exe/ace-b36ts"
 R34="$HOME/.local/share/mise/installs/ruby/3.4.8/bin/ruby"
 R40="$HOME/.local/share/mise/installs/ruby/4.0.4/bin/ruby"
 INC="-I $WT/ace-b36ts/lib -I $WT/ace-support-cli/lib -I $WT/ace-support-core/lib -I $WT/ace-support-config/lib -I $WT/ace-support-fs/lib"
-RUNS=20
+RUNS="${RUNS:-20}"
+RSS_RUNS=5
 
 bench() {
   label="$1"; shift
-  times=""
+  if [ ! -x "$1" ]; then
+    echo "$label|missing ($1)"
+    return
+  fi
+  stats=$(python3 "$WT/.ace-bin/spinel-aot/time_runs.py" "$RUNS" "$@")
   rss=""
   i=0
-  while [ $i -lt $RUNS ]; do
-    line=$(/usr/bin/time -l "$@" 2>&1 >/dev/null | grep "real\|maximum resident" | tr '\n' ' ')
-    t=$(echo "$line" | sed -E 's/.* ([0-9]+\.[0-9]+) real.*/\1/')
-    r=$(echo "$line" | sed -E 's/.* ([0-9]+) +maximum resident.*/\1/')
-    times="$times $t"
-    rss="$rss $r"
+  while [ $i -lt $RSS_RUNS ]; do
+    r=$(/usr/bin/time -l "$@" 2>&1 >/dev/null | sed -nE 's/.* ([0-9]+) +maximum resident.*/\1/p')
+    [ -n "$r" ] && rss="$rss $r"
     i=$((i+1))
   done
-  # median via sort
-  med_t=$(printf '%s\n' $times | sort -n | awk '{a[NR]=$1} END {print a[int(NR/2)+1]}')
   med_r=$(printf '%s\n' $rss | sort -n | awk '{a[NR]=$1} END {print a[int(NR/2)+1]}')
-  echo "$label|$med_t|$((med_r / 1024)) KB"
+  echo "$label|$stats|$((med_r / 1024)) KB"
 }
+
+echo "binary=$NATIVE"
+if [ -f "$NATIVE" ]; then
+  echo "binary_bytes=$(stat -f %z "$NATIVE")"
+fi
+echo "runs=$RUNS columns=label|min|median|p95 milliseconds|median peak RSS"
 
 echo "case=encode_fixed (2025-01-06 12:30:00, 2sec)"
 bench "native"        "$NATIVE" encode -q "2025-01-06 12:30:00"

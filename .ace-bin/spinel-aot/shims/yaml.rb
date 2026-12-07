@@ -7,7 +7,7 @@
 # plain strings), with full-line and trailing comments. NOT a general
 # YAML implementation: no anchors/aliases, flow collections, multi-doc,
 # tags, or block scalars. Correctness is gated by the conformance
-# oracle (.ace-local/ace-aot/conformance.sh).
+# oracle (.ace-bin/spinel-aot/conformance_full.sh).
 #
 # API surface used by ace-support-config / ace-support-core:
 #   YAML.safe_load(str, permitted_classes:, aliases:)

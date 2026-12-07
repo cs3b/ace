@@ -2,23 +2,50 @@
 # Conformance oracle: compiled ace-b36ts binary vs CRuby reference.
 # Every case compares stdout + exit code byte-for-byte (the Roundhouse
 # pattern: the interpreter is the executable specification).
+# Run 5: stderr is compared too and tallied separately, because CRuby
+# prints a backtrace for uncaught errors where the compiled binary does
+# not; the pass/fail line keeps the Run 4 definition (stdout + rc).
+#
+# Usage: NATIVE=<binary> .ace-bin/spinel-aot/conformance_full.sh
 set -u
 WT="$(cd "$(dirname "$0")/../.." && pwd)"
-NATIVE="$WT/.ace-local/ace-aot/ace-b36ts-full"
+NATIVE="${NATIVE:-$WT/.ace-local/ace-aot/ace-b36ts-full}"
 RUBY="$WT/bin/ace-b36ts"
-pass=0; fail=0; n=0
+TMP="${TMPDIR:-/tmp}"
+CERR="$TMP/ace-aot-cruby.err"
+NERR="$TMP/ace-aot-native.err"
+pass=0; fail=0; n=0; same_err=0; diff_err=0
+
+# Both programs are invoked by absolute path, so $0 differs; mask it.
+norm_err() {
+  sed -e "s#$NATIVE#<prog>#g" -e "s#$RUBY#<prog>#g" "$1"
+}
+
+stderr_note() {
+  if cmp -s "$CERR.n" "$NERR.n"; then
+    same_err=$((same_err+1))
+    echo " (stderr: identical)"
+  else
+    diff_err=$((diff_err+1))
+    echo " (stderr: DIFFERS)"
+  fi
+}
 
 check() {
   desc="$1"; shift
   n=$((n+1))
-  cruby_out=$(cd "$WT" && "$RUBY" "$@" 2>/tmp/ace-aot-cruby.err; echo "rc=$?")
-  native_out=$(cd "$WT" && "$NATIVE" "$@" 2>/tmp/ace-aot-native.err; echo "rc=$?")
+  cruby_out=$(cd "$WT" && "$RUBY" "$@" 2>"$CERR"; echo "rc=$?")
+  native_out=$(cd "$WT" && "$NATIVE" "$@" 2>"$NERR"; echo "rc=$?")
+  norm_err "$CERR" > "$CERR.n"
+  norm_err "$NERR" > "$NERR.n"
   if [ "$cruby_out" = "$native_out" ]; then
-    pass=$((pass+1)); echo "PASS: $desc"
+    pass=$((pass+1)); printf 'PASS: %s' "$desc"; stderr_note
   else
-    fail=$((fail+1)); echo "FAIL: $desc"
+    fail=$((fail+1)); printf 'FAIL: %s' "$desc"; echo
     echo "  cruby: $cruby_out"
     echo "  native: $native_out"
+    echo "  stderr diff (cruby vs native):"
+    diff "$CERR.n" "$NERR.n" | head -8
   fi
 }
 
@@ -53,14 +80,16 @@ check "version"              version
 
 # error case: exit codes + message substring must agree
 n=$((n+1))
-cruby_rc=$(cd "$WT" && "$RUBY" encode -q "garbage-input" >/dev/null 2>&1; echo $?)
-native_rc=$(cd "$WT" && "$NATIVE" encode -q "garbage-input" >/dev/null 2>&1; echo $?)
+cruby_rc=$(cd "$WT" && "$RUBY" encode -q "garbage-input" >/dev/null 2>"$CERR"; echo $?)
+native_rc=$(cd "$WT" && "$NATIVE" encode -q "garbage-input" >/dev/null 2>"$NERR"; echo $?)
+norm_err "$CERR" > "$CERR.n"
+norm_err "$NERR" > "$NERR.n"
 if [ "$cruby_rc" = "$native_rc" ] && [ "$cruby_rc" != "0" ]; then
-  pass=$((pass+1)); echo "PASS: encode garbage (both reject, rc=$cruby_rc)"
+  pass=$((pass+1)); printf 'PASS: encode garbage (both reject, rc=%s)' "$cruby_rc"; stderr_note
 else
   fail=$((fail+1)); echo "FAIL: encode garbage (cruby=$cruby_rc native=$native_rc)"
 fi
 
 echo ""
-echo "conformance: $pass/$n passed, $fail failed"
+echo "conformance: $pass/$n passed, $fail failed | stderr identical in $same_err/$n ($diff_err differ)"
 [ "$fail" = "0" ]
