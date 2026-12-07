@@ -1,8 +1,9 @@
 # Baseline — Run 5
 
 ace-b36ts compiled with four compilers from one tree (branch
-`spinel-aot-run5`, the Run 4 copy-time patches and shims in place; the
-R5-green row adds the one shim change described under fault B). The
+`spinel-aot-run5`; R4-rebuilt, R5-pin and R5-master use the Run 4
+patches and shims as they were, R5-green adds one shim change and
+R5-ladder1 the harness of ladder step 1, both described below). The
 oracle is `$WT/bin/ace-b36ts` under CRuby 3.4.8: stdout and exit code
 must be byte-identical (pass), stderr is tallied separately.
 
@@ -24,6 +25,7 @@ Raw outputs (build, conformance, matrix, bench, the binary) stay in
 | R5-master | `e40bbbaf2` (2026-12-08) | 0 | 4,609,600 B | 35 s | 1/19 | 10/48 | 0/19, 5/48 |
 | R5-master + patch 0001 | `e40bbbaf2` + `patches/0001` | 0 | 4,683,584 B | 36 s | 7/19 | 24/48 | 6/19, 21/48 |
 | R5-green | `e40bbbaf2` + `patches/0001` + the Date shim's readers written out | 0 | 4,683,280 B | 38 s | **19/19** | **48/48** | 18/19, 45/48 |
+| R5-ladder1 | R5-green + the harness of ladder step 1 | 0 | 5,321,872 B | 36 s | **19/19** | **48/48** | 18/19, 45/48 |
 
 Benchmark (median of 20 runs, median peak RSS of 5; the machine was
 shared, load average above 10, so times are indicative):
@@ -31,9 +33,15 @@ shared, load average above 10, so times are indicative):
 | Row | `config` | `decode 8c5ir0` | `encode` |
 |---|---|---|---|
 | R4-rebuilt | 3.59 ms / 4,496 KB | 4.95 ms / 4,880 KB | 4.87 ms / 5,008 KB |
-| R5-green | 7.53 ms / 6,752 KB | 12.01 ms / 7,216 KB | 6.83 ms / 8,432 KB |
-| binstub, CRuby 3.4.8 | — | — | ~255 ms / 35,024 KB |
-| `exe/ace-b36ts`, CRuby 3.4.8 | — | — | ~98 ms / 23,712 KB |
+| R5-green | 3.99 ms / 6,704 KB | 4.43 ms / 7,200 KB | 5.37 ms / 8,416 KB |
+| R5-ladder1 (below) | 3.97 ms / 6,800 KB | 4.39 ms / 7,216 KB | 5.51 ms / 8,448 KB |
+| binstub, CRuby 3.4.8 | — | — | 228 ms / 35,040 KB |
+| `exe/ace-b36ts`, CRuby 3.4.8 | — | — | 90 ms / 23,760 KB |
+
+R5-green, R5-ladder1 and the comparators were measured back to back at
+load 3–4; the R4-rebuilt figures at load 20+ and are therefore
+optimistic for that row. The native binary starts 42 times faster than
+the binstub and needs a quarter of its memory.
 
 The rows R5-pin, R5-master and R5-master + patch 0001 print an
 uncaught error for most commands, so their timings are error paths and
@@ -109,3 +117,57 @@ step is measured on that compiler and on the Run 4 one.
 
 Without our patch, current upstream needs fault A fixed before any
 step can be verified; that is the upstream report to make.
+
+## Ladder — step 1: the copy-time patches
+
+Run 4 applied 13 text patches and four file operations to a staged
+copy of the gem sources. A sweep on the R5-green compiler built the
+program once without each patch and ran both suites
+(`.ace-local/ace-aot/logs/sweep/summary.txt`):
+
+| Patch | What it did | Without it |
+|---|---|---|
+| 1 | `EncodeCommand.execute` → `execute_compiled` | **needed** — 6/19, 25/48 |
+| 2 | `setup_doctor`: `Time.parse` branch stubbed | 19/19, 48/48 |
+| 3 | `setup_doctor`: `Hash#merge` → `dup` + `each` | 19/19, 48/48 |
+| 4 | `ConfigSummaryMixin`: `gem_class` dispatch stubbed | 19/19, 48/48 |
+| 5 | `usage.rb`: `all_commands` guarded | not judged alone: patch 6 anchors on its text |
+| 6 | `usage.rb`: `duck_commands` call dropped | 19/19, 48/48 |
+| 8 | constants written with absolute paths | 19/19, 48/48 |
+| 12 | `runner.rb`: `resolve_target` guarded | 19/19, 48/48 |
+| 13 | `parser.rb`: `rich_help?`, `accepts_args_keyword?` guarded | 19/19, 48/48 |
+| 14 | `Array#each_with_object` rewritten | 19/19, 48/48 |
+| 15 | `command.rb`: `attr_reader :description` written out | **needed** — 19/19, 44/48 (the four `--help` cases) |
+| 16 | `banner.rb`: `respond_to?` guards removed | not judged alone: patch 17 anchors on its text |
+| 17 | `parser.rb` / `banner.rb`: a mono-typed stash | 19/19, 48/48 |
+
+Then together, since patches depend on each other's anchors:
+
+| Build | Result |
+|---|---|
+| only patches 1 and 15 | 19/19, 48/48 |
+| only 1 and 15, and the tracked `config_resolver.rb` instead of the compiled variant | 19/19, 48/48 |
+| only 1 and 15, and `compact_id_encoder_api.rb`, `compact_date.rb` and its `require_relative` kept | 19/19, 48/48 |
+
+**Removed:** patches 2, 3, 4, 5, 6, 8, 12, 13, 14, 16, 17 and all four
+file operations. `build_full.sh` went from 704 to 194 lines (−510).
+
+| | before the step | after the step |
+|---|---|---|
+| binary | 4,683,280 B | 5,321,872 B (+13.6 %) |
+| encode / config median | 5.37 / 3.99 ms | 5.51 / 3.97 ms |
+| peak RSS | 8,416 / 6,704 KB | 8,448 / 6,800 KB |
+
+**Trade-off:** the binary grows by 638 KB because the removed patches
+cut CRuby-only code out by hand (dead `doctor` paths, duck-typed
+registries, `respond_to?` guards). Start-up time and memory do not
+change. Whether 510 fewer workaround lines are worth 638 KB is a
+decision for review; the step is one commit and can be reverted alone.
+
+**Still needed:** patch 1 (the CRuby `execute` path compiles now but
+answers differently — the `Time.parse` grammar family) and patch 15
+(an `attr_reader` on a poly class value, the family of fault B). Each
+keeps its reason in `build_full.sh`.
+
+The Run 4 compiler needed every one of the removed patches; the harness
+no longer serves it. Its row above was measured before this step.

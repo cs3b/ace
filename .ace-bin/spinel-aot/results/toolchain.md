@@ -50,8 +50,15 @@ make -C .ace-local/spinel-aot/fix deps && make -C .ace-local/spinel-aot/fix
 
 Checked with it: the three programs in `repros/` (fault A only; fault B
 stays), Spinel's `test/poly_regexp_user_reader_same_name.rb` (the test
-of #12931), and the 386 `regexp` / `boxed` tests of Spinel's suite,
-which give the expected output with and without the patch.
+of #12931), and two families of Spinel's own suite run with and without
+the patch — the 386 tests whose name matches `regexp` / `boxed` /
+`poly_re` (386 expected outputs on both compilers) and the 714 `poly_*`
+tests (710 on both; the same four `poly_io_*` programs fail on both and
+do not involve a Regexp). The full suite is about 6,800 programs and
+was not run.
+
+The patch is applied by building the `fix` worktree; nothing else in
+the harness depends on it.
 
 ## Flag audit
 
