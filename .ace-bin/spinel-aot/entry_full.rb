@@ -50,9 +50,11 @@ end
 
 name = args.first
 rest = args.drop(1)
-klass = find_command_class(name)
 
 begin
+  # Inside the rescue: an unknown command must take the same error path
+  # as the exe's Runner (Run 5: it used to escape as an uncaught error).
+  klass = find_command_class(name)
   parsed = Ace::Support::Cli::Parser.new(klass, command_name: "ace-b36ts #{name}").parse(rest)
   code = klass.new.call(**parsed)
   if code.nil?
