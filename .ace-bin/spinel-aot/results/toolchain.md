@@ -1,8 +1,8 @@
 # Toolchain record — Run 5
 
-Every number in the Run 5 report comes from one of the two compilers
-listed here. Both were built from source on the same machine on
-2026-12-07.
+Every number in the Run 5 report comes from one of the compilers
+listed here. All were built from source on the same machine on
+2026-12-07/08.
 
 ## Machine
 
@@ -16,11 +16,13 @@ listed here. Both were built from source on the same machine on
 |---|---|---|---|
 | Run 4 (the compiler PR #350 was built with) | `fec188e828dd4f9e764732047ce0480a61cf6dad` | `spinel 2026.09.12+8698 (fec188e82) [apple clang 21.0.0 (cc)]` | `make deps && make`, 60 s |
 | Run 5 pin | `c4af4ebb3d9275832f48b861bfb52e736ef462ca` | `spinel 2026.11.29+3648 (c4af4ebb3) [apple clang 21.0.0 (cc)]` | `make deps && make`, 47 s |
+| Upstream master at execution time | `e40bbbaf2fd0c01c3ac311d868afd21e432e9c2f` | `spinel 2026.11.29+3691 (e40bbbaf2) [apple clang 21.0.0 (cc)]` | `make deps && make` |
+| Master + `patches/0001` (fault A) | `e40bbbaf2` + 13 lines | same string | `git apply ../patches/0001-*.patch && make` |
 
 Source: <https://github.com/matz/spinel>, default branch `master`. The
 clone lives in `.ace-local/spinel-aot/src` of the Run 5 worktree
-(gitignored, regenerable); the pin is a `git worktree` of that clone
-in `.ace-local/spinel-aot/pin`.
+(gitignored, regenerable); each revision is a `git worktree` of that
+clone in `.ace-local/spinel-aot/<role>` (`pin`, `master`, `fix`).
 
 Why this pin: it is the revision whose upstream changes were reviewed
 for the Run 5 plan. It contains every merged fix cited in the plan
@@ -28,8 +30,28 @@ table, the newest being #14098 (`ba26d30f74bab204005314fe8fa80046b06f6ad2`,
 merged 2026-12-07 07:43 UTC). The newest tag, `2026.11.29`, predates
 the 2026-12-07 mixin fixes, so a tag cannot be used as the pin.
 
-Both compilers pass a smoke test: `fib(24)` compiles and prints
+All compilers pass a smoke test: `fib(24)` compiles and prints
 `46368`, the same as CRuby.
+
+## Local patch
+
+`patches/0001-Regexp-surface-stands-down-when-a-class-method-answers.patch`
+is a candidate fix for a compiler fault that mis-compiles ace-b36ts on
+every compiler since #12931 (`results/baseline.md`, fault A). It is
+**ours, not upstream's**: it is applied only to the `fix` worktree and
+is reported as such in every table row. It applies to the pin and to
+master.
+
+```sh
+git -C .ace-local/spinel-aot/src worktree add --detach ../fix e40bbbaf2
+git -C .ace-local/spinel-aot/fix apply "$PWD/.ace-bin/spinel-aot/patches/0001-Regexp-surface-stands-down-when-a-class-method-answers.patch"
+make -C .ace-local/spinel-aot/fix deps && make -C .ace-local/spinel-aot/fix
+```
+
+Checked with it: the three programs in `repros/` (fault A only; fault B
+stays), Spinel's `test/poly_regexp_user_reader_same_name.rb` (the test
+of #12931), and the 386 `regexp` / `boxed` tests of Spinel's suite,
+which give the expected output with and without the patch.
 
 ## Flag audit
 
@@ -54,12 +76,14 @@ The harness passes `--jobs=1`, a require gate, `--defer-refusals` and
 
 ```sh
 cd <worktree>
-SPINEL=<path-to-run4>/spinel LABEL=r4-rebuilt REQUIRE_FLAG=--require-gate \
-  .ace-bin/spinel-aot/build_full.sh
-SPINEL=<path-to-pin>/spinel LABEL=r5-baseline \
-  .ace-bin/spinel-aot/build_full.sh
+SPINEL=.ace-local/spinel-aot/src/spinel LABEL=r4-rebuilt REQUIRE_FLAG=--require-gate \
+  .ace-bin/spinel-aot/row.sh
+SPINEL=.ace-local/spinel-aot/pin/spinel LABEL=r5-pin .ace-bin/spinel-aot/row.sh
+SPINEL=.ace-local/spinel-aot/fix/spinel LABEL=r5-fix .ace-bin/spinel-aot/row.sh
 ```
 
-Logs of each build go to `.ace-local/ace-aot/logs/<label>/`
-(`spinel-version.txt`, `flags.txt`, `compile.log`); curated results go
-into this directory.
+`row.sh` builds (through `build_full.sh`), then runs the conformance
+oracle, the CLI matrix and the benchmark on that one binary. Logs of
+each row go to `.ace-local/ace-aot/logs/<label>/` (`spinel-version.txt`,
+`flags.txt`, `compile.log`, `conformance.txt`, `matrix.txt`, `bench.txt`,
+and the row's `binary`); curated results go into this directory.

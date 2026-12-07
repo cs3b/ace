@@ -1,0 +1,29 @@
+PASS: version
+PASS: --version
+PASS: help
+PASS: --help
+PASS: -h
+PASS: unknown command
+PASS: sync --help
+PASS: diff --help
+PASS: doctor --help
+PASS*: list (after masking installed-gem sources)
+PASS*: list --verbose (after masking installed-gem sources)
+PASS: diff --local
+PASS: sync --dry-run
+KNOWN-DIFF: doctor (no probe) -- cruby 53 lines rc=rc=0, native 68 lines rc=rc=1
+2,3c2,3
+< PASS CLI provider package ace-llm-providers-cli is available
+< PASS Provider discovery completed
+---
+> BLOCKER CLI provider package missing: ace-llm-providers-cli
+> BLOCKER Provider discovery failed
+KNOWN-DIFF: doctor --json -- cruby 373 lines rc=rc=0, native 239 lines rc=rc=1
+2,4c2,4
+<   "generated_at": "2026-12-07T19:18:55Z",
+<   "blocker_count": 0,
+<   "warning_count": 1,
+---
+>   "generated_at": "2026-12-07T19:18:56Z",
+
+config matrix: 11 passed, 2 passed after masking, 2 known differences, 0 failed (15 cases)
