@@ -26,6 +26,8 @@ Raw outputs (build, conformance, matrix, bench, the binary) stay in
 | R5-master + patch 0001 | `e40bbbaf2` + `patches/0001` | 0 | 4,683,584 B | 36 s | 7/19 | 24/48 | 6/19, 21/48 |
 | R5-green | `e40bbbaf2` + `patches/0001` + the Date shim's readers written out | 0 | 4,683,280 B | 38 s | **19/19** | **48/48** | 18/19, 45/48 |
 | R5-ladder1 | R5-green + the harness of ladder step 1 | 0 | 5,321,872 B | 36 s | **19/19** | **48/48** | 18/19, 45/48 |
+| R5-ladder2 | R5-ladder1 + ladder step 2 (`FormatCodecs` in its module) | 0 | 5,359,008 B | 36 s | **19/19** | **48/48** | 18/19, 45/48 |
+| R5-ladder3 | R5-ladder2 + ladder step 3 (encoder as on `main`; reference is `main`'s behaviour) | 0 | 5,342,416 B | 36 s | **19/19** | **51/51** | 18/19, 48/51 |
 
 Benchmark (median of 20 runs, median peak RSS of 5; the machine was
 shared, load average above 10, so times are indicative):
@@ -35,12 +37,13 @@ shared, load average above 10, so times are indicative):
 | R4-rebuilt | 3.59 ms / 4,496 KB | 4.95 ms / 4,880 KB | 4.87 ms / 5,008 KB |
 | R5-green | 3.99 ms / 6,704 KB | 4.43 ms / 7,200 KB | 5.37 ms / 8,416 KB |
 | R5-ladder1 (below) | 3.97 ms / 6,800 KB | 4.39 ms / 7,216 KB | 5.51 ms / 8,448 KB |
-| binstub, CRuby 3.4.8 | — | — | 228 ms / 35,040 KB |
-| `exe/ace-b36ts`, CRuby 3.4.8 | — | — | 90 ms / 23,760 KB |
+| R5-ladder3, the last step (below) | 4.04 ms / 6,880 KB | 4.54 ms / 7,376 KB | 5.34 ms / 8,640 KB |
+| binstub, CRuby 3.4.8 | — | — | 240 ms / 34,912 KB |
+| `exe/ace-b36ts`, CRuby 3.4.8 | — | — | 91 ms / 23,728 KB |
 
-R5-green, R5-ladder1 and the comparators were measured back to back at
-load 3–4; the R4-rebuilt figures at load 20+ and are therefore
-optimistic for that row. The native binary starts 42 times faster than
+R5-green, the ladder rows and the comparators were measured back to
+back at load 3–5; the R4-rebuilt figures at load 20+ and are therefore
+optimistic for that row. The native binary starts 45 times faster than
 the binstub and needs a quarter of its memory.
 
 The rows R5-pin, R5-master and R5-master + patch 0001 print an
@@ -171,3 +174,78 @@ keeps its reason in `build_full.sh`.
 
 The Run 4 compiler needed every one of the removed patches; the harness
 no longer serves it. Its row above was measured before this step.
+
+## Ladder — step 2: `FormatCodecs` back in its module
+
+Run 1 had moved the 776 lines of `FormatCodecs` into
+`CompactIdEncoder`'s singleton class and split `def encode` into
+`compact_id_encoder_api.rb`, for a compiler that did not model
+`class << self; include Module`. The codec methods are in
+`format_codecs.rb` again and the encoder includes the module, as on
+`main`; no line of code changed, only its place. The two files differ
+from `main` by 253 lines instead of 1,507.
+
+19/19, 48/48; binary 5,359,008 B (+37 KB).
+
+## Ladder — step 3: the encoder as on `main`, and a defect the oracle could not see
+
+`compact_id_encoder.rb` is `main`'s file again, plus only what the
+compiled build's Date shim needs (`CompactDate` for `Date`,
+`add_days` / `sub_days` for `+` / `-`): 6 added and 5 removed lines
+against `main`, from 805 and 25. Undone with it: the `.utc`
+normalisation dropped from three encode paths, `String#[range]` turned
+into start-and-length reads, a multi-assignment replaced, the damaged
+indentation of `encode_split`, a doc typo.
+
+That exposed a real defect. **On this branch, under CRuby too, an ISO
+timestamp with a zone offset was encoded as its wall-clock time**
+(`2025-01-06T12:30:00+01:00` gave `8c5ir0`; `main` gives `8c5h90`),
+because the lowering had removed the `.utc` normalisation from the gem.
+The oracle had passed that case all along: it compares the binary with
+the binstub of the same tree, and the lowered CRuby was wrong the same
+way. The compiled-only parsers had inherited the mistake as well.
+
+- Both compiled-only parsers now shift a zoned time by its offset, as
+  `EncodeCommand#parse_time` and the encoder's `.utc` do. A time
+  without a zone stays UTC — that is the command's own rule.
+- The CLI matrix gains three offset cases (it had one): **51 cases**.
+
+19/19, 51/51 — in the machine's zone and under `TZ=Europe/Warsaw`,
+`America/Los_Angeles` and `Asia/Kolkata`. Binary 5,342,416 B.
+
+**Consequence for the rows above:** before this step the oracle's
+reference was the lowered CRuby, which shared one defect with the
+binary. Every green row above (and Run 4's own "48/48") means "equal to
+the lowered gem". From this step on it means "equal to `main`'s
+behaviour".
+
+## The workaround layer
+
+| Block | Run 4 | Now | Change |
+|---|---|---|---|
+| copy-time patches (`build_full.sh`) | 785 | 194 | −591 |
+| shims | 825 | 640 | −185 (the glue shim is gone; the stubs learned nine lines for ace-config) |
+| entries | 266 | 98 | −168 |
+| gem source, lines added against `main` | 1,337 | 695 | −642 |
+| **total** | **3,213** | **1,627** | **−1,586 (−49 %)** |
+
+The gem diff against `main` (five gems, added plus removed lines) went
+from 2,138 to 854. The verification tooling (oracle 95, matrix 93,
+benchmark 100, ace-config matrix 76, `row.sh` 32) is not counted: it
+grew, on purpose.
+
+What is left, and why:
+
+| Left | Lines | Why |
+|---|---|---|
+| `glue.rb` (compiled-only config cascade and parsers) | 182 | Spinel has no Psych and no `Time.parse` |
+| `FormatCodecs` additions (`encode_cli`, `decode_cli`, `parse_iso8601`, …) | 172 | compiled-only orchestration; not yet tried against the real `exe` |
+| `cli.rb` static command classes and table | 73 | the runtime Registry could not be typed; to be re-tested |
+| `compact_date.rb`, and small edits in the encoder, `formats.rb`, `config_resolver.rb`, `b36ts.rb` | 65 | the Date shim's CRuby counterpart and its use; the rest to be re-tested |
+| lowering in ace-support-cli (help, usage, banner, registry, parser, command) | 139 | `Class.new` factories, `respond_to?` guards; to be re-tested |
+| lowering in ace-support-config / -core / -fs | 56 | `each_with_object`, `Hash#merge`, a block `return`; to be re-tested |
+| test edits in ace-support-cli | 8 | follow the help and version command changes |
+| YAML shim, `CompactDate` | 513 | no Psych, no Date |
+| RubyGems and ace-llm stubs | 127 | `setup_doctor` reaches them; a binary has no registry |
+| the two patches, the two entries | 292 | see step 1; the entries are to be replaced by the real executables (ladder G) |
+| **total** | **1,627** | |
