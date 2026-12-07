@@ -98,8 +98,11 @@ module Ace
           end
         end
 
-        # CRuby Time.parse keeps offset-zone wall-clock fields; mirrored.
-        Time.utc(year, month, day, hour, minute, second)
+        # As EncodeCommand#parse_time and the encoder's `.utc`: a time
+        # without a zone is taken as UTC, one with a zone is an instant,
+        # the wall-clock fields shifted by the zone offset.
+        naive = Time.utc(year, month, day, hour, minute, second)
+        offset_seconds.zero? ? naive : naive - offset_seconds
       end
 
       def self.zone_offset(token, original)

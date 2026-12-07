@@ -71,7 +71,7 @@ module Ace
           #
           # @param time [Time] The time to encode
           # @param year_zero [Integer] Base year for encoding (default: 2000)
-          # @param alphabet [String] Base36 alphabet (default: 0-9-z)
+          # @param alphabet [String] Base36 alphabet (default: 0-9a-z)
           # @return [String] 6-character compact ID
           # @raise [ArgumentError] If time is outside supported range
           def encode(time, year_zero: DEFAULT_YEAR_ZERO, alphabet: DEFAULT_ALPHABET)
@@ -87,7 +87,8 @@ module Ace
           # @return [String] Variable-length compact ID (2-8 characters depending on format)
           # @raise [ArgumentError] If time is outside supported range or format is invalid
           def encode_with_format(time, format:, year_zero: DEFAULT_YEAR_ZERO, alphabet: DEFAULT_ALPHABET)
-            
+            time = time.utc if time.respond_to?(:utc)
+
             case format
             when :"2sec"
               encode_2sec(time, year_zero: year_zero, alphabet: alphabet)
@@ -188,22 +189,20 @@ module Ace
           # @param alphabet [String] Base36 alphabet (default: 0-9a-z)
           # @return [Hash] Hash of split components, rest, path, and full
           def encode_split(time, levels:, year_zero: DEFAULT_YEAR_ZERO, alphabet: DEFAULT_ALPHABET)
-                        levels = normalize_split_levels(levels)
+            time = time.utc if time.respond_to?(:utc)
+            levels = normalize_split_levels(levels)
             validate_split_levels!(levels)
 
             full_compact = encode_2sec(time, year_zero: year_zero, alphabet: alphabet)
             components = {
-              month: full_compact[0, 2],
+              month: full_compact[0..1],
               day: full_compact[2],
               block: full_compact[3],
-              precision: full_compact[4, 2]
+              precision: full_compact[4..5]
             }
 
             if levels.include?(:week)
-              week_data = iso_week_month_and_number(time)
-            iso_year = week_data[0]
-            iso_month = week_data[1]
-            week_in_month = week_data[2]
+              iso_year, iso_month, week_in_month = iso_week_month_and_number(time)
               iso_months_offset = calculate_months_offset_ym(iso_year, iso_month, year_zero)
               components[:month] = encode_value(iso_months_offset, 2, alphabet)
               week_token = encode_value(week_in_month + 30, 1, alphabet)
@@ -239,7 +238,7 @@ module Ace
             # 7-char format: month(2) + week(1) + day(1) + block(1) + precision(2) = MMWDBRR
             # Strip week token (position 2) to get standard 6-char 2sec format: MMDBRRR
             if full.length == 7
-              full = full[0, 2] + full[3, full.length - 3]
+              full = full[0..1] + full[3..-1]
             elsif full.length != 6
               raise ArgumentError, "Split path must resolve to 6 or 7 characters, got #{full.length}"
             end
@@ -270,10 +269,10 @@ module Ace
 
             # Also validate semantic ranges
             id = compact_id.downcase
-            months_offset = decode_value(id[0, 2], alphabet)
+            months_offset = decode_value(id[0..1], alphabet)
             day = decode_value(id[2], alphabet)
             block = decode_value(id[3], alphabet)
-            precision = decode_value(id[4, 2], alphabet)
+            precision = decode_value(id[4..5], alphabet)
 
             # Check component ranges (day must be 0-30 for calendar days 1-31)
             months_offset <= 1295 && day <= 30 && block <= 35 && precision <= 1295
@@ -291,7 +290,8 @@ module Ace
           def encode_sequence(time, count:, format:, year_zero: DEFAULT_YEAR_ZERO, alphabet: DEFAULT_ALPHABET)
             raise ArgumentError, "count must be greater than 0" if count <= 0
 
-            
+            time = time.utc if time.respond_to?(:utc)
+
             # Generate the first ID
             first_id = encode_with_format(time, format: format, year_zero: year_zero, alphabet: alphabet)
 
@@ -502,15 +502,15 @@ module Ace
             # Levels are validated by validate_split_levels! before this is called
             case levels.last
             when :month, :week
-              full_compact[2, 4]  # After month (2 chars), rest is day+block+precision
+              full_compact[2..5]  # After month (2 chars), rest is day+block+precision
             when :day
-              full_compact[3, 3]  # After day (3 chars total), rest is block+precision
+              full_compact[3..5]  # After day (3 chars total), rest is block+precision
             when :block
-              full_compact[4, 2]  # After block (4 chars total), rest is precision only
+              full_compact[4..5]  # After block (4 chars total), rest is precision only
             else
               # Defensive fallback: treat as month/week level (should not be reached
               # after validation, but provides safe default if called directly)
-              full_compact[2, 4]
+              full_compact[2..5]
             end
           end
 
