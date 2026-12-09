@@ -25,6 +25,17 @@ tail -1 "$LOGS/conformance.txt"
 sh "$AOT/matrix_full.sh" > "$LOGS/matrix.txt" 2>&1
 tail -1 "$LOGS/matrix.txt"
 
+# the same two suites in three more time zones (the machine's is UTC/WET):
+# a timestamp without a zone is taken as UTC, one with a zone is an
+# instant -- both must encode the same way everywhere
+for pair in warsaw=Europe/Warsaw los-angeles=America/Los_Angeles kolkata=Asia/Kolkata; do
+  tz="${pair#*=}"
+  name="${pair%%=*}"
+  TZ="$tz" sh "$AOT/conformance_full.sh" > "$LOGS/conformance-$name.txt" 2>&1
+  TZ="$tz" sh "$AOT/matrix_full.sh" > "$LOGS/matrix-$name.txt" 2>&1
+  echo "$tz: $(tail -1 "$LOGS/conformance-$name.txt" | cut -d' ' -f1-5) / $(tail -1 "$LOGS/matrix-$name.txt" | cut -d' ' -f1-5)"
+done
+
 # NO_BENCH=1: the two suites only (a sweep over copy-time patches)
 if [ "${NO_BENCH:-0}" = "1" ]; then exit 0; fi
 sh "$AOT/bench.sh" > "$LOGS/bench.txt" 2>&1

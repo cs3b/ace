@@ -2,7 +2,6 @@
 
 require "time"
 require "date"
-require_relative "../compact_date"
 
 require_relative "format_specs"
 require_relative "format_codecs"
@@ -425,16 +424,16 @@ module Ace
           # @param time [Time] The time to calculate week for
           # @return [Array<Integer>] [year, month, week_in_month]
           def iso_week_month_and_number(time)
-            date = CompactDate.new(time.year, time.month, time.day)
+            date = Date.new(time.year, time.month, time.day)
             days_since_monday = (date.wday - 1) % 7  # Mon=0..Sun=6
-            thursday = date.add_days(3 - days_since_monday)
+            thursday = date + (3 - days_since_monday)
 
             # Week belongs to Thursday's month
-            first_of_month = CompactDate.new(thursday.year, thursday.month, 1)
+            first_of_month = Date.new(thursday.year, thursday.month, 1)
             days_until_thu = (4 - first_of_month.wday) % 7
-            first_thursday = first_of_month.add_days(days_until_thu)
+            first_thursday = first_of_month + days_until_thu
 
-            week_in_month = (thursday.sub_days(first_thursday).to_i / 7) + 1
+            week_in_month = ((thursday - first_thursday).to_i / 7) + 1
             [thursday.year, thursday.month, week_in_month]
           end
 

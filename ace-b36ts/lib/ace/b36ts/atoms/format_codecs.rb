@@ -192,15 +192,15 @@ module Ace
           week_in_month = week_value - 30  # Convert back to 1-5 range
 
           # Find the Nth Thursday in the month
-          first_of_month = CompactDate.new(year, month, 1)
+          first_of_month = Date.new(year, month, 1)
           days_until_thu = (4 - first_of_month.wday) % 7
-          first_thursday = first_of_month.add_days(days_until_thu)
-          target_thursday = first_thursday.add_days((week_in_month - 1) * 7)
+          first_thursday = first_of_month + days_until_thu
+          target_thursday = first_thursday + ((week_in_month - 1) * 7)
 
           # Clamp if week 5 doesn't exist in this month
           if target_thursday.month != month
-            last_day = CompactDate.new(year, month, -1)
-            target_thursday = last_day.sub_days((last_day.wday - 4) % 7)
+            last_day = Date.new(year, month, -1)
+            target_thursday = last_day - ((last_day.wday - 4) % 7)
           end
 
           Time.utc(target_thursday.year, target_thursday.month, target_thursday.day, 0, 0, 0)

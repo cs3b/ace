@@ -7,8 +7,6 @@
 SPINEL = true
 
 require_relative "shims/yaml"
-require_relative "shims/compact_date"
-require_relative "shims/date"
 require_relative "shims/rubygems"
 
 require "ace/support/config"
