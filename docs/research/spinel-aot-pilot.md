@@ -144,7 +144,7 @@ are replaced by the compiler's own packages. What that buys: every
 `Date` the encoder uses is CRuby's, the YAML reader is Psych's grammar
 (compact lists of mappings, flow collections, anchors, block scalars —
 the shim raised a syntax error on a `- key: value` item with a second
-key), and 508 lines of ours are gone. What it costs, measured back to
+key), and 513 lines of ours are gone. What it costs, measured back to
 back on a quiet machine: binary 5.39 → 7.16 MB (+33 %), `encode` 5.7 →
 7.3 ms (the final tree's rows moved between 6.3 and 7.3 ms), peak RSS
 8.5 → 10.2 MB. The binary still starts 36 times faster than the binstub.
