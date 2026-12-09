@@ -25,7 +25,7 @@ module Ace
           end
 
           def add_file(file)
-            ConfigGroup.new(
+            self.class.new(
               name: name,
               source: source,
               config: config,
