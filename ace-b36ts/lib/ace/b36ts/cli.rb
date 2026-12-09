@@ -48,11 +48,15 @@ module Ace
       register "decode", Commands::Decode
       register "config", Commands::Config
 
-      # Spinel compiled builds dispatch through this table instead of the
-      # runtime Registry: a class value that flows through a poly
-      # Class|Instance|nil local misboxes class-attr reads (see pilot
-      # REPORT.md). All table values are command CLASSES, which compile
-      # and dispatch correctly. CRuby keeps using the registry.
+      # Compiled builds (the pilot's entry, .ace-bin/spinel-aot/entry_full.rb)
+      # resolve a command by name and dispatch on a command CLASS, never
+      # through the runtime Registry: a registry module that reaches a Parser
+      # through a Class-or-instance value is mis-compiled (fault C in
+      # .ace-bin/spinel-aot/results/baseline.md), and the class
+      # HelpCommand.build makes on main does not compile (Class.new with a
+      # block that captures outer locals). Three static classes stand in for
+      # the compiled entry; CRuby keeps the registry below and never
+      # dispatches them.
       class SpinVersion < Ace::Support::Cli::Command
         desc "Show version information"
 
@@ -79,9 +83,8 @@ module Ace
       end
 
       # Root `--help` page in the Usage renderer's exact format, rendered
-      # from local constants (the generic Usage class needs runtime
-      # const_defined?/respond_to? on the registry, which compiled builds
-      # cannot dispatch). CRuby keeps using Help::Usage via Runner.
+      # from local constants (the generic Usage class asks the registry for
+      # const_defined? at run time: the same fault C). CRuby keeps Help::Usage.
       class SpinUsage < Ace::Support::Cli::Command
         desc "Show usage"
 
@@ -95,29 +98,6 @@ module Ace
           HELP_EXAMPLES.each { |entry| parts << "  #{entry}" }
           puts parts.join("\n")
           0
-        end
-      end
-
-      SPINEL_COMMANDS = {
-        "encode" => Commands::Encode,
-        "decode" => Commands::Decode,
-        "config" => Commands::Config,
-        "version" => SpinVersion,
-        "--version" => SpinVersion,
-        "help" => SpinHelp,
-        "--help" => SpinHelp,
-        "-h" => SpinHelp
-      }.freeze
-
-      def self.spinel_command_for(name)
-        case name
-        when "encode" then Commands::Encode
-        when "decode" then Commands::Decode
-        when "config" then Commands::Config
-        when "version", "--version" then SpinVersion
-        when "help", "--help", "-h" then SpinHelp
-        else
-          raise Ace::Support::Cli::CommandNotFoundError, "Command not found: #{name}"
         end
       end
 
