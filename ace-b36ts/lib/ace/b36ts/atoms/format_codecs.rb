@@ -12,7 +12,6 @@ module Ace
       # (encode_value, decode_value, validate_*, calculate_months_offset, etc.)
       # and are mixed in via `include FormatCodecs` inside the class << self block.
       module FormatCodecs
-
         # ===================
         # 2sec Format (6 chars, ~1.85s precision)
         # ===================
@@ -55,6 +54,7 @@ module Ace
           result << encode_value(day, 1, alphabet)
           result << encode_value(block, 1, alphabet)
           result << encode_value(precision, 2, alphabet)
+          result.freeze
         end
 
         # Decode a 6-character compact ID to a Time object (~1.85s precision)
@@ -71,10 +71,10 @@ module Ace
           id = compact_id.downcase
 
           # Decode components
-          months_offset = decode_value(id[0, 2], alphabet)
+          months_offset = decode_value(id[0..1], alphabet)
           day = decode_value(id[2], alphabet)
           block = decode_value(id[3], alphabet)
-          precision = decode_value(id[4, 2], alphabet)
+          precision = decode_value(id[4..5], alphabet)
 
           # Validate component ranges to prevent Time.utc ArgumentError
           validate_component_ranges!(months_offset, day, block, precision)
@@ -149,16 +149,14 @@ module Ace
         # @return [String] 3-character week ID
         def encode_week(time, year_zero: CompactIdEncoder::DEFAULT_YEAR_ZERO, alphabet: CompactIdEncoder::DEFAULT_ALPHABET)
           # Note: UTC conversion handled by encode_with_format caller
-          week_data = iso_week_month_and_number(time)
-          iso_year = week_data[0]
-          iso_month = week_data[1]
-          week_in_month = week_data[2]
+          iso_year, iso_month, week_in_month = iso_week_month_and_number(time)
           months_offset = calculate_months_offset_ym(iso_year, iso_month, year_zero)
           week_value = week_in_month + 30  # Offset to 31-35 range
 
           result = String.new(capacity: 3)
           result << encode_value(months_offset, 2, alphabet)
           result << encode_value(week_value, 1, alphabet)
+          result.freeze
         end
 
         # Decode week format (3 chars)
@@ -176,7 +174,7 @@ module Ace
           validate_alphabet!(encoded_id, alphabet)
 
           id = encoded_id.downcase
-          months_offset = decode_value(id[0, 2], alphabet)
+          months_offset = decode_value(id[0..1], alphabet)
           week_value = decode_value(id[2], alphabet)
 
           unless week_value.between?(FormatSpecs::WEEK_FORMAT_MIN, FormatSpecs::WEEK_FORMAT_MAX)
@@ -226,6 +224,7 @@ module Ace
           result = String.new(capacity: 3)
           result << encode_value(months_offset, 2, alphabet)
           result << encode_value(day, 1, alphabet)
+          result.freeze
         end
 
         # Decode day format (3 chars)
@@ -239,7 +238,7 @@ module Ace
           validate_alphabet!(encoded_id, alphabet)
 
           id = encoded_id.downcase
-          months_offset = decode_value(id[0, 2], alphabet)
+          months_offset = decode_value(id[0..1], alphabet)
           day = decode_value(id[2], alphabet)
 
           unless day <= FormatSpecs::DAY_FORMAT_MAX
@@ -282,6 +281,7 @@ module Ace
           result << encode_value(months_offset, 2, alphabet)
           result << encode_value(day, 1, alphabet)
           result << encode_value(block, 1, alphabet)
+          result.freeze
         end
 
         # Decode 40min format (4 chars)
@@ -295,7 +295,7 @@ module Ace
           validate_alphabet!(encoded_id, alphabet)
 
           id = encoded_id.downcase
-          months_offset = decode_value(id[0, 2], alphabet)
+          months_offset = decode_value(id[0..1], alphabet)
           day = decode_value(id[2], alphabet)
           block = decode_value(id[3], alphabet)
 
@@ -354,6 +354,7 @@ module Ace
           result << encode_value(day, 1, alphabet)
           result << encode_value(block, 1, alphabet)
           result << encode_value(precision, 3, alphabet)
+          result.freeze
         end
 
         # Decode 50ms format (7 chars)
@@ -367,10 +368,10 @@ module Ace
           validate_alphabet!(encoded_id, alphabet)
 
           id = encoded_id.downcase
-          months_offset = decode_value(id[0, 2], alphabet)
+          months_offset = decode_value(id[0..1], alphabet)
           day = decode_value(id[2], alphabet)
           block = decode_value(id[3], alphabet)
-          precision = decode_value(id[4, 3], alphabet)
+          precision = decode_value(id[4..6], alphabet)
 
           validate_base_components!(months_offset, day, block)
           validate_precision_range!(precision, CompactIdEncoder::PRECISION_DIVISOR_3)
@@ -425,6 +426,7 @@ module Ace
           result << encode_value(day, 1, alphabet)
           result << encode_value(block, 1, alphabet)
           result << encode_value(precision, 4, alphabet)
+          result.freeze
         end
 
         # Decode ms format (8 chars)
@@ -438,10 +440,10 @@ module Ace
           validate_alphabet!(encoded_id, alphabet)
 
           id = encoded_id.downcase
-          months_offset = decode_value(id[0, 2], alphabet)
+          months_offset = decode_value(id[0..1], alphabet)
           day = decode_value(id[2], alphabet)
           block = decode_value(id[3], alphabet)
-          precision = decode_value(id[4, 4], alphabet)
+          precision = decode_value(id[4..7], alphabet)
 
           validate_base_components!(months_offset, day, block)
           validate_precision_range!(precision, CompactIdEncoder::PRECISION_DIVISOR_4)
@@ -472,7 +474,7 @@ module Ace
         # Increment month format ID (2 chars)
         # Overflow: month -> ERROR
         def increment_month_id(id, alphabet, base)
-          month = decode_value(id[0, 2], alphabet)
+          month = decode_value(id[0..1], alphabet)
           month += 1
 
           if month > CompactIdEncoder::MAX_MONTHS_OFFSET
@@ -485,7 +487,7 @@ module Ace
         # Increment week format ID (3 chars)
         # Overflow: week -> month
         def increment_week_id(id, alphabet, base)
-          month = decode_value(id[0, 2], alphabet)
+          month = decode_value(id[0..1], alphabet)
           week = decode_value(id[2], alphabet)
 
           week += 1
@@ -500,12 +502,13 @@ module Ace
           result = String.new(capacity: 3)
           result << encode_value(month, 2, alphabet)
           result << encode_value(week, 1, alphabet)
+          result.freeze
         end
 
         # Increment day format ID (3 chars)
         # Overflow: day -> month
         def increment_day_id(id, alphabet, base)
-          month = decode_value(id[0, 2], alphabet)
+          month = decode_value(id[0..1], alphabet)
           day = decode_value(id[2], alphabet)
 
           day += 1
@@ -520,12 +523,13 @@ module Ace
           result = String.new(capacity: 3)
           result << encode_value(month, 2, alphabet)
           result << encode_value(day, 1, alphabet)
+          result.freeze
         end
 
         # Increment 40min format ID (4 chars)
         # Overflow: block -> day -> month
         def increment_40min_id(id, alphabet, base)
-          month = decode_value(id[0, 2], alphabet)
+          month = decode_value(id[0..1], alphabet)
           day = decode_value(id[2], alphabet)
           block = decode_value(id[3], alphabet)
 
@@ -546,15 +550,16 @@ module Ace
           result << encode_value(month, 2, alphabet)
           result << encode_value(day, 1, alphabet)
           result << encode_value(block, 1, alphabet)
+          result.freeze
         end
 
         # Increment 2sec format ID (6 chars)
         # Overflow: precision -> block -> day -> month
         def increment_2sec_id(id, alphabet, base)
-          month = decode_value(id[0, 2], alphabet)
+          month = decode_value(id[0..1], alphabet)
           day = decode_value(id[2], alphabet)
           block = decode_value(id[3], alphabet)
-          precision = decode_value(id[4, 2], alphabet)
+          precision = decode_value(id[4..5], alphabet)
 
           precision += 1
           if precision > CompactIdEncoder::MAX_PRECISION
@@ -578,15 +583,16 @@ module Ace
           result << encode_value(day, 1, alphabet)
           result << encode_value(block, 1, alphabet)
           result << encode_value(precision, 2, alphabet)
+          result.freeze
         end
 
         # Increment 50ms format ID (7 chars)
         # Overflow: precision -> block -> day -> month
         def increment_50ms_id(id, alphabet, base)
-          month = decode_value(id[0, 2], alphabet)
+          month = decode_value(id[0..1], alphabet)
           day = decode_value(id[2], alphabet)
           block = decode_value(id[3], alphabet)
-          precision = decode_value(id[4, 3], alphabet)
+          precision = decode_value(id[4..6], alphabet)
 
           max_precision_50ms = CompactIdEncoder::PRECISION_DIVISOR_3 - 1  # 46655
 
@@ -612,15 +618,16 @@ module Ace
           result << encode_value(day, 1, alphabet)
           result << encode_value(block, 1, alphabet)
           result << encode_value(precision, 3, alphabet)
+          result.freeze
         end
 
         # Increment ms format ID (8 chars)
         # Overflow: precision -> block -> day -> month
         def increment_ms_id(id, alphabet, base)
-          month = decode_value(id[0, 2], alphabet)
+          month = decode_value(id[0..1], alphabet)
           day = decode_value(id[2], alphabet)
           block = decode_value(id[3], alphabet)
-          precision = decode_value(id[4, 4], alphabet)
+          precision = decode_value(id[4..7], alphabet)
 
           max_precision_ms = CompactIdEncoder::PRECISION_DIVISOR_4 - 1  # 1679615
 
@@ -646,149 +653,7 @@ module Ace
           result << encode_value(day, 1, alphabet)
           result << encode_value(block, 1, alphabet)
           result << encode_value(precision, 4, alphabet)
-        end
-
-        # ===================
-        # CLI orchestration (Gate A)
-        #
-        # Strings in, strings out: Spinel dispatches constant-receiver
-        # calls through class objects, which boxes arguments and strips
-        # types -- fatal for Time (a builtin struct that cannot be
-        # called polymorphically). Keeping parse+encode/decode in one
-        # static context keeps every Time operation on a typed slot.
-        # ===================
-
-        def encode_cli(time_string, format, year_zero, alphabet)
-          t = parse_cli_time(time_string)
-          fmt = format.to_sym
-          encode_with_format(t, format: fmt, year_zero: year_zero, alphabet: alphabet)
-        end
-
-        def decode_cli(compact_id, id_format, year_zero, out_format, alphabet)
-          fmt = id_format.to_sym
-          fmt = detect_format(compact_id, alphabet: alphabet) if fmt == :auto
-          t = decode_with_format(compact_id, format: fmt, year_zero: year_zero, alphabet: alphabet)
-          out = out_format.to_sym
-          if out == :iso
-            t.iso8601
-          elsif out == :timestamp
-            t.strftime("%Y%m%d-%H%M%S")
-          else
-            t.strftime("%Y-%m-%d %H:%M:%S UTC")
-          end
-        end
-
-        # Mirrors EncodeCommand#parse_time for the supported subset
-        # ("now", ISO-8601 with optional zone).
-        def parse_cli_time(time_string)
-          return Time.now.utc if time_string.nil? || time_string == "" || time_string == "now"
-
-          parse_iso8601(time_string)
-        end
-
-        def parse_iso8601(str)
-          s = str.to_s.strip
-
-          year = digits_at(s, 0, 4)
-          month = digits_at(s, 5, 2)
-          day = digits_at(s, 8, 2)
-          if year.nil? || s[4] != "-" || month.nil? || s[7] != "-" || day.nil?
-            raise ArgumentError, "Cannot parse time: #{str}"
-          end
-
-          sep = s[10]
-          if sep.nil? || sep == ""
-            return Time.utc(year, month, day, 0, 0, 0)
-          end
-          unless sep == "T" || sep == "t" || sep == " "
-            raise ArgumentError, "Cannot parse time: #{str}"
-          end
-
-          hour = digits_at(s, 11, 2)
-          if hour.nil? || s[13] != ":"
-            raise ArgumentError, "Cannot parse time: #{str}"
-          end
-          minute = digits_at(s, 14, 2)
-          if minute.nil?
-            raise ArgumentError, "Cannot parse time: #{str}"
-          end
-
-          pos = 16
-          second = 0
-          if s[16] == ":"
-            second = digits_at(s, 17, 2)
-            if second.nil?
-              raise ArgumentError, "Cannot parse time: #{str}"
-            end
-            pos = 19
-          end
-
-          offset_seconds = 0
-          if pos < s.length
-            rest = s[pos, s.length - pos]
-            if rest.start_with?(".")
-              pos += 1
-              while pos < s.length && digit_at?(s, pos)
-                pos += 1
-              end
-              rest = pos < s.length ? s[pos, s.length - pos] : ""
-            end
-            if rest != ""
-              offset_seconds = zone_offset(rest, str)
-            end
-          end
-
-          # As EncodeCommand#parse_time and the encoder's `.utc`: a time
-          # without a zone is taken as UTC, one with a zone is an instant,
-          # the wall-clock fields shifted by the zone offset.
-          naive = Time.utc(year, month, day, hour, minute, second)
-          offset_seconds.zero? ? naive : naive - offset_seconds
-        end
-
-        def zone_offset(token, original)
-          if token == "Z" || token == "UTC" || token == "GMT" || token == "utc" || token == "gmt"
-            return 0
-          end
-
-          sign = token[0]
-          if sign != "+" && sign != "-"
-            raise ArgumentError, "Cannot parse time: #{original}"
-          end
-
-          body = token[1, token.length - 1]
-          if body.length == 5 && body[2] == ":"
-            hh = digits_at(body, 0, 2)
-            mm = digits_at(body, 3, 2)
-          elsif body.length == 4
-            hh = digits_at(body, 0, 2)
-            mm = digits_at(body, 2, 2)
-          else
-            raise ArgumentError, "Cannot parse time: #{original}"
-          end
-          return 0 if hh.nil? || mm.nil?
-
-          total = hh * 3600 + mm * 60
-          sign == "+" ? total : -total
-        end
-
-        def digit_at?(s, pos)
-          ch = s[pos]
-          !ch.nil? && ch >= "0" && ch <= "9"
-        end
-
-        def digits_at(s, start, length)
-          return nil if start + length > s.length
-
-          value = 0
-          i = start
-          while i < start + length
-            ch = s[i]
-            return nil unless digit_at?(s, i)
-
-            value = value * 10 + (ch.ord - 48)
-            i += 1
-          end
-          value
+          result.freeze
         end
       end
     end
