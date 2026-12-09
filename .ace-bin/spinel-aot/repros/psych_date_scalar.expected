@@ -1,0 +1,5 @@
+"d: 2025-01-06\n" [Date]: {"d" => ["Date", "2025-01-06"]}
+"d: 2025-01-06\n" [Date, Time]: {"d" => ["Date", "2025-01-06"]}
+"t: 2025-01-06 10:00:00 UTC\n" [Date, Time]: {"t" => ["String", "2025-01-06 10:00:00 UTC"]}
+"t: 2025-01-06T10:00:00+02:00\n" [Time]: {"t" => ["Time", "2025-01-06 10:00:00 +0200"]}
+"d: 2025-01-06\n" []: Psych::DisallowedClass: Tried to load unspecified class: Date

@@ -10,7 +10,6 @@
 # with an address, and paths relative to the repository root.
 
 if defined?(SPINEL)
-  require_relative "shims/yaml"
   require_relative "shims/rubygems"
 end
 
@@ -85,16 +84,20 @@ end
 line "extract_config", matcher.send(:extract_config, { "glob" => "x", "_config_root" => "/y", lint: "a", _hidden: 1 })
 
 File.write(PROJ + "/.ace/git/commit.yml", <<~YAML)
+  # the probe's commit config
   git:
     commit:
       trailer: true
+      note: "quoted # not a comment"
+      timeout: 30
+      reviewers: [alice, bob]
+      labels: []
+      owner: null
   paths:
-    -
-      name: ruby
+    - name: ruby
       glob: lib/**/*.rb
       lint: rubocop
-    -
-      glob: doc/**/*
+    - glob: doc/**/*
       lint: rdoc
     - not a hash
   other: kept
@@ -103,6 +106,28 @@ YAML
   group = resolver.resolve(File.expand_path(PROJ + "/" + path), namespace: "git", filename: "commit", project_root: File.expand_path(PROJ))
   line "resolve(#{path})", [group.name.to_s.gsub(Dir.pwd, "."), File.basename(group.source.to_s), group.config, group.rule_config, group.files]
 end
+
+# YAML: the reader behind the cascade (YamlParser), as Psych answers it
+yaml = CFG::Atoms::YamlParser
+line "yaml.parse", yaml.parse("a: 1\nb:\n  - x\n  - y: 2\n    z: 'q: w'\nc: [1, 2, {k: v}]\nd:\n  - name: nested\n    on: true\n  - plain\ne: &anchor {k: v}\nf: :sym\ng: '100'\nh: 1.5\ni: ~\nj: \"tab\\tend\"\n")
+line "yaml.parse(empty)", yaml.parse("  \n# only a comment\n")
+line "yaml.parse(nil)", yaml.parse(nil)
+line "yaml.dump", yaml.dump({ "a" => [1, "x"], "b" => { "c" => nil }, "d" => "yes", "e" => "2025-01-06", "f" => true, "g" => "line\nbreak", "h" => { "i" => [] } })
+line "yaml.dump(empty)", yaml.dump({}).inspect
+line "yaml.valid?", [yaml.valid?("a: 1\n"), yaml.valid?("a: [1, 2\nb: 3")]
+begin
+  yaml.parse("a: [1, 2\nb: 3")
+  line "yaml.parse(syntax error)", "no error"
+rescue CFG::YamlParseError => e
+  line "yaml.parse(syntax error)", [e.class.name, e.message]
+end
+# a key without its ':' is left out here: the compiler's psych reports the
+# column after the key where libyaml reports the key's first column
+# (repros/psych_error_marks.rb)
+loaded = CFG::Molecules::YamlLoader.load_file(PROJ + "/.ace/git/commit.yml")
+line "yaml.load_file", [loaded.data["git"], loaded.source.to_s.gsub(Dir.pwd, ".")]
+CFG::Molecules::YamlLoader.save_file({ "z" => 1, "a" => { "b" => [1, 2] } }, PROJ + "/.ace/git/dump.yml")
+line "yaml.save_file", File.read(PROJ + "/.ace/git/dump.yml")
 
 # reduce with a return from the block: Config#get; self.class and #merge: Config, ConfigGroup
 config = CFG::Models::Config.new({ "a" => { "b" => { "c" => 1 } }, "x" => 5 }, source: "probe")
