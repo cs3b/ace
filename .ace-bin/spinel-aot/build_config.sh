@@ -1,9 +1,11 @@
 #!/bin/sh
 # Run 5: compile ace-config (the ace-support-config executable) with Spinel.
 #
-# Compiles from the REAL gem lib dirs: ace-config needs no copy-time patch.
-# No --defer-refusals: a refusal is a compile error here, so a successful
-# build proves the program has none.
+# Compiles the REAL executable from the real gem lib dirs: ace-config needs
+# no entry and no copy-time patch. Its gems require "rubygems" and "yaml"
+# themselves, so the shims root answers the first and the compiler's psych
+# package the second. No --defer-refusals: a refusal is a compile error
+# here, so a successful build proves the program has none.
 #
 # Environment: SPINEL (required), LABEL, REQUIRE_FLAG (see build_full.sh).
 set -e
@@ -25,7 +27,7 @@ FLAGS="-I .ace-bin/spinel-aot/shims \
 printf '%s\n' $FLAGS > "$LOGS/flags.txt"
 started=$(date +%s)
 # shellcheck disable=SC2086  # FLAGS is a word list on purpose
-"$SPINEL" .ace-bin/spinel-aot/entry_config.rb $FLAGS -o "$OUT" > "$LOGS/compile.log" 2>&1 || {
+"$SPINEL" ace-support-config/exe/ace-config $FLAGS -o "$OUT" > "$LOGS/compile.log" 2>&1 || {
   echo "compile FAILED after $(( $(date +%s) - started ))s; last lines of $LOGS/compile.log:"
   tail -40 "$LOGS/compile.log"
   exit 1
