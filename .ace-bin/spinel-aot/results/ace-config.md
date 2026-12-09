@@ -1,22 +1,28 @@
 # ace-config — verdict
 
 `ace-config` (the `ace-support-config` executable) **compiles with the
-current compiler from the real gem lib dirs, with no copy-time patch
-and no refusal**, and matches CRuby everywhere a standalone binary can.
+current compiler from the real executable and the real gem lib dirs,
+with no entry, no copy-time patch and no refusal**, and matches CRuby
+everywhere a standalone binary can.
 
 ## Build
 
-- Compiler: pin `c4af4ebb3` (`spinel 2026.11.29+3648`)
-- Sources: `ace-support-config/lib`, `ace-support-fs/lib` as tracked;
-  no staged copy, no PYSTUB
-- Flags: `-I .ace-bin/spinel-aot/shims --jobs=1 --strict-require`
-  (no `--defer-refusals`: a refusal would be a compile error)
-- 30 s, binary 4,430,128 B
-- One warning, in Spinel's own `packages/time/time.rb:387`
-  (`Date` defined nowhere; raises only if reached)
+- Compiler: upstream master `0d9ab3b1a` (`spinel 2026.11.29+4527`) plus
+  `patches/0001` — the patch touches fault A, which this program does
+  not meet
+- Program: `ace-support-config/exe/ace-config` as tracked; the gems
+  `ace-support-config/lib`, `ace-support-fs/lib` as tracked
+- Flags: `-I .ace-bin/spinel-aot/shims -I ace-support-config/lib
+  -I ace-support-fs/lib --jobs=1 --strict-require` (no
+  `--defer-refusals`: a refusal would be a compile error)
+- 46 s on a quiet machine (57 s while the machine was shared), binary
+  6,282,672 B
+- No diagnostic: `Date` and `YAML` are the compiler's own packages now,
+  so the warning `packages/time/time.rb:387: uninitialized constant
+  Date` is gone
 
 ```sh
-SPINEL=<compiler> LABEL=r5 .ace-bin/spinel-aot/build_config.sh
+SPINEL=<compiler> LABEL=r5-final .ace-bin/spinel-aot/build_config.sh
 .ace-bin/spinel-aot/config_matrix.sh
 ```
 
@@ -40,7 +46,12 @@ masking, 2 known differences, 0 failed (15 cases)**.
   there).
 - `Ace::LLM.configuration` and `RoleConfig.from_hash` are typed: the
   ace-llm stubs are **not dead code** — `setup_doctor.rb` reaches them.
-- `Psych::SyntaxError` carries `line` and `column`.
+
+The YAML shim is gone (ladder step 7): `require "yaml"` resolves to the
+compiler's psych package. The gem's `YamlParser` permits `Date`, so one
+limitation of the package shows here: a timestamp scalar in a config
+file raises `NotImplementedError` where CRuby answers a `Date`
+(`results/baseline.md`, the psych package; `repros/psych_date_scalar.rb`).
 
 ## Follow-ups (design, not de-shim)
 
@@ -52,6 +63,9 @@ masking, 2 known differences, 0 failed (15 cases)**.
    tree** (`__FILE__`-relative glob): the `.rb` sources must ship beside
    the binary. Embedding the package table is the remaining step to a
    self-contained `ace-config`.
-3. Side finding in the gem (CRuby, not Spinel): `ace-b36ts` honours a
+3. Side finding in the gems (CRuby, not Spinel): `ace-b36ts` honours a
    flat `.ace/b36ts/config.yml` but silently ignores the wrapped form
-   (a top-level `b36ts:` key) that the shipped defaults template uses.
+   (a top-level `b36ts:` key) that the shipped defaults template uses —
+   and so ignores `ace-b36ts/.ace-defaults/b36ts/config.yml` itself
+   (measured: a changed default in that file changes nothing, under
+   CRuby too; the file's values happen to equal the fallback's).

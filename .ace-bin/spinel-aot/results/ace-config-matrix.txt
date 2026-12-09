@@ -19,11 +19,11 @@ KNOWN-DIFF: doctor (no probe) -- cruby 53 lines rc=rc=0, native 68 lines rc=rc=1
 > BLOCKER CLI provider package missing: ace-llm-providers-cli
 > BLOCKER Provider discovery failed
 KNOWN-DIFF: doctor --json -- cruby 373 lines rc=rc=0, native 239 lines rc=rc=1
-2,4c2,4
-<   "generated_at": "2026-12-07T19:18:55Z",
+3,4c3,4
 <   "blocker_count": 0,
 <   "warning_count": 1,
 ---
->   "generated_at": "2026-12-07T19:18:56Z",
+>   "blocker_count": 2,
+>   "warning_count": 2,
 
 config matrix: 11 passed, 2 passed after masking, 2 known differences, 0 failed (15 cases)
