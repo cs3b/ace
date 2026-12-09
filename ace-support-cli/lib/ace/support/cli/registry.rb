@@ -55,21 +55,7 @@ module Ace
         private
 
         def ensure_path(name)
-          text = name.to_s
-          parts = Array.new
-          cur = ""
-          i = 0
-          while i < text.length
-            ch = text[i]
-            if ch == " "
-              parts << cur unless cur == ""
-              cur = ""
-            else
-              cur = "#{cur}#{ch}"
-            end
-            i += 1
-          end
-          parts << cur unless cur == ""
+          parts = name.to_s.split(" ")
           raise ArgumentError, "Command name cannot be empty" if parts.empty?
 
           parts.reduce(@root) do |node, part|
