@@ -715,7 +715,7 @@ end
         #
         # @return [ProviderMutationReceipt] idempotency :created/:existing
         def create_pull_request(head_ref:, head_repository_url:, base_ref:, expected_head:, title:, body: nil, draft: true)
-          raise ArgumentError, "Expected a full head SHA" unless full_sha?(expected_head)
+          raise ArgumentError, "Head SHA must contain 40 lowercase hexadecimal digits" unless full_sha?(expected_head)
 
           matches = find_open_pull_requests(
             head_repository_url: head_repository_url, head_ref: head_ref,
@@ -773,7 +773,12 @@ end
         # A reviewed base is an additional precondition. All callers must
         # observe the same target branch and commit on both sides.
         def ready_pull_request_at_base(number:, expected_head:, base_ref:, expected_base:)
-          raise ArgumentError, "Expected a full head SHA" unless full_sha?(expected_head)
+          raise ArgumentError, "Head SHA must contain 40 lowercase hexadecimal digits" unless full_sha?(expected_head)
+          unless base_ref.nil? && expected_base.nil?
+            if !base_ref.is_a?(String) || base_ref.strip.empty? || !full_sha?(expected_base)
+              raise ArgumentError, "Supply the base branch and a base SHA of 40 lowercase hexadecimal digits together"
+            end
+          end
 
           before, base = readiness_snapshot(number)
           verify_head!(before, expected_head)

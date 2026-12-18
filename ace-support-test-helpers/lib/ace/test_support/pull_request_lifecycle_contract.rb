@@ -111,6 +111,16 @@ module Ace
         assert_equal HEAD_SHA, receipt.pull_request.head_sha
       end
 
+      def test_lifecycle_ready_rejects_malformed_heads_before_provider_io
+        return unless ready_supported?
+
+        provider = build_provider(->(**) { flunk "Invalid ready input must not reach the forge" })
+        [HEAD_SHA[0, 7], HEAD_SHA.upcase].each do |head|
+          error = assert_raises(ArgumentError) { provider.ready_pull_request(number: 25, expected_head: head) }
+          assert_match(/40 lowercase hexadecimal/, error.message)
+        end
+      end
+
       def test_lifecycle_ready_classifies_capability
         provider = build_provider(lifecycle_runner(ready_supported? ? :ready_ok : :ready_unsupported))
         if ready_supported?

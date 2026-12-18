@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Reject a malformed ready head SHA with `ArgumentError` before contacting Forgejo. Supply 40 lowercase hexadecimal digits.
+
 ## [0.9.0] - 2026-11-10
 
 ### Added
