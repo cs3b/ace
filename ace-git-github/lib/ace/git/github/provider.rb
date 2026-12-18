@@ -773,6 +773,8 @@ end
         # A reviewed base is an additional precondition. All callers must
         # observe the same target branch and commit on both sides.
         def ready_pull_request_at_base(number:, expected_head:, base_ref:, expected_base:)
+          raise ArgumentError, "Expected a full head SHA" unless full_sha?(expected_head)
+
           before, base = readiness_snapshot(number)
           verify_head!(before, expected_head)
           if (base_ref || expected_base) && (base_ref != before.base_ref || expected_base != base)

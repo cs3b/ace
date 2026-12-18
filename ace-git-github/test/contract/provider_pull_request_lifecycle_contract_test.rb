@@ -77,6 +77,10 @@ class GithubProviderPullRequestLifecycleContractTest < AceGitGithubTestCase
   end
 
   def test_ready_checks_reviewed_head_and_base_before_writing
+    provider = build_provider(sequence)
+    assert_raises(ArgumentError) { provider.ready_pull_request(number: 25, expected_head: SHA[0, 7]) }
+    assert_empty @calls
+
     [snapshot("baseRefOid" => SHA), snapshot("baseRefName" => "elsewhere"),
       snapshot("headRefOid" => BASE), snapshot("state" => "CLOSED"), snapshot("isDraft" => nil),
       snapshot("headRepositoryOwner" => nil), snapshot.except("baseRefOid")].each do |data|
