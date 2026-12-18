@@ -52,7 +52,7 @@ Gem::Specification.new do |spec|
   # Replaces internal GitExtractor, PrIdentifierParser, GhPrExecutor (removed in v0.20.0)
   spec.add_dependency "ace-git", "~> 0.24"
   spec.add_dependency "ace-git-github", "~> 0.2" # PR bundle diffs via the GitHub provider
-  spec.add_dependency "ace-support-nav", "~> 0.28" # For in-process protocol resolution (wfi://, guide://, etc.)
+  spec.add_dependency "ace-support-nav", "~> 0.28", ">= 0.28.9" # Includes the packaged task:// protocol.
   spec.add_dependency "ace-runtime", "~> 0.3" # Held installed task-context entry selection
   spec.add_dependency "ace-herdr", "~> 0.6" # Maintained bounded fixed CLI process boundary
   spec.add_dependency "ace-compressor", "~> 0.25" # For --compress option (section content compression)

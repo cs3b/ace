@@ -6,9 +6,16 @@ The format is based on [Keep a Changelog][1], and this project adheres to [Seman
 
 ## [Unreleased]
 
+## [0.45.2] - 2026-12-18
+
 ### Fixed
 
 - Preserve the original specification and required inputs on direct `task://` loads. Missing sources and unsuccessful commands now fail the load with a diagnostic.
+- Require `ace-support-nav` 0.28.9 or later for the packaged task protocol. To use `task://`, install `ace-task` 0.42.0 or later alongside `ace-bundle`.
+
+### Changed
+
+- Structured task output groups nested inputs under files and commands in JSON, YAML and XML.
 
 ## [0.45.1] - 2026-10-16
 
