@@ -150,6 +150,19 @@ class ShowCommandTest < AceTaskTestCase
     assert_equal "a.s.md", File.basename(output.strip)
   end
 
+  def test_require_unique_does_not_substitute_another_task_for_a_missing_spec
+    File.unlink(File.join(@task_dir, "8pp.t.q7w-fix-login.s.md"))
+    %w[8pp.t.q7w.a-child.s.md 8pp.t.zzz-other.s.md].each do |name|
+      file = File.join(@task_dir, name)
+      File.write(file, "# Other task without metadata")
+      error = assert_raises(Ace::Support::Cli::Error) do
+        capture_io { Ace::Task::TaskCLI.start(["show", "q7w", "--require-unique", "--path"]) }
+      end
+      assert_includes error.message, "not found"
+      File.unlink(file)
+    end
+  end
+
   def test_show_not_found_raises_error
     assert_raises(Ace::Support::Cli::Error) do
       capture_io do
