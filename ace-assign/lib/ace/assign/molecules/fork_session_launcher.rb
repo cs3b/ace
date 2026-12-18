@@ -306,13 +306,13 @@ module Ace
 
           loop do
             # Wait out an in-flight finish before diagnosing a stranded report.
-            state = File.open(assignment.steps_dir, File::RDONLY) do |directory|
+            File.open(assignment.steps_dir, File::RDONLY) do |directory|
               directory.flock(File::LOCK_SH)
-              scanner.scan(assignment.steps_dir, assignment: assignment)
+              state = scanner.scan(assignment.steps_dir, assignment: assignment)
+              state.check_recovery!(scope_root: fork_root)
+              raise Error, "Fork session execution failed in the #{fork_root} subtree." if state.subtree_failed?(fork_root)
+              return state if state.subtree_complete?(fork_root)
             end
-            state.check_recovery!(scope_root: fork_root)
-            raise Error, "Fork session execution failed in the #{fork_root} subtree." if state.subtree_failed?(fork_root)
-            return state if state.subtree_complete?(fork_root)
 
             if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
               raise Error, "Timed out waiting for the fork subtree #{fork_root} to reach a terminal state."

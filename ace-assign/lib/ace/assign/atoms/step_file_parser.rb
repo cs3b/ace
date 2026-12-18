@@ -58,7 +58,7 @@ module Ace
           # A renumber can occur before and again after publication. Only
           # byte-matched reports can span more than one recorded rename.
           matching_number = metadata["step"] == number ||
-            (step["renumbered_from"] && (metadata["step"] == step["renumbered_from"] || step["report_sha256"]))
+            (step["renumbered_from"] && (metadata["step"] == step["renumbered_from"] || step.key?("report_sha256")))
           unless matching_number && metadata["name"] == info[:name] &&
               generate_filename(number, step["name"]) == File.basename(file_path) &&
               timestamp && !report[:body].empty?
@@ -66,7 +66,12 @@ module Ace
           end
 
           if step["status"] == "done"
-            raise ArgumentError, "completion time mismatch" unless parse_time(step["completed_at"]) == timestamp
+            # Older reports used a separate clock read immediately before
+            # stamping the step. Only those reports can span a one-second tick.
+            completed = parse_time(step["completed_at"])
+            unless completed == timestamp || (!metadata.key?("attempt_sha256") && completed == timestamp + 1)
+              raise ArgumentError, "completion time mismatch"
+            end
             # A report includes its assignment-bound attempt. Keep the entire
             # byte sequence paired with the done step through renumbering.
             if metadata.key?("attempt_sha256") || step.key?("report_sha256")
