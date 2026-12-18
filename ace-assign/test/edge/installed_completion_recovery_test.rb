@@ -55,6 +55,14 @@ class InstalledCompletionRecoveryTest < AceAssignTestCase
       end
       File.delete(report)
       assert_includes invoke("status", *target, success: false), "missing completion report"
+      invoke("create", "--yaml", "job.yml")
+      assert_includes invoke("status"), "unreadable: #{id}"
+      rows = JSON.parse(invoke("list", "--format", "json"))
+      assert_equal 2, rows.size
+      assert_equal "paused", rows.find { |row| row["id"] != id }["state"]
+      damaged = rows.find { |row| row["id"] == id }
+      assert_equal "stalled", damaged["state"]
+      assert_includes damaged["read_error"], "missing completion report"
     end
   end
 

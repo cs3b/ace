@@ -123,7 +123,8 @@ module Ace
           return file_path if parsed[:frontmatter]["status"] == "done" && existing
 
           fields = parsed[:frontmatter].merge("status" => "done",
-            "completed_at" => report[:frontmatter].fetch("completed_at"))
+            "completed_at" => report[:frontmatter].fetch("completed_at"),
+            "report_sha256" => Digest::SHA256.hexdigest(encoded))
           completed = build_file_content(fields, parsed[:body])
           validate_private_bytes!(encoded)
           validate_private_bytes!(completed)
@@ -171,6 +172,9 @@ module Ace
         # @param reports_dir [String] Path to reports directory
         # @return [String] Updated file path
         def append_report(file_path, report_content, reports_dir:)
+          fields = Atoms::StepFileParser.parse(File.read(file_path))[:frontmatter]
+          raise StepErrors::InvalidState, "Completed reports are immutable." if fields["status"] == "done"
+
           # Extract number and name from filename for report file
           filename_info = Atoms::StepFileParser.parse_filename(File.basename(file_path))
 

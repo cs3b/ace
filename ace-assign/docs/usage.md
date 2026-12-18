@@ -195,7 +195,8 @@ Use the original assignment ID and exact step number. Check worker ownership,
 the step, its report and any linked attempts. Verify the last effect at its
 source, such as a remote object and revision. A timeout, report or stale PID
 alone cannot tell you whether an external action succeeded. If another worker
-may be running or the outcome is uncertain, stop before taking over.
+may be running or the outcome is uncertain, stop before taking over. A live
+fork supervisor also blocks recovery until its session ends.
 
 - A report is published before its step becomes done. If interrupted between
   writes, status identifies the unfinished step and withholds new instructions.
@@ -209,7 +210,11 @@ may be running or the outcome is uncertain, stop before taking over.
   A second identical finish leaves completed records unchanged.
 - Missing, unreadable or mismatched evidence stops the scan. Inspect the
   original files and recover trustworthy evidence before proceeding. A new
-  assignment or a retry would conceal the ambiguity.
+  assignment or a retry would conceal the ambiguity. A damaged assignment stays
+  visible as stalled with unknown progress and a `read_error` in list JSON.
+  Healthy assignments remain accessible. Programmatic `scan_captured` callers
+  must supply the matching step and report bytes from the same assignment.
+  Captured reads perform the same checks without reopening the queue files.
 - A completed queue can contain failures. In `status --format json`, check
   `interrupted_steps` and `unresolved_failures` alongside the assignment state.
   A successful linked retry clears the unresolved failure and preserves the

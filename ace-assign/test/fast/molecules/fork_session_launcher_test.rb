@@ -701,4 +701,24 @@ class ForkSessionLauncherTest < AceAssignTestCase
     assert_equal [], interactive.calls
     assert_equal [], fake.calls
   end
+
+  def test_wait_surfaces_a_stranded_report_only_inside_the_polled_subtree
+    with_temp_cache do |cache|
+      executor = build_fast_executor(cache_base: cache)
+      assignment = executor.start(create_test_config(cache))[:assignment]
+      step = executor.start_step(step_number: "010")[:started]
+      active = File.read(step.file_path)
+      executor.finish_step(report_content: "Verified")
+      File.write(step.file_path, active)
+      launcher = Ace::Assign::Molecules::ForkSessionLauncher.new
+      poll = lambda do |root|
+        launcher.send(:wait_for_subtree_terminal, assignment_id: assignment.id,
+          fork_root: root, cache_dir: assignment.cache_dir, timeout: 0)
+      end
+      error = assert_raises(Ace::Assign::StepErrors::InvalidState) { poll.call("010") }
+      assert_includes error.message, "Interrupted completion"
+      other = assert_raises(Ace::Assign::Error) { poll.call("020") }
+      assert_includes other.message, "Timed out"
+    end
+  end
 end

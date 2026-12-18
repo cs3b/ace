@@ -154,6 +154,10 @@ class StepWriterTest < AceAssignTestCase
       assert_includes report_content, "step: '010'"
       assert_includes report_content, "name: init"
       assert_includes report_content, "All done!"
+      assert_raises(Ace::Assign::StepErrors::InvalidState) do
+        writer.append_report(file_path, "Replacement", reports_dir: reports_dir)
+      end
+      assert_equal report_content, File.read(report_path)
     end
   end
 

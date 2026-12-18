@@ -219,4 +219,37 @@ class ListCommandTest < AceAssignTestCase
       Ace::Assign.reset_config!
     end
   end
+
+  def test_broken_sibling_stays_visible_without_blocking_healthy_status_or_list
+    with_temp_cache do |cache|
+      Ace::Assign.config["cache_dir"] = cache
+      executor = build_fast_executor(cache_base: cache)
+      broken = executor.start(create_test_config(cache, name: "broken"))[:assignment]
+      executor.start_step
+      executor.finish_step(report_content: "Was present")
+      File.delete(File.join(broken.reports_dir, "010-init.r.md"))
+      healthy = executor.start(create_test_config(cache, name: "healthy"))[:assignment]
+
+      text = capture_io { Ace::Assign::CLI.start(["status"]) }.first
+      assert_includes text, healthy.id
+      assert_includes text, broken.id
+      rows = JSON.parse(capture_io { Ace::Assign::CLI.start(["list", "--format", "json"]) }.first)
+      assert_equal "paused", rows.find { |row| row["id"] == healthy.id }["state"]
+      row = rows.find { |entry| entry["id"] == broken.id }
+      assert_equal "stalled", row["state"]
+      assert_includes row["read_error"], "missing completion report"
+      assert_nil row["next_step"]
+      info = Ace::Assign::Molecules::AssignmentDiscoverer.new.find_all.find { |item| item.id == broken.id }
+      refute info.completed?
+      refute info.queue_state.empty?
+      refute info.queue_state.complete?
+      assert_equal :stalled, info.queue_state.assignment_state
+      error = assert_raises(Ace::Assign::StepErrors::InvalidState) do
+        Ace::Assign::CLI.start(["status", "--assignment", broken.id])
+      end
+      assert_includes error.message, "missing completion report"
+    ensure
+      Ace::Assign.reset_config!
+    end
+  end
 end
