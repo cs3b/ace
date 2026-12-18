@@ -210,7 +210,7 @@ module Ace
 
             interrupted = state.recovery_steps.any?
             if current.report || interrupted
-              unless pinned && step_number == current.number && current.report
+              unless pinned && !step_number.to_s.strip.empty? && current.report
                 raise StepErrors::InvalidState, "Verify the worker and actual effect, then repeat finish STEP --assignment ID with the original report."
               end
               check_recovery_worker!(state, current)
@@ -225,7 +225,7 @@ module Ace
             assignment_manager.update(assignment) if current.status != :done || interrupted
             {assignment: assignment, state: state, completed: state.find_by_number(current.number), current: state.current}
           end
-        rescue SystemCallError => e
+        rescue SystemCallError, ArgumentError, Psych::Exception, EncodingError => e
           raise StepErrors::InvalidState, "Interrupted finish: #{e.message}. Inspect status and verify the actual effect before retrying."
         end
 
@@ -1825,7 +1825,7 @@ module Ace
               rescue Errno::EPERM
                 # A worker we cannot signal may still own the step.
               end
-              raise StepErrors::InvalidState, "Worker #{pid} for #{number} may still be active. Check ownership before recovery."
+              raise StepErrors::InvalidState, "Worker or supervisor #{pid} for #{number} may still be active. Check ownership before recovery."
             end
           end
         end

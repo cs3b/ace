@@ -55,8 +55,11 @@ module Ace
           metadata = report.fetch(:frontmatter)
           timestamp = parse_time(metadata["completed_at"])
           number = info.fetch(:number)
-          recorded_numbers = [number, step["renumbered_from"]].compact
-          unless recorded_numbers.include?(metadata["step"]) && metadata["name"] == info[:name] &&
+          # A renumber can occur before and again after publication. Only
+          # byte-matched reports can span more than one recorded rename.
+          matching_number = metadata["step"] == number ||
+            (step["renumbered_from"] && (metadata["step"] == step["renumbered_from"] || step["report_sha256"]))
+          unless matching_number && metadata["name"] == info[:name] &&
               generate_filename(number, step["name"]) == File.basename(file_path) &&
               timestamp && !report[:body].empty?
             raise ArgumentError, "missing or mismatched completion evidence"
@@ -64,6 +67,13 @@ module Ace
 
           if step["status"] == "done"
             raise ArgumentError, "completion time mismatch" unless parse_time(step["completed_at"]) == timestamp
+            # A report includes its assignment-bound attempt. Keep the entire
+            # byte sequence paired with the done step through renumbering.
+            if metadata.key?("attempt_sha256") || step.key?("report_sha256")
+              unless step["report_sha256"] == Digest::SHA256.hexdigest(report_content)
+                raise ArgumentError, "report does not match the completed attempt"
+              end
+            end
           elsif !%w[active pending].include?(step["status"]) ||
               metadata["attempt_sha256"] != attempt_digest(file_path, step_content)
             raise ArgumentError, "report belongs to a different attempt"

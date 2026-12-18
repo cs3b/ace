@@ -13,11 +13,12 @@ module Ace
       #   state.current  # => Deepest active step
       #   state.pending  # => Array of pending steps
       class QueueState
-        attr_reader :steps, :assignment
+        attr_reader :steps, :assignment, :read_error
 
         # @param steps [Array<Step>] All steps in queue order
         # @param assignment [Assignment] Assignment metadata
-        def initialize(steps:, assignment:)
+        def initialize(steps:, assignment:, read_error: nil)
+          @read_error = read_error
           @steps = steps.freeze
           @assignment = assignment
           @children_index = build_children_index(steps)
@@ -87,10 +88,11 @@ module Ace
           end
         end
 
-        def check_recovery!
-          return if recovery_steps.empty?
+        def check_recovery!(scope_root: nil)
+          interrupted = recovery_steps.select { |step| !scope_root || in_subtree?(scope_root, step.number) }
+          return if interrupted.empty?
 
-          numbers = recovery_steps.map(&:number).join(", ")
+          numbers = interrupted.map(&:number).join(", ")
           raise StepErrors::InvalidState,
             "Interrupted completion at #{numbers}. Verify worker and actual effect before repeating the exact finish."
         end
@@ -104,13 +106,13 @@ module Ace
         # Check if queue is empty
         # @return [Boolean]
         def empty?
-          steps.empty?
+          !read_error && steps.empty?
         end
 
         # Check if all steps are complete (no pending or active)
         # @return [Boolean]
         def complete?
-          steps.all?(&:complete?)
+          !read_error && steps.all?(&:complete?)
         end
 
         # Get step by number
@@ -161,6 +163,9 @@ module Ace
         #
         # @return [Symbol] Assignment state
         def assignment_state
+          # Only discovery constructs an unreadable snapshot. Keep it
+          # in-flight for inventory consumers and ineligible for pruning.
+          return :stalled if read_error
           return :empty if empty?
           return :failed if unresolved_failures.any?
           return :completed if complete?
@@ -251,6 +256,8 @@ module Ace
         # Summary for display
         # @return [Hash] Summary statistics
         def summary
+          return {read_error: read_error} if read_error
+
           {
             total: size,
             done: done.size,

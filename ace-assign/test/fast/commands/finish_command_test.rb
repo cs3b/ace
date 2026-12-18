@@ -547,6 +547,22 @@ class FinishCommandTest < AceAssignTestCase
     end
   end
 
+  def test_validation_failure_is_a_cli_error_and_replay_accepts_an_unpadded_explicit_number
+    with_temp_cache do |cache|
+      executor = build_fast_executor(cache_base: cache)
+      assignment = executor.start(create_test_config(cache))[:assignment]
+      executor.start_step
+      error = assert_raises(Ace::Assign::StepErrors::InvalidState) do
+        finish_again(cache, assignment.id, number: "010", message: "\xff".b)
+      end
+      assert_includes error.message, "invalid UTF-8"
+      assert_empty Dir.children(assignment.reports_dir)
+      crash_finish(executor, 1, :after, number: "010")
+      2.times { finish_again(cache, assignment.id, number: "10") }
+      assert_equal "Verified", executor.status[:state].done.first.report
+    end
+  end
+
   private
 
   def crash_finish(executor, index, timing, number: "010.01")

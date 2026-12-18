@@ -248,7 +248,10 @@ module Ace
             active = others.count { |info| %i[running stalled].include?(info.state) }
             pending = others.count { |info| info.state == :paused }
             failed = others.count { |info| info.state == :failed }
-            "other assignments: #{others.size} total | active: #{active} paused: #{pending} failed: #{failed}"
+            line = "other assignments: #{others.size} total | active: #{active} paused: #{pending} failed: #{failed}"
+            unreadable = others.select { |info| info.queue_state.read_error }
+            line << " | unreadable: #{unreadable.map(&:id).join(', ')}" if unreadable.any?
+            line
           end
 
           def step_refs(steps, limit: 3)

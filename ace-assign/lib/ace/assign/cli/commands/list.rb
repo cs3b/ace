@@ -126,7 +126,7 @@ module Ace
 
           def print_json(assignments, current_id:)
             data = assignments.map do |info|
-              {
+              row = {
                 id: info.id,
                 name: info.name,
                 state: info.state.to_s,
@@ -136,6 +136,8 @@ module Ace
                 updated_at: info.updated_at.iso8601,
                 is_current: info.id == current_id
               }
+              row[:read_error] = info.queue_state.read_error if info.queue_state.read_error
+              row
             end
 
             puts JSON.pretty_generate(data)

@@ -138,7 +138,7 @@ class QueueScannerTest < AceAssignTestCase
       report = File.join(assignment.reports_dir, "010-init.r.md")
       bytes = File.read(report)
       scanner = executor.queue_scanner
-      [nil, "\xFF".b, "", bytes.sub("Verified", ""), bytes.sub("init", "wrong"),
+      [nil, "\xFF".b, "", bytes.sub("Verified", ""), bytes.sub("Verified", "Edited"), bytes.sub("init", "wrong"),
         bytes.sub("010", "011"), bytes.sub("completed_at:", "other:")].each do |bad|
         bad ? File.binwrite(report, bad) : File.delete(report)
         assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.start_step }
@@ -163,6 +163,61 @@ class QueueScannerTest < AceAssignTestCase
       assert_equal "Verified", executor.status[:state].find_by_number("011").report
       File.rename(File.join(assignment.steps_dir, "011-init.st.md"), File.join(assignment.steps_dir, "011-bad.st.md"))
       assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.status }
+    end
+  end
+
+  def test_done_steps_reject_report_swaps_even_with_same_name_and_completion_second
+    with_temp_cache do |cache|
+      executor = build_fast_executor(cache_base: cache)
+      assignments = 2.times.map do |index|
+        assignment = executor.start(create_test_config(cache, name: "same-#{index}"))[:assignment]
+        step = executor.start_step[:started]
+        Time.stub(:now, Time.utc(2027, 1, 1)) do
+          executor.step_writer.mark_done(step.file_path, report_content: "Verified", reports_dir: assignment.reports_dir)
+        end
+        assignment
+      end
+      first, second = assignments
+      assert_equal "Verified", executor.queue_scanner.scan(first.steps_dir, assignment: first).done.first.report
+      source = File.join(second.reports_dir, "010-init.r.md")
+      destination = File.join(first.reports_dir, "010-init.r.md")
+      refute_equal File.read(source), File.read(destination)
+      FileUtils.cp(source, destination)
+      assert_raises(Ace::Assign::StepErrors::InvalidState) do
+        executor.queue_scanner.scan(first.steps_dir, assignment: first)
+      end
+    end
+  end
+
+  def test_existing_completed_pair_without_digests_still_requires_matching_identity
+    with_temp_cache do |cache|
+      assignment = Ace::Assign::Models::Assignment.new(id: "abc123", name: "test",
+        source_config: "job.yml", created_at: Time.now, cache_dir: cache)
+      step = "---\nname: build\nstatus: done\ncompleted_at: '2026-01-01T10:00:00Z'\n---\nBuild"
+      report = "---\nname: build\nstep: '010'\ncompleted_at: '2026-01-01T10:00:00Z'\n---\nVerified"
+      scanner = Ace::Assign::Molecules::QueueScanner.new
+      scan = lambda do |bytes|
+        scanner.scan_captured(assignment: assignment, steps: {"010-build.st.md" => step},
+          reports: {"010-build.r.md" => bytes})
+      end
+      assert_equal "Verified", scan.call(report).done.first.report
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call(report.sub("010", "011")) }
+    end
+  end
+
+  def test_renumber_before_and_after_completion_keeps_the_number_at_publication
+    with_temp_cache do |cache|
+      executor = build_fast_executor(cache_base: cache)
+      assignment = executor.start(create_test_config(cache))[:assignment]
+      executor.step_renumberer.renumber(assignment.steps_dir, ["010"])
+      executor.start_step(step_number: "011")
+      executor.finish_step(report_content: "Verified")
+      bytes = File.read(File.join(assignment.reports_dir, "011-init.r.md"))
+      %w[011 012].each do |number|
+        executor.step_renumberer.renumber(assignment.steps_dir, [number])
+        assert_equal "Verified", executor.status[:state].done.first.report
+      end
+      assert_equal bytes, File.read(File.join(assignment.reports_dir, "013-init.r.md"))
     end
   end
 

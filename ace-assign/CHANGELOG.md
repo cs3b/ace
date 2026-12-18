@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Publish the report before completing a step. Repeating a verified finish for the same assignment, step and report body preserves its evidence and completes only eligible ancestors.
+- Block redispatch on interrupted or unverifiable evidence. Keep unreadable assignments visible as stalled during discovery without blocking healthy assignments.
+- Keep retries inside the original parent, preserve failed attempts and distinguish unresolved failures from successful retries in status and fork completion.
+
+### Added
+
+- Status JSON exposes `interrupted_steps`, `unresolved_failures` and per-step `retry_of`. List JSON identifies unreadable assignments with `read_error`.
+
 ## [0.73.5] - 2026-11-17
 
 ### Fixed
