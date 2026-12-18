@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "shellwords"
+require "open3"
+require "timeout"
 require_relative "../molecules/config_loader"
 
 module Ace
@@ -19,7 +21,30 @@ module Ace
           # @param options [Hash] Options from CLI (e.g., {path: true, content: true})
           # @return [Integer] Exit code from the delegated command
           def delegate(uri_string, options = {})
-            # Parse the URI to extract protocol and reference
+            execute_command(command_for(uri_string, options))
+          rescue Ace::Support::Cli::Toolchain::Error, Errno::ENOENT => e
+            warn "Error: #{e.message}"
+            1
+          end
+
+          def capture_path(uri_string)
+            command = command_for(uri_string, {})
+            stdout, status = Timeout.timeout(10) { Open3.capture2(*invocation(command)) }
+            return nil unless status.success?
+
+            path = stdout.strip
+            path unless path.empty?
+          rescue Timeout::Error
+            warn "Warning: cmd protocol timed out for '#{uri_string}'"
+            nil
+          rescue Ace::Support::Cli::Toolchain::Error, Errno::ENOENT, ArgumentError => e
+            warn "Error resolving #{uri_string}: #{e.message}"
+            nil
+          end
+
+          private
+
+          def command_for(uri_string, options)
             protocol, reference = parse_uri(uri_string)
 
             # Load protocol configuration
@@ -36,14 +61,12 @@ module Ace
               raise ArgumentError, "Protocol #{protocol} missing command_template"
             end
 
-            # Build the command
-            command_parts = build_command(command_template, reference, options, protocol_config)
+            if protocol == "task" && (reference.empty? || reference.start_with?("-"))
+              raise ArgumentError, "Invalid task reference: #{reference.inspect}"
+            end
 
-            # Execute the command
-            execute_command(command_parts)
+            build_command(command_template, reference, options, protocol_config)
           end
-
-          private
 
           # Parse a URI into protocol and reference
           # @param uri_string [String] URI like "task://083" or "task://v.0.9.0+task.083"
@@ -70,11 +93,8 @@ module Ace
           # @note Template parsing uses Shellwords.split() for robust parsing of command
           #   templates, properly handling quoted strings and complex argument patterns.
           def build_command(template, reference, options, protocol_config)
-            # Substitute reference in template
-            command_string = template.gsub("%{ref}", reference)
-
-            # Parse command using Shellwords for robust handling of quotes and spaces
-            command_parts = Shellwords.split(command_string)
+            # References are data, never extra command-line arguments.
+            command_parts = Shellwords.split(template).map { |token| token.gsub("%{ref}") { reference } }
 
             # Add pass-through options
             pass_through_options = protocol_config["pass_through_options"] || []
@@ -96,20 +116,26 @@ module Ace
             command_parts
           end
 
+          def invocation(command_parts)
+            toolchain = Ace::Support::Cli::Toolchain
+            name, *args = command_parts
+            # A Bundler-selected ace-task must not fall through to a global
+            # launcher when the project does not have a binstub.
+            executable = if name == "ace-task" && !toolchain.installed? && ENV["BUNDLE_GEMFILE"]
+              Gem.bin_path(name, name)
+            else
+              toolchain.executable(name)
+            end
+            [toolchain.child_environment, executable, *args]
+          rescue Gem::Exception, Gem::LoadError => e
+            raise Ace::Support::Cli::Toolchain::Error, "Unavailable command #{name}: #{e.message}"
+          end
+
           # Execute command using system and return exit code
           # @param command_parts [Array<String>] Command parts for safe execution
           # @return [Integer] Exit code (0 for success, 1 for failure)
           def execute_command(command_parts)
-            if Ace::Support::Cli::Toolchain.installed?
-              command_parts = command_parts.dup
-              command_parts[0] = Ace::Support::Cli::Toolchain.executable(command_parts.fetch(0))
-            end
-            # Use system with array argument for safety (no shell interpolation)
-            success = if Ace::Support::Cli::Toolchain.installed?
-              system(Ace::Support::Cli::Toolchain.child_environment, *command_parts)
-            else
-              system(*command_parts)
-            end
+            success = system(*invocation(command_parts))
 
             # Return exit code
             if success.nil?

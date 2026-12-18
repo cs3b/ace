@@ -43,6 +43,48 @@ class TaskProtocolIntegrationTest < Minitest::Test
     )
   end
 
+  def test_packaged_task_protocol_and_project_precedence
+    loader = Ace::Support::Nav::Molecules::ConfigLoader.new
+    assert_equal "echo task %{ref}", loader.load_protocol_config("task")["command_template"]
+    File.unlink(File.join(@temp_dir, ".ace", "nav", "protocols", "task.yml"))
+    loader = Ace::Support::Nav::Molecules::ConfigLoader.new
+    assert_equal "ace-task show %{ref} --path --require-unique", loader.load_protocol_config("task")["command_template"]
+  end
+
+  def test_delegate_and_capture_share_selected_executable_and_child_environment
+    File.unlink(".ace/nav/protocols/task.yml")
+    launcher = File.join(@temp_dir, "selected")
+    File.write(launcher, <<~SH)
+      #!/bin/sh
+      test "$SELECTED" = "yes" || exit 23
+      test "$#" -eq 4 || exit 24
+      echo "$@" > arguments
+      echo "task.s.md"
+    SH
+    File.chmod(0o755, launcher)
+    toolchain = Ace::Support::Cli::Toolchain
+    toolchain.stub(:installed?, true) do
+      select_command = lambda do |name|
+        assert_equal "ace-task", name
+        launcher
+      end
+      toolchain.stub(:executable, select_command) do
+        toolchain.stub(:child_environment, {"SELECTED" => "yes"}) do
+          assert_equal 0, Ace::Support::Nav::Organisms::CommandDelegator.new.delegate("task://083")
+          assert_equal "show 083 --path --require-unique", File.read("arguments").strip
+          engine = Ace::Support::Nav::Organisms::NavigationEngine.new
+          assert_equal "task.s.md", engine.resolve_cmd_to_path("task://083 --root other")
+          assert_equal "show 083 --root other --path --require-unique", File.read("arguments").strip
+        end
+      end
+    end
+  end
+
+  def test_resolver_rejects_failed_delegation
+    File.write(".ace/nav/protocols/task.yml", {"protocol" => "task", "type" => "cmd", "command_template" => "false"}.to_yaml)
+    assert_raises(Ace::Support::Cli::Error) { run_cli(["resolve", "task://083"]) }
+  end
+
   def test_task_protocol_detected_as_cmd_type
     config_loader = Ace::Support::Nav::Molecules::ConfigLoader.new(
       File.join(@temp_dir, ".ace", "nav")

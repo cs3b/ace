@@ -28,6 +28,7 @@ module Ace
           argument :ref, required: true, desc: "Task reference (full ID, short ref, or suffix)"
 
           option :path, type: :boolean, desc: "Print file path only"
+          option :require_unique, type: :boolean, desc: "Fail if the reference matches more than one task"
           option :content, type: :boolean, desc: "Print raw markdown content"
           option :tree, type: :boolean, desc: "Show parent + subtask tree view"
 
@@ -43,10 +44,20 @@ module Ace
             else
               Ace::Task::Organisms::TaskManager.new
             end
-            task = manager.show(ref)
+            task = if options[:require_unique]
+              manager.show(ref) do |matches|
+                raise Ace::Support::Cli::Error.new("Ambiguous task '#{ref}': #{matches.map(&:id).join(", ")}")
+              end
+            else
+              manager.show(ref)
+            end
 
             unless task
               raise Ace::Support::Cli::Error.new("Task '#{ref}' not found")
+            end
+
+            if options[:require_unique] && task.metadata["id"] && task.metadata["id"] != task.id
+              raise Ace::Support::Cli::Error.new("Task '#{task.id}' has a mismatched spec ID in #{task.file_path}")
             end
 
             if options[:path]

@@ -1,0 +1,14 @@
+protocol: task
+type: cmd
+name: Task Navigation
+description: Resolve one task through the ace-task gem.
+enabled: true
+command_template: "ace-task show %{ref} --path --require-unique"
+pass_through_options: ["--verbose", "--quiet", "--debug"]
+capabilities:
+  searchable: false
+  supports_glob: false
+  supports_create: false
+  supports_content: false
+  supports_list: false
+  supports_tree: false

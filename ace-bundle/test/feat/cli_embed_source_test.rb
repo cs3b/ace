@@ -68,6 +68,62 @@ class CLIEmbedSourceTest < AceTestCase
     result.content
   end
 
+  def load_task(spec, loader: Ace::Bundle::Organisms::BundleLoader.new)
+    path = File.join(@test_dir, "task.s.md")
+    File.write(path, spec)
+    loader.stub(:resolve_protocol, path) { loader.load_auto("task://083") }
+  end
+
+  def test_task_always_embeds_spec_even_with_base_and_explicit_no_embed
+    spec = <<~SPEC
+      ---
+      id: 8pp.t.083
+      bundle:
+        embed_document_source: false
+        base: Context before the inputs
+        files: [./sample.md]
+      ---
+
+      # Task body
+    SPEC
+    loader = Ace::Bundle::Organisms::BundleLoader.new(compressor: "off")
+    result = load_task(spec, loader: loader)
+    assert_nil result.metadata[:error]
+    assert_includes result.content, spec
+    assert_includes result.content, "Context before the inputs\n\n<files>"
+    assert_equal 1, result.content.scan("Sample file content").length
+    refute_includes loader.load_file(@prompt_no_embed_path).content, "prompt content with embed disabled"
+  end
+
+  def test_task_requires_body_and_named_sources_without_partial_output
+    [
+      ["---\nid: 8pp.t.083\n---\n", "body"],
+      ["---\nbundle: [{}]\n---\n# Task", "bundle"],
+      ["---\nbundle: [\n---\n# Task", "line"],
+      ["---\nbundle:\n  files: [missing.md]\n---\n# Task", "missing.md"],
+      ["---\nbundle:\n  files: [missing/*.txt]\n---\n# Task", "missing/*.txt"],
+      ["---\nbundle:\n  include: [other/*.txt]\n---\n# Task", "other/*.txt"],
+      ["---\nbundle:\n  base: absent.md\n---\n# Task", "absent.md"],
+      ["---\nbundle:\n  presets: [unknown-preset]\n---\n# Task", "unknown-preset"]
+    ].each do |spec, expected|
+      result = load_task(spec)
+      assert_includes result.metadata[:error], expected
+      assert_empty result.content
+    end
+  end
+
+  def test_failed_or_truncated_task_commands_are_required_in_top_level_and_sections
+    ["commands: [failed-check]", "sections: {checks: {commands: [failed-check]}}"].each do |config|
+      [{success: false, exit_code: 3}, {success: true, warning: "Output truncated"}].each do |status|
+        Ace::Core::Atoms::CommandExecutor.stub(:execute, status) do
+          result = load_task("---\nbundle:\n  #{config}\n---\n# Task")
+          assert_includes result.metadata[:error], "failed-check"
+          assert_empty result.content
+        end
+      end
+    end
+  end
+
   def test_short_flag_enables_embedding
     # -e flag is equivalent to embed_source: true option
     output = load_context(@prompt_path, embed_source: true)

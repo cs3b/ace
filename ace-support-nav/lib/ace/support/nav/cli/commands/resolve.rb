@@ -113,7 +113,10 @@ module Ace
                     raise Ace::Support::Cli::Error.new("--why is not available for cmd protocols (#{protocol} delegates to an external command; there are no local candidates)")
                   end
                   delegator = Organisms::CommandDelegator.new
-                  return delegator.delegate(@uri, @options)
+                  status = delegator.delegate(@uri, @options)
+                  raise Ace::Support::Cli::Error.new("Command failed for #{@uri} (exit #{status})") unless status.zero?
+
+                  return
                 end
               end
 
