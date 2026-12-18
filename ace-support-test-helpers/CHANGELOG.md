@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Technical
+
+- Require a ready receipt for the same open pull request, source and base branches, repositories and head commit with an explicit non-draft result.
+
 ## [0.14.7] - 2026-10-04
 
 ### Technical

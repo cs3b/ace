@@ -33,7 +33,13 @@ class PrRecoveryCliTest < AceGitTestCase
     lifecycle = Ace::Git::Organisms::PullRequestLifecycle
     constructor = lifecycle.method(:new)
     options = %W[--head feature --base main --expected-head #{head} --server selected --format json]
-    lifecycle.stub(:new, ->(**params) { constructor.call(**params, runner: runner) }) do
+    delays = []
+    build = lambda do |**params|
+      instance = constructor.call(**params, runner: runner)
+      instance.define_singleton_method(:sleep) { |seconds| delays << seconds }
+      instance
+    end
+    lifecycle.stub(:new, build) do
       failed = invoke_cli(Ace::Git::CLI, %w[pr create --title Feature] + options)
       assert_equal "unknown_outcome", JSON.parse(failed[:stdout]).dig("error", "category")
       2.times do
@@ -42,5 +48,6 @@ class PrRecoveryCliTest < AceGitTestCase
       end
     end
     assert_equal %w[list create list list view list view], calls
+    assert_equal [1], delays
   end
 end

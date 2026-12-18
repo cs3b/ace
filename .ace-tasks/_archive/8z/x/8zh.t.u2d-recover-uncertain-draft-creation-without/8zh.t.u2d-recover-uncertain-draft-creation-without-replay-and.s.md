@@ -1,9 +1,9 @@
 ---
 id: 8zh.t.u2d
-status: in-progress
+status: done
 priority: medium
 created_at: "2026-12-18 20:02:39"
-estimate: 
+estimate:
 dependencies: []
 tags: [ace-git, ace-git-github]
 ---
@@ -63,5 +63,7 @@ transport failures. Post-write verification detects a race and cannot undo it.
 Executed `ace-test all` for ace-git (618 cases) and ace-git-github (103).
 The shared ready assertion failed against the former GitHub fixture and
 passed against Forgejo without a provider change (197 cases across its suite).
-The helper package had one skipped Git mock fixture among 105 cases.
+The helper package had one skipped Git mock fixture among 105 cases. Loading
+the ACE core dependency explicitly and running all 105 in direct mode passed
+without skips.
 Independent assessment and delivery status belong to the PR workflow.
