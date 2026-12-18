@@ -171,25 +171,27 @@ class WorkOnOrchestratorTest < AceOverseerTestCase
     Dir.glob(File.join(worker_dir, "steps", "*.st.md")).each do |step_path|
       number = File.basename(step_path, ".st.md").split("-", 2).first
       if number == failed_number
-        writer.update_frontmatter(step_path, {"status" => "failed", "error" => "blocked: predecessor stalled"})
+        writer.mark_active(step_path)
+        writer.mark_failed(step_path, error_message: "blocked: predecessor stalled")
       elsif done_numbers.include?(number)
-        writer.update_frontmatter(step_path, {"status" => "done"})
+        writer.mark_active(step_path)
+        writer.mark_done(step_path, report_content: "Verified #{number}", reports_dir: File.join(worker_dir, "reports"))
       end
     end
     worker_dir
   end
 
   def add_linked_retry(worker_dir, failed_number, number:)
-    # Production retry numbering (NumberGenerator.next_after): a sibling
-    # injection after the last done step, linked by added_by — never a
-    # fabricated child number.
+    # Existing queues can place the retry immediately after the last
+    # successful step, before the failed step in numeric order.
     original = Dir.glob(File.join(worker_dir, "steps", "#{failed_number}-*.st.md")).first
-    name = File.basename(original, ".st.md").split("-", 2).last
+    parser = Ace::Assign::Atoms::StepFileParser
+    fields = parser.extract_fields(parser.parse(File.read(original)))
     Ace::Assign::Molecules::StepWriter.new.create(
       steps_dir: File.join(worker_dir, "steps"),
       number: number,
-      name: name,
-      instructions: "Retry of #{failed_number} after the blocker was resolved.",
+      name: fields.fetch(:name),
+      instructions: fields.fetch(:instructions),
       status: :pending,
       added_by: "retry_of:#{failed_number}")
   end
@@ -238,8 +240,10 @@ class WorkOnOrchestratorTest < AceOverseerTestCase
 
     # The recovery executor completes the linked retry; the failed
     # original keeps its failed row (history preserved).
-    Ace::Assign::Molecules::StepWriter.new.update_frontmatter(
-      Dir.glob(File.join(worker_dir, "steps", "021-*.st.md")).first, {"status" => "done"})
+    writer = Ace::Assign::Molecules::StepWriter.new
+    retry_path = Dir.glob(File.join(worker_dir, "steps", "021-*.st.md")).first
+    writer.mark_active(retry_path)
+    writer.mark_done(retry_path, report_content: "Verified retry", reports_dir: File.join(worker_dir, "reports"))
 
     second = work_on.call(task_ref: ref)
     assert_equal reviewer_id, second[:assignment_id]
