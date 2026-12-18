@@ -1,6 +1,6 @@
 ---
 id: 8zh.t.u0y
-status: in-progress
+status: done
 priority: high
 created_at: "2026-12-18 20:01:04"
 dependencies: []
@@ -54,5 +54,7 @@ body and preset with all seven original inputs and then all four inputs from a r
 Removing one required file failed the load. No consumer files or configuration are required in this checkout.
 
 The package suites passed with three unrelated skips in the preset fixture and planning-document checks.
-The focused protected-context tests and the installed consumer ran without skips. The draft remains
-in progress until final delivery.
+The focused protected-context tests and the installed consumer ran without skips. The independent
+review of PR #410 covered every changed file. Its first round found no critical or high-severity issues.
+Commit `8877e3684` addresses bundle selection, preset composition, structured outputs, diagnostics,
+timeout cleanup and the unreleased package notes. Publication is a separate release step.
