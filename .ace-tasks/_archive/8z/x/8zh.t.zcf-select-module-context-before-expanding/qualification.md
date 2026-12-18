@@ -77,10 +77,16 @@ resumptions. The optional native Herdr coordinator flow remains unverified
 in this run. No deployment or registry write was part of these tests.
 
 Before release, verify the registry and rebuild from the accepted revision.
-The candidate dependency order is ace-git 0.34.0, ace-git-github 0.6.0,
-ace-git-forgejo 0.9.1, ace-support-test-helpers 0.14.8, ace-support-nav
-0.28.9, ace-task 0.42.0, ace-bundle 0.46.0, ace-assign 0.74.1 and
-ace-coworker 0.10.2. The last package is outside the downstream application.
+The scoped publisher dry run selected nine packages in six waves.
+
+1. ace-support-test-helpers 0.14.8
+2. ace-git 0.34.0 and ace-support-nav 0.28.9
+3. ace-git-forgejo 0.9.1 and ace-git-github 0.6.0
+4. ace-bundle 0.46.0 and ace-task 0.42.0
+5. ace-assign 0.74.1
+6. ace-coworker 0.10.2
+
+The last package is outside the downstream application.
 The bundle and assign releases include the earlier unpublished patches.
 
 After publication, update downstream pins and generated guidance in a separate
