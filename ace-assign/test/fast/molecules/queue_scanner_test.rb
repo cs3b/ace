@@ -44,7 +44,7 @@ class QueueScannerTest < AceAssignTestCase
     end
   end
 
-  def test_retries_require_one_earlier_failed_sibling_per_attempt
+  def test_retries_require_one_failed_sibling_per_attempt
     with_temp_cache do |cache_dir|
       steps_dir = File.join(cache_dir, "steps")
       FileUtils.mkdir_p(steps_dir)
@@ -58,8 +58,11 @@ class QueueScannerTest < AceAssignTestCase
       assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call }
       write.call("010", "pending")
       assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call }
+      write.call("011", "failed", "010")
       write.call("010", "failed", "011")
-      assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call }
+      error = assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call }
+      assert_includes error.message, "Cyclic"
+      write.call("011", "pending", "010")
       write.call("010", "failed")
       assert scan.call.recovery_eligible?
       write.call("012", "pending", "010")

@@ -393,9 +393,8 @@ module Ace
 
           predecessors = unresolved_failures.to_h { |step| [step.number, step] }
           workable.min_by do |step|
-            while (earlier = predecessors[step.retry_of])
-              break unless Atoms::StepSorter.compare(earlier.number, step.number).negative?
-
+            visited = Set.new
+            while (earlier = predecessors[step.retry_of]) && visited.add?(earlier.number)
               step = earlier
             end
             Atoms::StepSorter.number_key(step.number)

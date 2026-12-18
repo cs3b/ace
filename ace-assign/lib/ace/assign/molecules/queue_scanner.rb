@@ -94,21 +94,33 @@ module Ace
           Models::QueueState.new(steps: parsed, assignment: assignment)
         end
 
-        # A retry follows one earlier failed sibling. Consuming the predecessor
-        # once rules out forks in a chain, cycles and missing links.
+        # A retry has one failed sibling as its predecessor. Older queues
+        # place it after the last done step, sometimes before its predecessor.
         def validate_retry_links!(steps)
-          available = {}
+          failed = steps.select { |step| step.status == :failed }.to_h { |step| [step.number, step] }
+          successors = {}
           steps.each do |step|
-            if step.retry?
-              original = available.delete(step.retry_of)
-              unless step.number && original &&
-                  Atoms::StepNumbering.parent_of(step.number) == Atoms::StepNumbering.parent_of(original.number)
-                raise StepErrors::InvalidState,
-                  "Cannot verify retry #{step.number} of #{step.retry_of}. Inspect the failed step and its attempts."
-              end
+            next unless step.retry?
+
+            original = failed[step.retry_of]
+            unless step.number && original && !successors.key?(original.number) &&
+                Atoms::StepNumbering.parent_of(step.number) == Atoms::StepNumbering.parent_of(original.number)
+              raise StepErrors::InvalidState,
+                "Cannot verify retry #{step.number} of #{step.retry_of}. Inspect the failed step and its attempts."
             end
-            available[step.number] = step if step.status == :failed
+            successors[original.number] = step.number
           end
+
+          # Only cycles remain after consuming all chains rooted at a failure.
+          failed.each_value do |step|
+            next if step.retry?
+
+            number = step.number
+            number = successors.delete(number) while successors.key?(number)
+          end
+          return if successors.empty?
+
+          raise StepErrors::InvalidState, "Cyclic retry links at #{successors.keys.join(', ')}. Inspect the failed steps."
         end
 
         def parse_step_content(file_path, content, report_content)
