@@ -116,6 +116,12 @@ module Ace
         if ready_supported?
           receipt = provider.ready_pull_request(number: 25, expected_head: HEAD_SHA)
           assert_equal :ready, receipt.operation
+          pr = receipt.pull_request
+          assert_equal 25, pr.number
+          assert_equal :open, pr.state
+          assert_equal false, pr.draft
+          assert_equal HEAD_SHA, pr.head_sha
+          assert_equal IDENTITY, pr.to_h.slice(*IDENTITY.keys)
         else
           error = assert_raises(Ace::Git::ProviderUnsupportedCapabilityError) do
             provider.ready_pull_request(number: 25, expected_head: HEAD_SHA)

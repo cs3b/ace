@@ -36,6 +36,7 @@ module Ace
 
         # Fields needed to match pull requests by exact base/head identity.
         LIFECYCLE_LIST_FIELDS = "number,title,state,isDraft,author,headRefName,baseRefName,url,headRefOid,headRepositoryOwner,headRepository"
+        LIFECYCLE_LIST_LIMIT = 200
 
         class << self
           # Human-facing provider type name used in failure messages.
@@ -690,13 +691,23 @@ end
         #   base/head identity (head repository URL/ref plus base URL/ref)
         def find_open_pull_requests(head_repository_url:, head_ref:, base_repository_url:, base_ref:)
           require_base_on_server!(base_repository_url)
-          data = gh_json(["pr", "list", "--state", "open", "--limit", "200", "--json", LIFECYCLE_LIST_FIELDS])
-          data.filter_map { |entry| normalize_pr(entry, server.name) }
-            .select do |pr|
-              pr.head_ref == head_ref &&
-                pr.base_ref == base_ref &&
-                Ace::Git::Atoms::ServerUrl.match?(pr.head_repository_url, head_repository_url)
+          source = Ace::Git::Atoms::ServerUrl.normalize(head_repository_url)
+          unless source.match?(%r{\A[^/\s]+/[^/\s]+/[^/\s]+\z}) && source.split("/").first == repo_target.split("/").first &&
+              [base_ref, head_ref].all? { |ref| ref.is_a?(String) && !ref.strip.empty? && !ref.include?(":") }
+            raise Ace::Git::ProviderIdentityMismatchError, "Expected two branch names and a source repository on the selected GitHub host"
+          end
+          data = gh_json(["pr", "list", "--state", "open", "--head", head_ref, "--base", base_ref,
+            "--limit", LIFECYCLE_LIST_LIMIT.to_s, "--json", LIFECYCLE_LIST_FIELDS])
+          unless data.is_a?(Array) && data.size < LIFECYCLE_LIST_LIMIT
+            raise Ace::Git::ProviderMalformedOutputError, "Missing or possibly truncated GitHub PR list"
+          end
+          data.filter_map do |entry|
+            pr = validate_open_pr!(normalize_pr(entry, server.name))
+            unless pr.head_ref == head_ref && pr.base_ref == base_ref
+              raise Ace::Git::ProviderMalformedOutputError, "GitHub returned unexpected branches. #{observed_pr(pr)}"
             end
+            pr if Ace::Git::Atoms::ServerUrl.match?(pr.head_repository_url, head_repository_url)
+          end
         end
 
         # Create a PR, reconciling to an exact open match first; proves the
@@ -704,6 +715,8 @@ end
         #
         # @return [ProviderMutationReceipt] idempotency :created/:existing
         def create_pull_request(head_ref:, head_repository_url:, base_ref:, expected_head:, title:, body: nil, draft: true)
+          raise ArgumentError, "Expected a full head SHA" unless full_sha?(expected_head)
+
           matches = find_open_pull_requests(
             head_repository_url: head_repository_url, head_ref: head_ref,
             base_repository_url: server.url, base_ref: base_ref
@@ -714,8 +727,11 @@ end
               "#{base_ref}: #{matches.map(&:number).join(", ")}; resolve the conflict first"
           end
           if matches.size == 1
-            existing = matches.first
-            return receipt(:create, verify_head!(existing, expected_head), :existing)
+            existing = verify_head!(matches.first, expected_head)
+            unless existing.draft == draft
+              raise Ace::Git::ProviderIdentityMismatchError, "Existing PR ##{existing.number} has draft=#{existing.draft}"
+            end
+            return receipt(:create, existing, :existing)
           end
 
           args = ["pr", "create", "--head", gh_head_arg(head_ref, head_repository_url), "--base", base_ref, "--title", title]
@@ -723,14 +739,20 @@ end
           args << "--draft" if draft
 
           result = send_mutation(args, ambiguous: true, identity: identity_text(head_repository_url, head_ref, base_ref))
-          number = result[:stdout].to_s.strip[%r{/pull/(\d+)\z}, 1]
-          unless number
-            raise Ace::Git::ProviderMalformedOutputError,
-              "gh pr create did not return a pull request URL: #{result[:stdout].to_s.strip}"
+          confirm_write("create", identity_text(head_repository_url, head_ref, base_ref)) do
+            url = result[:stdout].to_s.strip
+            number = url[%r{/pull/([1-9]\d*)\z}, 1].to_i
+            unless number.positive? && url.casecmp?("#{Ace::Git::Atoms::ServerUrl.web_base(server.url)}/pull/#{number}")
+              raise Ace::Git::ProviderMalformedOutputError, "gh pr create did not confirm a URL on the selected repository"
+            end
+            created = validate_open_pr!(pull_request(number: number), number: number)
+            verify_head!(created, expected_head)
+            unless created.head_ref == head_ref && created.base_ref == base_ref && created.draft == draft &&
+                Ace::Git::Atoms::ServerUrl.match?(created.head_repository_url, head_repository_url)
+              raise Ace::Git::ProviderIdentityMismatchError, "Created PR differs from request. #{observed_pr(created)}"
+            end
+            receipt(:create, created, :created)
           end
-
-          created = verify_head!(pull_request(number: number), expected_head)
-          receipt(:create, created, :created)
         end
 
         # @return [ProviderMutationReceipt] operation :update
@@ -745,9 +767,29 @@ end
 
         # @return [ProviderMutationReceipt] operation :ready
         def ready_pull_request(number:, expected_head:)
-          verify_head!(pull_request(number: number), expected_head)
-          send_mutation(["pr", "ready", number.to_s], ambiguous: false)
-          receipt(:ready, pull_request(number: number), nil)
+          ready_pull_request_at_base(number: number, expected_head: expected_head, base_ref: nil, expected_base: nil)
+        end
+
+        # A reviewed base is an additional precondition. All callers must
+        # observe the same target branch and commit on both sides.
+        def ready_pull_request_at_base(number:, expected_head:, base_ref:, expected_base:)
+          before, base = readiness_snapshot(number)
+          verify_head!(before, expected_head)
+          if (base_ref || expected_base) && (base_ref != before.base_ref || expected_base != base)
+            raise Ace::Git::ProviderIdentityMismatchError, "Reviewed base changed. #{observed_pr(before)} base=#{base}"
+          end
+          return receipt(:ready, before, :existing) if before.draft == false
+
+          send_mutation(["pr", "ready", number.to_s], ambiguous: true, identity: before.url)
+          confirm_write("ready", before.url) do
+            after, current_base = readiness_snapshot(number)
+            unless after.draft == false && after.head_sha == expected_head && after.head_ref == before.head_ref &&
+                after.base_ref == before.base_ref && current_base == base &&
+                Ace::Git::Atoms::ServerUrl.match?(after.head_repository_url, before.head_repository_url)
+              raise Ace::Git::ProviderIdentityMismatchError, "Ready unconfirmed. #{observed_pr(after)} base=#{current_base}"
+            end
+            receipt(:ready, after, nil)
+          end
         end
 
         # Merge with atomic provider-side expected-head enforcement via
@@ -767,6 +809,41 @@ end
         end
 
         private
+
+        def full_sha?(value)
+          value.is_a?(String) && value.match?(/\A[0-9a-f]{40}\z/)
+        end
+
+        def observed_pr(pr)
+          "Observed #{pr.url} #{pr.head_repository_url}@#{pr.head_ref} -> #{pr.base_ref} " \
+            "state=#{pr.state} draft=#{pr.draft.inspect} head=#{pr.head_sha}"
+        end
+
+        def validate_open_pr!(pr, number: nil)
+          unless pr.number.is_a?(Integer) && pr.number.positive? && (!number || pr.number == number.to_i) &&
+              pr.url.is_a?(String) && pr.url.casecmp?("#{Ace::Git::Atoms::ServerUrl.web_base(server.url)}/pull/#{pr.number}") &&
+              pr.state == :open && [true, false].include?(pr.draft) && full_sha?(pr.head_sha) &&
+              [pr.head_ref, pr.base_ref, pr.head_repository_url].all? { |s| s.is_a?(String) && !s.strip.empty? }
+            raise Ace::Git::ProviderMalformedOutputError, "Expected an exact open GitHub PR. #{observed_pr(pr)}"
+          end
+          pr
+        end
+
+        def readiness_snapshot(number)
+          data = gh_json(["pr", "view", number.to_s, "--json", "#{PR_FIELDS},baseRefOid"])
+          pr = validate_open_pr!(normalize_pr(data, server.name), number: number)
+          unless full_sha?(data["baseRefOid"])
+            raise Ace::Git::ProviderMalformedOutputError, "Missing GitHub base SHA. #{observed_pr(pr)}"
+          end
+          [pr, data["baseRefOid"]]
+        end
+
+        def confirm_write(operation, identity)
+          yield
+        rescue Ace::Git::Error => e
+          raise Ace::Git::ProviderUnknownOutcomeError,
+            "PR #{operation} sent to #{identity}, outcome unconfirmed. #{e.message}. Reconcile by exact identity, do not replay."
+        end
 
         def require_open_pr!(pr)
           return if pr.state == :open
@@ -1044,7 +1121,7 @@ end
 
         STATE_ORDER = {open: 0, merged: 1, closed: 2}.freeze
 
-        # Send one mutating `gh` command. When `ambiguous` is true (create),
+        # Send one mutating `gh` command. When `ambiguous` is true (create or ready),
         # any transport-level failure is reported as an unknown outcome: the
         # request may have mutated the forge, so callers must reconcile by
         # exact identity instead of retrying blindly.
@@ -1052,14 +1129,14 @@ end
           result = CliExecutor.execute(args.first, (args[1..] || []) + ["--repo", repo_target], timeout: timeout, runner: runner)
           return result if result[:success]
 
-          classify_failure(result[:stderr], context: args.join(" "))
+          classify_failure(result[:stderr], context: args.first(2).join(" "))
           result
         rescue Ace::Git::ProviderUnreachableError => e
           raise e unless ambiguous
 
           raise Ace::Git::ProviderUnknownOutcomeError,
-            "PR create outcome unknown after transport failure (#{e.message}); " \
-            "reconcile by exact identity before repeating: #{identity}"
+            "PR #{args[1]} outcome unknown after transport failure (#{e.message}). " \
+            "Reconcile by exact identity, do not replay: #{identity}"
         end
 
         # Exact base/head identity text for reconciliation contexts.
@@ -1121,6 +1198,8 @@ end
         end
 
         def normalize_pr(data, server_name)
+          raise Ace::Git::ProviderMalformedOutputError, "Expected a GitHub PR object" unless data.is_a?(Hash)
+
           Ace::Git::ProviderPullRequest.new(
             server_name: server_name,
             number: data["number"],
@@ -1138,22 +1217,22 @@ end
             base_repository_url: server.url,
             merge_commit_sha: data.dig("mergeCommit", "oid")
           )
+        rescue TypeError
+          raise Ace::Git::ProviderMalformedOutputError, "Malformed fields in GitHub PR evidence"
         end
 
-        # Source repository URL for the PR head: the fork's owner/name against
-        # the server host for cross-repository PRs, the configured repository
-        # otherwise. Never inferred beyond what `gh` reported.
+        # A missing fork owner is never proof of a same-repository head.
         def head_repository_url_of(data)
           owner = data.dig("headRepositoryOwner", "login")
           name = data.dig("headRepository", "name")
-          return server.url if owner.nil? || name.nil?
+          return nil unless [owner, name].all? { |field| field.is_a?(String) && field.match?(%r{\A[^\s/]+\z}) }
 
           "#{server_host_root}/#{owner}/#{name}"
         end
 
         def server_host_root
           @server_host_root ||= begin
-            uri = URI.parse(server.url.to_s)
+            uri = URI.parse(Ace::Git::Atoms::ServerUrl.web_base(server.url))
             "#{uri.scheme || "https"}://#{forge_hostname(uri)}"
           end
         end

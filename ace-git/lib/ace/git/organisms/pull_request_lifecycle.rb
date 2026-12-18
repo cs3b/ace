@@ -232,10 +232,21 @@ module Ace
         # Mark a draft pull request ready after exact-head verification.
         #
         # @return [ProviderMutationReceipt]
-        def ready(identifier, expected_head:)
+        def ready(identifier, expected_head:, base_ref: nil, expected_base: nil)
           reference = parse_identifier(identifier)
           server = resolve_server_for(reference)
-          provider_for(server).ready_pull_request(number: reference.number, expected_head: expected_head)
+          provider = provider_for(server)
+          if base_ref.nil? && expected_base.nil?
+            return provider.ready_pull_request(number: reference.number, expected_head: expected_head)
+          end
+          if base_ref.to_s.strip.empty? || !expected_base.to_s.match?(/\A[0-9a-f]{40}\z/)
+            raise ArgumentError, "Supply --base and a full --expected-base SHA together"
+          end
+          unless provider.respond_to?(:ready_pull_request_at_base)
+            raise ProviderUnsupportedCapabilityError, "#{server.name} cannot verify the reviewed base before ready"
+          end
+          provider.ready_pull_request_at_base(number: reference.number, expected_head: expected_head,
+            base_ref: base_ref, expected_base: expected_base)
         end
 
         # Merge with provider-side expected-head enforcement; no implicit
@@ -283,8 +294,40 @@ module Ace
           unless Atoms::ServerUrl.match?(server.url, base_repository_url)
             raise ProviderIdentityMismatchError, "Create reconciliation base does not match selected server"
           end
-          provider_for(server).find_open_pull_requests(head_repository_url: head_repository_url,
-            head_ref: head_ref, base_repository_url: base_repository_url, base_ref: base_ref)
+          matches_for(provider_for(server), head_repository_url, head_ref, base_ref)
+        end
+
+        # A previous create may still appear in the forge's open list. Only
+        # repeat an empty lookup. Never turn a failed read into a write.
+        def recover_draft(head_ref:, base_ref:, expected_head:, head_repository_url: nil)
+          server = resolve_selected_server
+          provider = provider_for(server)
+          head_repository_url ||= server.url
+          unless expected_head.to_s.match?(/\A[0-9a-f]{40}\z/) &&
+              [head_ref, base_ref, head_repository_url].all? { |s| !s.to_s.strip.empty? }
+            raise ArgumentError, "Draft recovery requires both refs, the source repository and a full head SHA"
+          end
+
+          3.times do |attempt|
+            sleep(1) if attempt.positive?
+            matches = matches_for(provider, head_repository_url, head_ref, base_ref)
+            next if matches.empty?
+            if matches.size > 1
+              raise ProviderConflictingMatchesError, "Multiple open matches: #{matches.map(&:number).join(", ")}"
+            end
+
+            match = matches.first
+            verify_draft!(match, server, head_repository_url, head_ref, base_ref, expected_head)
+            current = provider.pull_request(number: match.number)
+            verify_draft!(current, server, head_repository_url, head_ref, base_ref, expected_head)
+            if current.number != match.number || current.url != match.url
+              raise ProviderIdentityMismatchError, "Draft identity changed while confirming PR ##{match.number}"
+            end
+            return current
+          end
+          raise ProviderUnknownOutcomeError,
+            "No open match after three reads for #{head_ref} -> #{server.name}/#{base_ref} at #{expected_head}. " \
+            "Create remains unresolved. Do not send another create."
         end
 
         def resolved_server_url(identifier)
@@ -292,6 +335,28 @@ module Ace
           resolve_server_for(reference).url
         end
         private
+
+        def matches_for(provider, head_repository_url, head_ref, base_ref)
+          provider.find_open_pull_requests(head_repository_url: head_repository_url,
+            head_ref: head_ref, base_repository_url: provider.server.url, base_ref: base_ref)
+        end
+
+        def verify_draft!(pr, server, source, head_ref, base_ref, expected_head)
+          reference = Atoms::PrReference.parse(pr.url)
+          unless reference && pr.number.is_a?(Integer) && reference.number == pr.number && pr.number.positive? &&
+              Atoms::ServerUrl.match?(reference.repository_url, Atoms::ServerUrl.web_base(server.url)) &&
+              pr.server_name == server.name && Atoms::ServerUrl.match?(pr.base_repository_url, server.url) &&
+              Atoms::ServerUrl.match?(pr.head_repository_url, source) &&
+              pr.head_ref == head_ref && pr.base_ref == base_ref && pr.state == :open && pr.draft == true
+            raise ProviderIdentityMismatchError,
+              "Expected an exact open draft. Observed #{pr.url} #{pr.head_ref} -> #{pr.base_ref} " \
+              "state=#{pr.state} draft=#{pr.draft.inspect}"
+          end
+          return if required_head!(pr) == expected_head
+
+          raise ProviderExpectedHeadConflictError,
+            "PR ##{pr.number} head changed: expected #{expected_head}, found #{pr.head_sha}"
+        end
 
         def required_head!(pull_request)
           head = pull_request.head_sha
