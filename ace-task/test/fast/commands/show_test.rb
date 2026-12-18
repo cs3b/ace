@@ -163,6 +163,22 @@ class ShowCommandTest < AceTaskTestCase
     end
   end
 
+  def test_require_unique_distinguishes_nested_specs_from_their_parent
+    child = File.join(@task_dir, "0-child")
+    deep = File.join(child, "a-deep")
+    FileUtils.mkdir_p(deep)
+    filename = "8pp.t.q7w.0.a-deep.s.md"
+    File.write(File.join(child, "8pp.t.q7w.0-child.s.md"), "# Child")
+    File.write(File.join(deep, filename), "# Nested")
+    output = capture_io { Ace::Task::TaskCLI.start(["show", "8pp.t.q7w.0.a", "--require-unique", "--path"]) }.first
+    assert_equal File.realpath(File.join(deep, filename)), File.realpath(output.strip)
+    File.unlink(File.join(child, "8pp.t.q7w.0-child.s.md"))
+    File.write(File.join(child, filename), "# Wrong level")
+    assert_raises(Ace::Support::Cli::Error) do
+      capture_io { Ace::Task::TaskCLI.start(["show", "8pp.t.q7w.0", "--require-unique", "--path"]) }
+    end
+  end
+
   def test_show_not_found_raises_error
     assert_raises(Ace::Support::Cli::Error) do
       capture_io do

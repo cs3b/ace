@@ -25,6 +25,13 @@ class TaskFilePatternTest < AceTaskTestCase
     assert Pattern.subtask_file?("8pp.t.q7w.a-setup-db.s.md")
   end
 
+  def test_nested_subtask_id_is_not_truncated
+    spec = "8pp.t.q7w.0.a-deep.s.md"
+    assert Pattern.subtask_file?(spec)
+    assert Pattern.primary_file?(spec, "8pp.t.q7w.0.a")
+    refute Pattern.primary_file?(spec, "8pp.t.q7w.0")
+  end
+
   def test_primary_file_not_subtask
     refute Pattern.subtask_file?("8pp.t.q7w-fix-login.s.md")
   end
