@@ -556,6 +556,10 @@ class FinishCommandTest < AceAssignTestCase
         finish_again(cache, assignment.id, number: "010", message: "\xff".b)
       end
       assert_includes error.message, "invalid UTF-8"
+      refute_includes error.message, "Interrupted finish"
+      error = assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.finish_step(report_content: "  ") }
+      assert_includes error.message, "cannot be empty"
+      refute_includes error.message, "Interrupted finish"
       assert_empty Dir.children(assignment.reports_dir)
       crash_finish(executor, 1, :after, number: "010")
       2.times { finish_again(cache, assignment.id, number: "10") }

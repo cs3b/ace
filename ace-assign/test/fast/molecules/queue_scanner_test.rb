@@ -201,7 +201,39 @@ class QueueScannerTest < AceAssignTestCase
           reports: {"010-build.r.md" => bytes})
       end
       assert_equal "Verified", scan.call(report).done.first.report
+      # The original writer stamped the report just before the step, using
+      # two clock reads with second precision. The pair may span a tick.
+      assert_equal "Verified", scan.call(report.sub("10:00:00", "09:59:59")).done.first.report
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call(report.sub("10:00:00", "09:59:58")) }
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call(report.sub("10:00:00", "10:00:01")) }
       assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call(report.sub("010", "011")) }
+      # An attempt marker with a stripped done-step binding is not legacy.
+      new_format = report.sub("name:", "attempt_sha256: abc\nname:")
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call(new_format) }
+    end
+  end
+
+  def test_completed_pair_from_the_original_writer_survives_repeated_shifts
+    with_temp_cache do |cache|
+      executor = build_fast_executor(cache_base: cache)
+      assignment = executor.start(create_test_config(cache))[:assignment]
+      executor.step_renumberer.renumber(assignment.steps_dir, ["010"])
+      # The pre-change writer at 253cce0cf emitted neither digest. Preserve
+      # its actual report format even after an earlier pending-step rename.
+      time = "2026-01-01T10:00:00Z"
+      path = File.join(assignment.steps_dir, "011-init.st.md")
+      executor.step_writer.update_frontmatter(path, "status" => "done", "completed_at" => time)
+      report = "---\nstep: '011'\nname: init\ncompleted_at: '#{time}'\n---\n\nVerified\n"
+      File.write(File.join(assignment.reports_dir, "011-init.r.md"), report)
+      %w[011 012].each do |number|
+        assert_equal "Verified", executor.status[:state].done.first.report
+        executor.step_renumberer.renumber(assignment.steps_dir, [number])
+      end
+      assert_equal "Verified", executor.status[:state].done.first.report
+      renamed = File.join(assignment.reports_dir, "013-init.r.md")
+      assert_equal report, File.read(renamed)
+      File.write(renamed, report.sub("Verified", "Edited"))
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.status }
     end
   end
 

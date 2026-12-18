@@ -225,7 +225,9 @@ module Ace
             assignment_manager.update(assignment) if current.status != :done || interrupted
             {assignment: assignment, state: state, completed: state.find_by_number(current.number), current: state.current}
           end
-        rescue SystemCallError, ArgumentError, Psych::Exception, EncodingError => e
+        rescue ArgumentError, Psych::Exception, EncodingError => e
+          raise StepErrors::InvalidState, "Invalid completion: #{e.message}"
+        rescue SystemCallError => e
           raise StepErrors::InvalidState, "Interrupted finish: #{e.message}. Inspect status and verify the actual effect before retrying."
         end
 

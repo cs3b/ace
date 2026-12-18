@@ -715,7 +715,20 @@ class ForkSessionLauncherTest < AceAssignTestCase
         launcher.send(:wait_for_subtree_terminal, assignment_id: assignment.id,
           fork_root: root, cache_dir: assignment.cache_dir, timeout: 0)
       end
-      error = assert_raises(Ace::Assign::StepErrors::InvalidState) { poll.call("010") }
+      scanner = executor.queue_scanner
+      state = scanner.scan(assignment.steps_dir, assignment: assignment)
+      check = state.method(:check_recovery!)
+      verify_locked = lambda do |scope_root:|
+        File.open(assignment.steps_dir, File::RDONLY) do |directory|
+          refute directory.flock(File::LOCK_EX | File::LOCK_NB), "finish must wait through diagnosis"
+        end
+        check.call(scope_root: scope_root)
+      end
+      error = assert_raises(Ace::Assign::StepErrors::InvalidState) do
+        Ace::Assign::Molecules::QueueScanner.stub(:new, scanner) do
+          scanner.stub(:scan, state) { state.stub(:check_recovery!, verify_locked) { poll.call("010") } }
+        end
+      end
       assert_includes error.message, "Interrupted completion"
       other = assert_raises(Ace::Assign::Error) { poll.call("020") }
       assert_includes other.message, "Timed out"

@@ -215,6 +215,11 @@ fork supervisor also blocks recovery until its session ends.
   Healthy assignments remain accessible. Programmatic `scan_captured` callers
   must supply the matching step and report bytes from the same assignment.
   Captured reads perform the same checks without reopening the queue files.
+- Older completed pairs have neither digest. The scanner checks their
+  number, name and completion times. The old writer could stamp the step one
+  second after its report. Renumbering binds a verified pair to the original
+  report bytes before moving it. If older moves already lost the publication
+  number and the pair cannot be verified, inspect the original records.
 - A completed queue can contain failures. In `status --format json`, check
   `interrupted_steps` and `unresolved_failures` alongside the assignment state.
   A successful linked retry clears the unresolved failure and preserves the
