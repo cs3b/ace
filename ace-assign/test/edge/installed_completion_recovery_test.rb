@@ -46,6 +46,8 @@ class InstalledCompletionRecoveryTest < AceAssignTestCase
       interrupted = JSON.parse(invoke("status", "--format", "json", *target))
       assert_includes invoke("step", *target, success: false), "Interrupted completion"
       assert_equal ["010"], interrupted["interrupted_steps"]
+      assert_equal "stalled", interrupted.dig("assignment", "state")
+      refute interrupted.dig("assignment", "recovery")
       2.times do
         invoke(*finish)
         state = JSON.parse(invoke("status", "--format", "json", *target))

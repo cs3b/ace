@@ -143,8 +143,10 @@ ace-assign add --yaml add-task.yml --after 010 --child
 ### `ace-assign retry STEP_REF`
 
 Retry a failed step by creating a new linked step (a pending sibling linked by
-`added_by: retry_of:NNN`; the failed original is preserved). Retrying a retry is
-refused — retry the original step named in the error.
+`added_by: retry_of:NNN`; the failed original is preserved). If that attempt
+also fails, retry its number. Each failed step can have only one direct retry.
+The final report resolves the whole chain only when every link matches its
+parent scope, name, instructions and chronological order.
 
 ```bash
 ace-assign retry 040
@@ -226,17 +228,19 @@ fork supervisor also blocks recovery until its session ends.
   failed attempt. Verify the actual result separately. If a retry already
   exists, inspect it instead of creating a second attempt for the same failure.
 
-Aggregate states and managed recovery: a terminal aggregate containing failed
-steps reports `failed`, never `completed` (so it also stays visible in `list`
-and fail-closed non-prunable). Once a failed step has a pending linked retry
+A terminal assignment with unresolved failures reports `failed` and remains
+visible in `list`. An interrupted finish reports `stalled` until its evidence
+has been verified. A duplicate retry target or missing failed predecessor
+blocks the scan. A retry runs in the original failed step's position, after earlier prerequisites.
+Once a failed step has a pending linked retry
 and every other pending step sorts strictly after the first pending linked
 retry in step-sequence order (canonical `StepSorter` order), the assignment
 is recovery-eligible (`status --format json` exposes `assignment.recovery`)
 and the overseer may re-enter it as an explicit managed recovery on the SAME
 assignment — downstream steps (e.g. a publish-approval gate) gated behind the
 retried work do not defeat eligibility, while pending work that is not a
-linked retry sorting at or before the retry point still does. When every
-failed step holds a done linked retry, the aggregate reports `completed`
+linked retry sorting at or before the retry point still does. When all steps are
+terminal and every failed step has a verified retry chain, the aggregate reports `completed`
 again (recovered success — the failed rows stay `failed` for history) and
 `status --format json` steps carry `added_by` for linkage verification. Under
 `--scope`, `state` and `recovery` reflect the scoped subtree, matching the

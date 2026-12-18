@@ -26,6 +26,50 @@ class QueueScannerTest < AceAssignTestCase
     end
   end
 
+  def test_only_pending_scratch_files_are_visible_and_never_runnable
+    with_temp_cache do |cache_dir|
+      steps_dir = File.join(cache_dir, "steps")
+      FileUtils.mkdir_p(steps_dir)
+      scanner = Ace::Assign::Molecules::QueueScanner.new
+      scratch = File.join(steps_dir, "scratch.st.md")
+      File.write(scratch, "---\nname: scratch\nstatus: pending\n---\n\nDo nothing.")
+      state = scanner.scan(steps_dir, assignment: @assignment)
+      assert_equal ["scratch"], state.pending.map(&:name)
+      assert_nil state.next_pending
+      assert_nil state.next_workable
+      %w[active done failed].each do |status|
+        File.write(scratch, "---\nname: scratch\nstatus: #{status}\n---\n")
+        assert_raises(Ace::Assign::StepErrors::InvalidState) { scanner.scan(steps_dir, assignment: @assignment) }
+      end
+    end
+  end
+
+  def test_retries_require_one_earlier_failed_sibling_per_attempt
+    with_temp_cache do |cache_dir|
+      steps_dir = File.join(cache_dir, "steps")
+      FileUtils.mkdir_p(steps_dir)
+      scanner = Ace::Assign::Molecules::QueueScanner.new
+      scan = -> { scanner.scan(steps_dir, assignment: @assignment) }
+      write = lambda do |id, status, target = nil|
+        link = "added_by: retry_of:#{target}\n" if target
+        File.write(File.join(steps_dir, "#{id}-build.st.md"), "---\nname: build\nstatus: #{status}\n#{link}---\n\nBuild.")
+      end
+      write.call("011", "pending", "010")
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call }
+      write.call("010", "pending")
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call }
+      write.call("010", "failed", "011")
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call }
+      write.call("010", "failed")
+      assert scan.call.recovery_eligible?
+      write.call("012", "pending", "010")
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { scan.call }
+      write.call("011", "failed", "010")
+      write.call("012", "pending", "011")
+      assert scan.call.recovery_eligible?
+    end
+  end
+
   def test_scan_with_steps
     with_temp_cache do |cache_dir|
       steps_dir = File.join(cache_dir, "steps")
