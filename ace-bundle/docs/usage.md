@@ -80,7 +80,7 @@ INPUT can be a preset name, file path, or protocol URL:
 
 ## Load a task for an assignment
 
-Run `ace-bundle task://8pp.t.q7w --output stdio` with matching `ace-support-nav` and `ace-task` gems. A direct task load retains the specification, including its frontmatter, and expands its declared presets, files, sections and commands. The specification stays uncompressed. Only load trusted ordinary tasks because their commands run locally. A missing input, unsuccessful command or ambiguous reference fails the load. Correct the named input before continuing.
+Run `ace-bundle task://8pp.t.q7w --output stdio` with `ace-support-nav` 0.28.9 or later and `ace-task` 0.42.0 or later. Install `ace-task` alongside `ace-bundle` for this protocol. A direct task load retains the specification, including its frontmatter, and expands its declared presets, files, sections and commands. The specification stays uncompressed. JSON, YAML and XML output group nested inputs under files and commands. Only load trusted ordinary tasks because their commands run locally. A missing input, unsuccessful command or ambiguous reference fails the load. Correct the named input before continuing.
 
 A protected worker receives its prepared text verbatim. It cannot fall back to the ordinary resolver. Review-safe loads forbid command protocols. The assignment handles prerequisite tasks and prior reports separately.
 

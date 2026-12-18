@@ -21,6 +21,8 @@ All notable changes to this project will be documented in this file.
 - **ace-assign v0.73.3**: target explicit steps and assignment IDs consistently when starting and finishing work.
 - **ace-coworker v0.9.1**: keep executor instructions bound to the commissioned task, assignment and installed toolchain.
 - **ace-git-forgejo v0.9.1**: reject malformed head SHAs before contacting Forgejo to mark a draft ready.
+- **ace-bundle v0.45.2** now loads the complete task specification and declared inputs or reports the missing input or failed command. Protected contexts retain their existing restrictions.
+- **ace-support-nav v0.28.9** ships the `task://` protocol. Install `ace-task` 0.42.0 or later alongside it to resolve a unique task without a local override.
 
 
 ### Changed
@@ -81,6 +83,7 @@ All notable changes to this project will be documented in this file.
 - **ace-herdr v0.1.0**: New Herdr runtime wrapper gem (spec 8wm.t.vs0 + 8wq.t.k84 + 8wq.t.1w0): push delivery + agent bootstrap implementing the ace-hitl provider contract (idempotent write-ahead records, per-event locks, resume), one-command dispatch, the ace-tmux terminal-control intent surface (`list`/`send`/`capture`/output waits/preset-driven workspace+tab creation), and dry-run-first `tidy` cleanup of finished panes and delivery records (positive-evidence-only closure with revalidation; retention-based archival that preserves delivery idempotency).
 - **ace-task v0.38.0**: Dependency-aware `--sort=smart` for `ace-task list`: ready tasks list first under the existing priority/position ordering, blocked tasks follow in a topological tail by fewest hops to readiness, and dependency cycles render last with a `↺cycle` marker instead of hiding.
 - **ace-git v0.34.0 / ace-git-github v0.6.0**: recover drafts with `pr reconcile` without replaying creation, read descriptions with `pr show --with-body` and verify the reviewed base and head when marking a GitHub PR ready.
+- **ace-task v0.42.0** adds `show --require-unique` to reject ambiguous references and conflicting specification IDs.
 
 ### Changed
 - **Documentation and handbook surfaces (ace-lab, ace-overseer, ace-hitl, ace-assign, ace-herdr, ace-runtime, ace-hitl-hermes, ace-hitl-contract, ace-review, ace-git, ace-task, ace-git-worktree)**: Unify active READMEs, usage guides, workflow instructions and presets around one file-based flow and the state owners in `docs/lab-flow.md`; mark L2-L10 features as planned/not available yet and remove old journal/authority/queue requirements. Packages whose only changes are documentation or handbook surfaces release in the coordinated L10 wave; packages with runtime changes carry their own version bump in this release.
