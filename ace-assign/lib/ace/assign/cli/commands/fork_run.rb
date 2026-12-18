@@ -40,6 +40,7 @@ module Ace
             current = result[:current]
 
             root_step = resolve_root_step(state, current, options[:root], target.scope)
+            state.check_recovery!
             ensure_root_is_fork!(root_step)
             resolved_provider = resolved_provider_for(root_step, options[:provider])
             resolved_launch_mode = resolved_launch_mode_for(root_step, options[:launch_mode])

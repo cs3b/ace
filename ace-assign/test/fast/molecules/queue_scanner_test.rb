@@ -31,16 +31,7 @@ class QueueScannerTest < AceAssignTestCase
       steps_dir = File.join(cache_dir, "steps")
       FileUtils.mkdir_p(steps_dir)
 
-      # Create step files
-      File.write(File.join(steps_dir, "010-init.st.md"), <<~MD)
-        ---
-        name: init
-        status: done
-        ---
-
-        Initialize project.
-      MD
-
+      complete_fixture(steps_dir, "010-init")
       File.write(File.join(steps_dir, "020-build.st.md"), <<~MD)
         ---
         name: build
@@ -67,8 +58,8 @@ class QueueScannerTest < AceAssignTestCase
 
       # Create files out of order
       File.write(File.join(steps_dir, "030-third.st.md"), "---\nname: third\nstatus: pending\n---\nThird")
-      File.write(File.join(steps_dir, "010-first.st.md"), "---\nname: first\nstatus: done\n---\nFirst")
-      File.write(File.join(steps_dir, "020-second.st.md"), "---\nname: second\nstatus: done\n---\nSecond")
+      complete_fixture(steps_dir, "010-first")
+      complete_fixture(steps_dir, "020-second")
 
       scanner = Ace::Assign::Molecules::QueueScanner.new
       state = scanner.scan(steps_dir, assignment: @assignment)
@@ -82,7 +73,7 @@ class QueueScannerTest < AceAssignTestCase
       steps_dir = File.join(cache_dir, "steps")
       FileUtils.mkdir_p(steps_dir)
 
-      File.write(File.join(steps_dir, "010-init.st.md"), "---\nname: init\nstatus: done\n---\nInit")
+      complete_fixture(steps_dir, "010-init")
       File.write(File.join(steps_dir, "020-build.st.md"), "---\nname: build\nstatus: pending\n---\nBuild")
 
       scanner = Ace::Assign::Molecules::QueueScanner.new
@@ -98,7 +89,7 @@ class QueueScannerTest < AceAssignTestCase
       steps_dir = File.join(cache_dir, "steps")
       FileUtils.mkdir_p(steps_dir)
 
-      File.write(File.join(steps_dir, "010-init.st.md"), "---\nname: init\nstatus: done\n---\nInit")
+      complete_fixture(steps_dir, "010-init")
       File.write(File.join(steps_dir, "020-build.st.md"), "---\nname: build\nstatus: active\n---\nBuild")
 
       scanner = Ace::Assign::Molecules::QueueScanner.new
@@ -135,5 +126,54 @@ class QueueScannerTest < AceAssignTestCase
       assert_equal "claude:sonnet@yolo", step.fork_provider
       assert_equal "tmux", step.fork_mode
     end
+  end
+
+  def test_invalid_or_missing_evidence_is_never_skipped_in_live_or_captured_scans
+    with_temp_cache do |cache_dir|
+      executor = build_fast_executor(cache_base: cache_dir)
+      assignment = executor.start(create_test_config(cache_dir))[:assignment]
+      executor.start_step
+      executor.finish_step(report_content: "Verified")
+      step = File.join(assignment.steps_dir, "010-init.st.md")
+      report = File.join(assignment.reports_dir, "010-init.r.md")
+      bytes = File.read(report)
+      scanner = executor.queue_scanner
+      [nil, "\xFF".b, "", bytes.sub("Verified", ""), bytes.sub("init", "wrong"),
+        bytes.sub("010", "011"), bytes.sub("completed_at:", "other:")].each do |bad|
+        bad ? File.binwrite(report, bad) : File.delete(report)
+        assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.start_step }
+        assert_raises(Ace::Assign::StepErrors::InvalidState) do
+          scanner.scan_captured(assignment: assignment, steps: {File.basename(step) => File.read(step)},
+            reports: bad ? {File.basename(report) => bad} : {})
+        end
+      end
+      File.write(report, bytes)
+      File.binwrite(step, "\xff".b)
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.status }
+    end
+  end
+
+  def test_real_renumber_retains_the_report_but_unmatched_rename_is_blocked
+    with_temp_cache do |cache_dir|
+      executor = build_fast_executor(cache_base: cache_dir)
+      assignment = executor.start(create_test_config(cache_dir))[:assignment]
+      executor.start_step
+      executor.finish_step(report_content: "Verified")
+      executor.step_renumberer.renumber(assignment.steps_dir, ["010"])
+      assert_equal "Verified", executor.status[:state].find_by_number("011").report
+      File.rename(File.join(assignment.steps_dir, "011-init.st.md"), File.join(assignment.steps_dir, "011-bad.st.md"))
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.status }
+    end
+  end
+
+  private
+
+  def complete_fixture(steps_dir, ref)
+    reports = File.join(File.dirname(steps_dir), "reports")
+    FileUtils.mkdir_p(reports)
+    number, name = ref.split("-")
+    writer = Ace::Assign::Molecules::StepWriter.new
+    step = writer.create(steps_dir: steps_dir, number: number, name: name, instructions: name, status: :active)
+    writer.mark_done(step, report_content: "Verified", reports_dir: reports)
   end
 end

@@ -61,6 +61,12 @@ module Ace
             raise Ace::Support::Cli::Error, "--flat is supported only with --mode full" if options[:flat] && mode != "full"
             raise Ace::Support::Cli::Error, "--all is supported only with --mode full or compact" if options[:all] && mode == "progress"
 
+            state = view.scoped_state
+            if state.recovery_steps.any?
+              puts "Interrupted completion: #{step_refs(state.recovery_steps)}. Verify worker and actual effect before repeating finish."
+            end
+            puts "Unresolved failures: #{step_refs(state.unresolved_failures)}" if state.unresolved_failures.any?
+
             case mode
             when "progress"
               puts progress_summary_line(view.assignment, view.scoped_state, view.active_steps, view.next_step)
@@ -95,6 +101,8 @@ module Ace
                 state: state.assignment_state.to_s,
                 recovery: state.recovery_eligible?
               },
+              interrupted_steps: state.recovery_steps.map(&:number),
+              unresolved_failures: state.unresolved_failures.map(&:number),
               steps: state.steps.map { |step| step_to_h(step) },
               active_steps: active_steps.map { |step| step_to_h(step, effective_fork_provider: effective_fork_provider_for(step, scoped_fork_metadata_step(state, step, target.scope, scope_root))) },
               progress: "#{state.done.size}/#{state.size} done"
@@ -113,6 +121,7 @@ module Ace
               name: step.name,
               status: step.status.to_s,
               added_by: step.added_by,
+              retry_of: step.retry_of,
               skill: step.skill,
               workflow: step.workflow,
               context: step.context,
@@ -281,7 +290,7 @@ module Ace
               print_scoped_fork_pid_info(scoped_fork_step)
             elsif view.scoped_state.assignment_state == :completed
               puts
-              puts "Assignment completed!"
+              puts "Assignment completed!" if view.scoped_state.unresolved_failures.empty?
             end
 
             print_other_assignments_table(view.assignment.id, include_completed: include_completed) unless target.assignment_id

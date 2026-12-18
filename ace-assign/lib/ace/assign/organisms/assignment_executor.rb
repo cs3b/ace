@@ -158,6 +158,7 @@ module Ace
           raise AssignmentErrors::NoActive, "No active assignment. Use 'ace-assign create --yaml <job.yaml>' to begin." unless assignment
 
           state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
+          state.check_recovery!
 
           fork_root = fork_root&.strip
           target_step = if step_number && !step_number.to_s.strip.empty?
@@ -195,42 +196,35 @@ module Ace
         # @param step_number [String, nil] Optional active step number to finish
         # @param fork_root [String, nil] Optional subtree root to constrain advancement
         # @return [Hash] Result with completed step and updated state
-        def finish_step(report_content:, step_number: nil, fork_root: nil)
+        def finish_step(report_content:, step_number: nil, fork_root: nil, pinned: false)
           assignment = assignment_manager.find_active
           raise AssignmentErrors::NoActive, "No active assignment. Use 'ace-assign create --yaml <job.yaml>' to begin." unless assignment
 
-          state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
-          current = find_target_step_for_finish(state, step_number, fork_root)
-          raise Error, "No step currently active. Try 'ace-assign start' or 'ace-assign retry'." unless current
+          # The directory inode survives both file replacements. Serialize
+          # competing finish calls through the final ancestor update.
+          File.open(assignment.steps_dir, File::RDONLY) do |directory|
+            directory.flock(File::LOCK_EX)
+            state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
+            current = find_target_step_for_finish(state, step_number, fork_root)
+            raise Error, "No step currently active. Try 'ace-assign start' or 'ace-assign retry'." unless current
 
-          # Enforce hierarchy: cannot mark parent as done with incomplete children
-          if state.has_incomplete_children?(current.number)
-            incomplete = state.children_of(current.number).reject { |c| c.status == :done }
-            incomplete_nums = incomplete.map(&:number).join(", ")
-            raise Error, "Cannot complete step #{current.number}: has incomplete children (#{incomplete_nums}). Complete children first or use 'ace-assign fail' to mark as failed."
+            interrupted = state.recovery_steps.any?
+            if current.report || interrupted
+              unless pinned && step_number == current.number && current.report
+                raise StepErrors::InvalidState, "Verify the worker and actual effect, then repeat finish STEP --assignment ID with the original report."
+              end
+              check_recovery_worker!(state, current)
+            end
+            if state.has_incomplete_children?(current.number)
+              raise Error, "Cannot complete step #{current.number}: has incomplete children. Complete children first or use 'ace-assign fail' to mark as failed."
+            end
+
+            step_writer.mark_done(current.file_path, report_content: report_content, reports_dir: assignment.reports_dir)
+            state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
+            state = auto_complete_parents(state, assignment, current)
+            assignment_manager.update(assignment) if current.status != :done || interrupted
+            {assignment: assignment, state: state, completed: state.find_by_number(current.number), current: state.current}
           end
-
-          # Mark current step as done
-          step_writer.mark_done(current.file_path, report_content: report_content, reports_dir: assignment.reports_dir)
-
-          # Rescan to get updated state after marking done
-          state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
-
-          # Auto-complete parent steps if all their children are done
-          auto_complete_parents(state, assignment)
-
-          # Re-scan to get fresh state after auto-completions
-          state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
-
-          assignment_manager.update(assignment)
-
-          new_state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
-          {
-            assignment: assignment,
-            state: new_state,
-            completed: current,
-            current: new_state.current
-          }
         end
 
         # Complete current step with report content from a file.
@@ -253,6 +247,7 @@ module Ace
           raise AssignmentErrors::NoActive, "No active assignment. Use 'ace-assign create --yaml <job.yaml>' to begin." unless assignment
 
           state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
+          state.check_recovery!
           current = find_target_step_for_fail(state, fork_root)
           raise Error, "No step currently active. Try 'ace-assign add' to add a new step or 'ace-assign retry' to retry a failed step." unless current
 
@@ -286,6 +281,7 @@ module Ace
           raise Error, "Step name cannot be empty." if step_name.empty?
 
           state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
+          state.check_recovery!
           after, as_child = normalize_scoped_insertion_anchor(state, after: after, as_child: as_child, fork_root: fork_root)
           existing_numbers = queue_scanner.step_numbers(assignment.steps_dir)
 
@@ -410,6 +406,7 @@ module Ace
           raise AssignmentErrors::NoActive, "No active assignment. Use 'ace-assign create --yaml <job.yaml>' to begin." unless assignment
 
           state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
+          state.check_recovery!
 
           # Find the step to retry
           original = state.find_by_number(step_ref.to_s)
@@ -425,21 +422,14 @@ module Ace
           end
           validate_retry_scope!(state, original, fork_root)
 
-          # Get existing numbers
-          existing_numbers = queue_scanner.step_numbers(assignment.steps_dir)
-
-          # Insert after all current steps (at end of queue before pending)
-          # Find last done or failed step
-          scoped_state = scoped_retry_state(state, assignment: assignment, fork_root: fork_root)
-          base_number = if scoped_state.current
-            scoped_state.current.number
-          elsif scoped_state.last_done
-            scoped_state.last_done.number
-          else
-            original.number
+          raise StepErrors::InvalidState, "Only failed steps can be retried." unless original.status == :failed
+          if (linked = state.steps.find { |step| step.retry_of == original.number })
+            raise StepErrors::InvalidState, "Step #{original.number} already has retry #{linked.number}. Inspect that attempt."
           end
 
-          new_number = Atoms::NumberGenerator.next_after(base_number, existing_numbers)
+          # Keep the new attempt within its original parent and scope.
+          new_number = Atoms::StepNumbering.next_sibling(original.number)
+          new_number = Atoms::StepNumbering.next_sibling(new_number) while state.find_by_number(new_number)
 
           # Create retry step with link to original
           step_writer.create(
@@ -448,6 +438,7 @@ module Ace
             name: original.name,
             instructions: original.instructions,
             status: :pending,
+            parent: original.parent,
             added_by: "retry_of:#{original.number}"
           )
 
@@ -1764,7 +1755,7 @@ module Ace
             if fork_root && !fork_root.empty? && !state.in_subtree?(fork_root, target.number)
               raise StepErrors::InvalidState, "Step #{target.number} is outside scoped subtree #{fork_root}."
             end
-            raise StepErrors::InvalidState, "Cannot finish step #{target.number}: status is #{target.status}, expected active." unless target.status == :active
+            raise StepErrors::InvalidState, "Cannot finish step #{target.number}: status is #{target.status}, expected active." unless %i[active done].include?(target.status)
 
             return target
           end
@@ -1783,14 +1774,6 @@ module Ace
           end
 
           current
-        end
-
-        def scoped_retry_state(state, assignment:, fork_root:)
-          fork_root = fork_root&.strip
-          return state if fork_root.nil? || fork_root.empty?
-
-          scoped_steps = state.subtree_steps(fork_root)
-          Models::QueueState.new(steps: scoped_steps, assignment: assignment)
         end
 
         def validate_retry_scope!(state, original, fork_root)
@@ -1827,60 +1810,37 @@ module Ace
           [last_subtree_step.number, false]
         end
 
-        # Auto-complete parent steps when all their children are done.
-        # Walks up the hierarchy marking parents as done, handling multi-level
-        # completion in a single pass (grandparents become eligible when parents complete).
-        #
-        # @param state [Models::QueueState] Current queue state
-        # @param assignment [Models::Assignment] Current assignment
-        def auto_complete_parents(state, assignment)
-          completed_any = true
-          # Track completed step numbers in this pass (avoids fragile ivar mutation)
-          completed_this_pass = Set.new
+        def check_recovery_worker!(state, current)
+          ([current.number] + state.ancestor_chain(current.number)).each do |number|
+            step = state.find_by_number(number)
+            next unless step
 
-          # Safety guard: max iterations = total steps to prevent infinite loops
-          max_iterations = state.steps.size
-
-          # Loop until no more parents can be completed
-          # This handles multi-level hierarchies where completing a parent
-          # makes the grandparent eligible for completion
-          iterations = 0
-          while completed_any && iterations < max_iterations
-            iterations += 1
-            completed_any = false
-
-            # Find all pending/active parent steps that have children
-            eligible_parents = state.steps.select do |s|
-              (s.status == :pending || s.status == :active) &&
-                !completed_this_pass.include?(s.number)
-            end
-
-            eligible_parents.each do |step|
-              children = state.children_of(step.number)
-              next if children.empty?
-
-              # If all children are done (or completed this pass), mark parent as done too
-              all_done = children.all? do |c|
-                c.status == :done || completed_this_pass.include?(c.number)
+            [step.fork_launch_pid, *step.fork_tracked_pids].compact.select(&:positive?).each do |pid|
+              begin
+                Process.kill(0, pid)
+              rescue Errno::ESRCH
+                next
+              rescue Errno::EPERM
+                # A worker we cannot signal may still own the step.
               end
-
-              if all_done
-                step_writer.mark_done(
-                  step.file_path,
-                  report_content: "Auto-completed: all child steps finished.",
-                  reports_dir: assignment.reports_dir
-                )
-                completed_this_pass << step.number
-                completed_any = true
-              end
+              raise StepErrors::InvalidState, "Worker #{pid} for #{number} may still be active. Check ownership before recovery."
             end
           end
+        end
 
-          # Warn if safety limit was reached while still completing parents
-          if iterations >= max_iterations && completed_any
-            warn "[ace-assign] Warning: auto_complete_parents reached iteration limit (#{max_iterations}). " \
-                 "Some parent steps may not have been auto-completed."
+        # Only the completed step's ancestors can become newly eligible.
+        def auto_complete_parents(state, assignment, completed)
+          state.ancestor_chain(completed.number).each do |number|
+            parent = state.find_by_number(number)
+            break unless parent && !state.has_incomplete_children?(number)
+            next if parent.status == :done
+            break unless parent.workable?
+
+            step_writer.mark_done(parent.file_path, report_content: "Auto-completed: all child steps finished.",
+              reports_dir: assignment.reports_dir)
+            state = queue_scanner.scan(assignment.steps_dir, assignment: assignment)
           end
+          state
         end
 
         # Find the next step to work on using hierarchical rules.

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "set"
+
 module Ace
   module Assign
     module Molecules
@@ -16,17 +18,15 @@ module Ace
         def scan(steps_dir, assignment:)
           return Models::QueueState.new(steps: [], assignment: assignment) unless File.directory?(steps_dir)
 
-          # Get all step files
-          files = Dir.glob(File.join(steps_dir, "*.st.md"))
-
-          # Sort files
-          sorted_files = Atoms::StepSorter.sort(files.map { |f| File.basename(f) })
-            .map { |f| File.join(steps_dir, f) }
-
-          # Parse each file into a Step
-          steps = sorted_files.map { |file| parse_step_file(file) }.compact
-
-          Models::QueueState.new(steps: steps, assignment: assignment)
+          reports_dir = File.join(File.dirname(steps_dir), "reports")
+          steps = Dir.children(steps_dir).select { |name| name.end_with?(".st.md") }
+          reports = File.directory?(reports_dir) ? Dir.children(reports_dir).select { |name| name.end_with?(".r.md") } : []
+          scan_files(steps_dir, assignment, steps, reports) do |filename|
+            directory = filename.end_with?(".r.md") ? reports_dir : steps_dir
+            File.open(File.join(directory, filename), File::RDONLY | File::NOFOLLOW, &:read)
+          end
+        rescue SystemCallError => e
+          raise StepErrors::InvalidState, "Unable to inspect queue: #{e.message}"
         end
 
         # Get current step from queue
@@ -56,38 +56,47 @@ module Ace
         # Source-authenticated callers retain exact step/report bytes through
         # validation and parsing. No pathname reopen chooses executable work.
         def scan_captured(steps:, assignment:, reports:)
-          parsed = Atoms::StepSorter.sort(steps.keys).map do |filename|
-            path = File.join(assignment.steps_dir, filename)
-            info = Atoms::StepFileParser.parse_filename(filename)
-            report_name = Atoms::StepFileParser.generate_report_filename(info.fetch(:number), info.fetch(:name))
-            report = reports[report_name]
-            report = Atoms::StepFileParser.parse(report).fetch(:body).strip if report
-            parse_step_content(path, steps.fetch(filename), report)
+          scan_files(assignment.steps_dir, assignment, steps.keys, reports.keys) do |filename|
+            (filename.end_with?(".r.md") ? reports : steps).fetch(filename)
           end
-          Models::QueueState.new(steps: parsed, assignment: assignment)
         end
 
         private
 
-        def parse_step_file(file_path)
-          content = File.read(file_path)
-          filename_info = Atoms::StepFileParser.parse_filename(File.basename(file_path))
-          report = load_report(file_path, filename_info[:number], filename_info[:name])
-          parse_step_content(file_path, content, report)
-        rescue ArgumentError => e
-          warn "Invalid step file #{file_path}: #{e.message}"
-          nil
-        rescue => e
-          warn "Failed to parse step file #{file_path}: #{e.message}" if Ace::Assign.debug?
-          nil
+        def scan_files(steps_dir, assignment, steps, reports)
+          unmatched = reports.to_set
+          numbers = Set.new
+          parsed = Atoms::StepSorter.sort(steps).map do |filename|
+            path = File.join(steps_dir, filename)
+            info = Atoms::StepFileParser.parse_filename(filename)
+            number = info[:number]
+            raise ArgumentError, "missing or ambiguous step number" unless number && numbers.add?(number.sub(/^0+/, ""))
+
+            report_name = Atoms::StepFileParser.generate_report_filename(number, info[:name])
+            content = yield filename
+            report = yield report_name if unmatched.delete?(report_name)
+            parse_step_content(path, content, report)
+          rescue ArgumentError, Psych::Exception, SystemCallError, TypeError => e
+            raise StepErrors::InvalidState, "Cannot verify #{filename}: #{e.message}. Inspect step and report before resuming."
+          end
+          unless unmatched.empty?
+            raise StepErrors::InvalidState, "Unmatched report #{unmatched.first}. Check renamed or renumbered steps before resuming."
+          end
+
+          Models::QueueState.new(steps: parsed, assignment: assignment)
         end
 
-        def parse_step_content(file_path, content, report)
+        def parse_step_content(file_path, content, report_content)
           parsed = Atoms::StepFileParser.parse(content)
-          fields = Atoms::StepFileParser.extract_fields(parsed)
+          raise ArgumentError, "missing step status" unless parsed[:frontmatter]["status"]
 
-          # Extract number and name from filename
+          fields = Atoms::StepFileParser.extract_fields(parsed)
           filename_info = Atoms::StepFileParser.parse_filename(File.basename(file_path))
+          if report_content
+            report = Atoms::StepFileParser.parse_report(file_path, content, report_content).fetch(:body)
+          elsif fields[:status] == :done
+            raise ArgumentError, "missing completion report"
+          end
 
           Models::Step.new(
             number: filename_info[:number],
@@ -116,30 +125,6 @@ module Ace
             stall_reason: fields[:stall_reason],
             file_path: file_path
           )
-        end
-
-        # Load report from the reports/ directory
-        # @param step_file_path [String] Path to step file
-        # @param number [String] Step number
-        # @param name [String] Step name
-        # @return [String, nil] Report content or nil
-        def load_report(step_file_path, number, name)
-          # reports/ is sibling of steps/
-          steps_dir = File.dirname(step_file_path)
-          cache_dir = File.dirname(steps_dir)
-          reports_dir = File.join(cache_dir, "reports")
-
-          return nil unless File.directory?(reports_dir)
-
-          report_filename = Atoms::StepFileParser.generate_report_filename(number, name)
-          report_path = File.join(reports_dir, report_filename)
-
-          return nil unless File.exist?(report_path)
-
-          # Read report file and extract body (skip frontmatter)
-          content = File.read(report_path)
-          parsed = Atoms::StepFileParser.parse(content)
-          parsed[:body].strip
         end
       end
     end

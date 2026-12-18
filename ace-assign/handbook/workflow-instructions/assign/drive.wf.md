@@ -219,6 +219,15 @@ Read the output to identify:
 
 **Note:** `ace-assign status` is the source of truth for assignment state. The step files in the `steps/` directory are the backing store, but always query status via the command for accurate information.
 
+On restart, check the exact assignment and step, its report and linked retries.
+Check for a live worker and verify the last effect at its source before taking
+over. If ownership or the effect is uncertain, stop. A completed queue can
+contain unresolved failures. Inspect `status --format json` for `unresolved_failures`
+and `interrupted_steps`. For an interrupted finish, repeat only
+`ace-assign finish STEP --assignment "$ASSIGNMENT_TARGET" --message ORIGINAL_BODY_FILE`
+after verification. If the parent is waiting for automatic completion, repeat
+the final child's finish. Never reissue an external action on report evidence alone.
+
 Load instructions separately when needed:
 
 ```bash

@@ -461,4 +461,113 @@ class FinishCommandTest < AceAssignTestCase
       Ace::Assign.reset_config!
     end
   end
+
+  def test_restart_twice_around_each_child_and_parent_write
+    [1, 2, 3, 4].product([:before, :after]).each do |index, timing|
+      with_temp_cache do |cache|
+        executor = build_fast_executor(cache_base: cache)
+        assignment = executor.start(create_test_config(cache, steps: [
+          {"number" => "010", "name" => "parent", "instructions" => "Parent"},
+          {"number" => "010.01", "name" => "child", "instructions" => "Effect", "parent" => "010"},
+          {"number" => "020", "name" => "other", "instructions" => "Separate effect"}
+        ]))[:assignment]
+        executor.start_step(step_number: "010.01")
+        other = executor.start_step(step_number: "020")[:started]
+        original = File.read(other.file_path)
+        crash_finish(executor, index, timing)
+        if (index == 1 && timing == :after) || (index == 2 && timing == :before)
+          assert_equal ["010.01"], executor.status[:state].recovery_steps.map(&:number)
+          assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.fail("do not replay") }
+          assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.finish_step(report_content: "Verified") }
+        end
+        reports = Dir.glob(File.join(assignment.reports_dir, "*.r.md")).to_h { |path| [path, File.read(path)] }
+        2.times do
+          finish_again(cache, assignment.id)
+          state = build_fast_executor(cache_base: cache).status[:state]
+          assert_equal assignment.id, state.assignment.id
+          assert_equal %w[010 010.01], state.done.map(&:number)
+          assert_equal "Verified", state.done.last.report
+          assert_equal original, File.read(other.file_path)
+          reports.each { |path, bytes| assert_equal bytes, File.read(path) }
+          assert_equal 2, Dir.glob(File.join(assignment.reports_dir, "*.r.md")).size
+        end
+      end
+    end
+  end
+
+  def test_orphan_cannot_change_report_replay_effect_or_take_over_live_worker
+    with_temp_cache do |cache|
+      executor = build_fast_executor(cache_base: cache)
+      assignment = executor.start(create_test_config(cache))[:assignment]
+      step = executor.start_step[:started]
+      executor.step_writer.record_fork_pid_info(step.file_path, launch_pid: Process.pid, tracked_pids: [])
+      crash_finish(executor, 1, :after, number: "010")
+      error = assert_raises(Ace::Assign::StepErrors::InvalidState) { finish_again(cache, assignment.id, number: "010") }
+      assert_includes error.message, "Worker"
+      assert_equal :active, executor.status[:state].current.status
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.start_step(step_number: "020") }
+      File.open(step.file_path, "a") { |file| file.puts "Changed attempt" }
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.status }
+    end
+  end
+
+  def test_only_verified_linked_attempts_resolve_failure_and_complete_parent
+    with_temp_cache do |cache|
+      executor = build_fast_executor(cache_base: cache)
+      assignment = executor.start(create_test_config(cache, steps: [
+        {"number" => "010", "name" => "parent", "instructions" => "Parent"},
+        {"number" => "010.01", "name" => "child", "instructions" => "Effect", "parent" => "010"},
+        {"number" => "020", "name" => "child", "instructions" => "Effect"}
+      ]))[:assignment]
+      executor.start_step(step_number: "010.01")
+      failed = executor.fail("first failure")[:failed]
+      original = File.read(failed.file_path)
+      executor.start_step(step_number: "020")
+      assert_equal ["010.01"], executor.finish_step(report_content: "Unrelated")[:state].unresolved_failures.map(&:number)
+      executor.retry_step("010.01")
+      assert_raises(Ace::Assign::StepErrors::InvalidState) { executor.retry_step("010.01") }
+      executor.start_step(step_number: "010.02")
+      executor.fail("second failure")
+      executor.retry_step("010.02")
+      executor.start_step(step_number: "010.03")
+      crash_finish(executor, 1, :after, number: "010.03")
+      assert_raises(Ace::Assign::StepErrors::InvalidState) do
+        finish_again(cache, assignment.id, number: "010.03", message: "Other result")
+      end
+      2.times { finish_again(cache, assignment.id, number: "010.03") }
+      state = executor.status[:state]
+      assert state.complete?
+      assert_equal %w[010.01 010.02], state.failed.map(&:number)
+      assert_empty state.unresolved_failures
+      assert_equal original, File.read(failed.file_path)
+      executor.step_renumberer.renumber(assignment.steps_dir, ["010"])
+      renamed = executor.status[:state]
+      assert_equal "011.02", renamed.find_by_number("011.03").retry_of
+      assert_empty renamed.unresolved_failures
+    end
+  end
+
+  private
+
+  def crash_finish(executor, index, timing, number: "010.01")
+    writer = executor.step_writer
+    original = writer.method(:atomic_write)
+    writes = 0
+    interrupt = lambda do |path, content|
+      writes += 1
+      raise IOError, "interrupted" if writes == index && timing == :before
+      original.call(path, content)
+      raise IOError, "interrupted" if writes == index && timing == :after
+    end
+    writer.stub(:atomic_write, interrupt) do
+      assert_raises(IOError) { executor.finish_step(report_content: "Verified", step_number: number) }
+    end
+  end
+
+  def finish_again(cache, id, number: "010.01", message: "Verified")
+    command = Ace::Assign::CLI::Commands::Finish.new
+    with_fast_command_executor(command, cache_base: cache) do
+      command.call(step: number, assignment: id, message: message, quiet: true)
+    end
+  end
 end

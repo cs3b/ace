@@ -58,6 +58,43 @@ module Ace
           steps.select { |s| s.status == :failed }
         end
 
+        # A failed attempt remains in history. Only a matching, reported
+        # retry can resolve it, including earlier failures in the same chain.
+        def unresolved_failures
+          return @unresolved_failures if @unresolved_failures
+
+          by_number = failed.to_h { |step| [step.number, step] }
+          done.each do |attempt|
+            next if attempt.report.to_s.strip.empty?
+
+            while (original = by_number[attempt.retry_of])
+              break unless original.name == attempt.name && original.instructions == attempt.instructions
+              break unless Atoms::StepNumbering.parent_of(original.number) == Atoms::StepNumbering.parent_of(attempt.number)
+              break unless original.completed_at && attempt.started_at && attempt.started_at >= original.completed_at
+
+              by_number.delete(original.number)
+              attempt = original
+            end
+          end
+          @unresolved_failures = by_number.values.freeze
+        end
+
+        # A crash can also leave a parent waiting for its automatic report
+        # after the final child has already been published.
+        def recovery_steps
+          steps.select do |step|
+            step.workable? && (step.report || (children_of(step.number).any? && !has_incomplete_children?(step.number)))
+          end
+        end
+
+        def check_recovery!
+          return if recovery_steps.empty?
+
+          numbers = recovery_steps.map(&:number).join(", ")
+          raise StepErrors::InvalidState,
+            "Interrupted completion at #{numbers}. Verify worker and actual effect before repeating the exact finish."
+        end
+
         # Get next pending step
         # @return [Step, nil] Next step to work on
         def next_pending
@@ -125,8 +162,8 @@ module Ace
         # @return [Symbol] Assignment state
         def assignment_state
           return :empty if empty?
-          return :completed if complete? && (failed.empty? || recovered?)
-          return :failed if failed.any?
+          return :failed if unresolved_failures.any?
+          return :completed if complete?
           return :running if active_steps.any? && recently_active?
           return :stalled if active_steps.any?
 
@@ -349,7 +386,7 @@ module Ace
         # @param parent_number [String] Parent step number
         # @return [Boolean] True if any child is not done
         def has_incomplete_children?(parent_number)
-          children_of(parent_number).any? { |s| s.status != :done }
+          children_of(parent_number).any? { |s| s.workable? || unresolved_failures.include?(s) }
         end
 
         # Get next workable pending step considering hierarchy and active fork ownership.
@@ -361,6 +398,8 @@ module Ace
         # @param scope_root [String, nil] Optional subtree scope
         # @return [Step, nil] Next step to work on
         def next_workable(scope_root: nil)
+          return nil if recovery_steps.any?
+
           candidate_steps = scope_root ? subtree_steps(scope_root) : steps
           candidate_steps
             .select { |s| s.status == :pending }

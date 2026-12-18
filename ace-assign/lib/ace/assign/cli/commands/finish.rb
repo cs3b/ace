@@ -24,6 +24,7 @@ module Ace
             result = executor.finish_step(
               report_content: report_content,
               step_number: step,
+              pinned: !target.assignment_id.nil?,
               fork_root: target.scope
             )
 
@@ -56,10 +57,12 @@ module Ace
               puts "Next pending step: #{next_step.number} - #{next_step.name}"
             else
               fork_root = target.scope&.strip
-              if fork_root && result[:state].subtree_complete?(fork_root)
+              if scoped_state.unresolved_failures.any?
+                puts "Unresolved failures: #{scoped_state.unresolved_failures.map(&:number).join(', ')}"
+              elsif fork_root && result[:state].subtree_complete?(fork_root)
                 puts "Fork subtree #{fork_root} completed."
               elsif result[:state].assignment_state == :completed
-                puts "Assignment completed! All steps done."
+                puts scoped_state.failed.any? ? "Assignment completed after verified retry." : "Assignment completed! All steps done."
               else
                 puts "No active step selected."
               end

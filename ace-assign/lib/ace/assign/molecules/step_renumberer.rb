@@ -51,7 +51,8 @@ module Ace
                 steps_dir,
                 old_number,
                 new_number,
-                new_parent: new_parent
+                new_parent: new_parent,
+                numbers_to_shift: numbers_to_shift
               )
 
               completed_renames << {old: old_number, new: new_number, files: rename_result[:files]}
@@ -144,7 +145,7 @@ module Ace
         # @param new_number [String] New step number
         # @param new_parent [String, nil] New parent number for frontmatter update
         # @return [Hash] Result with :files (renamed file paths)
-        def rename_step_files(steps_dir, old_number, new_number, new_parent: nil)
+        def rename_step_files(steps_dir, old_number, new_number, numbers_to_shift:, new_parent: nil)
           renamed_files = []
 
           # Find step file with this number
@@ -165,6 +166,13 @@ module Ace
               "renumbered_at" => Time.now.utc.iso8601
             }
             metadata["parent"] = new_parent if new_parent
+            fields = Atoms::StepFileParser.parse(File.read(new_path))[:frontmatter]
+            # The report's original number and bytes remain immutable.
+            metadata["renumbered_from"] = fields.fetch("renumbered_from", old_number) if fields["status"] == "done"
+            link = fields["added_by"]
+            if link&.start_with?("retry_of:")
+              metadata["added_by"] = "retry_of:#{calculate_new_number(link.delete_prefix("retry_of:"), numbers_to_shift)}"
+            end
             step_writer.update_frontmatter(new_path, metadata)
           end
 

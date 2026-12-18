@@ -144,11 +144,15 @@ class ForkSessionLauncherTest < AceAssignTestCase
     File.write(File.join(steps_dir, "#{fork_root}-demo-root.st.md"), <<~STEP)
       ---
       name: demo-root
-      status: done
+      status: active
       context: fork
       ---
       done
     STEP
+    reports = File.join(tmp_dir, "reports")
+    FileUtils.mkdir_p(reports)
+    Ace::Assign::Molecules::StepWriter.new.mark_done(File.join(steps_dir, "#{fork_root}-demo-root.st.md"),
+      report_content: "done", reports_dir: reports)
   end
 
   def test_launch_refuses_after_prune_recorded_removal

@@ -307,4 +307,18 @@ class StepWriterTest < AceAssignTestCase
       assert_includes error.message, "cannot be nil"
     end
   end
+
+  def test_validates_both_outputs_before_either_write
+    with_temp_cache do |dir|
+      writer = Ace::Assign::Molecules::StepWriter.new(private_files: true)
+      path = File.join(dir, "010-init.st.md")
+      bytes = "---\nname: init\nstatus: active\n---\n".ljust(writer.class::PRIVATE_MAX_BYTES, "x")
+      File.write(path, bytes)
+      ["verified", "\xff".b].each do |report|
+        assert_raises(ArgumentError) { writer.mark_done(path, report_content: report, reports_dir: dir) }
+        assert_equal bytes, File.read(path)
+        assert_empty Dir.glob(File.join(dir, "*.r.md"))
+      end
+    end
+  end
 end
