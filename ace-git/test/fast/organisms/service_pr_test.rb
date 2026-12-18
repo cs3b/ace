@@ -116,7 +116,7 @@ class ServicePrTest < AceGitTestCase
           resource
         else
           {"number" => 25, "title" => title, "body" => body, "state" => "OPEN", "isDraft" => draft,
-            "author" => {"login" => "worker"}, "headRefName" => "feature", "baseRefName" => "main",
+            "author" => {"login" => "worker"}, "headRefName" => "feature", "baseRefName" => "main", "baseRefOid" => "c" * 40,
             "url" => resource, "headRefOid" => head, "headRepositoryOwner" => {"login" => "owner"},
             "headRepository" => {"name" => "repo"}, "mergeCommit" => nil, "mergedAt" => nil}
         end

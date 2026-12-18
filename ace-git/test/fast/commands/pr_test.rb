@@ -70,8 +70,32 @@ class PrCommandsTest < AceGitTestCase
         assert_equal "forgejo-lab", parsed["server"]
         assert_equal "main", parsed["base_ref"]
         assert_equal "dev", parsed["author"]
+        refute parsed.key?("body")
       end
     end
+  end
+
+  def test_show_can_read_a_description_without_a_mutation
+    stub_lifecycle(@pr.with(body: "Description")) do
+      output = capture_io { Ace::Git::CLI::Commands::Pr::Show.new.call(identifier: "25", format: "json", with_body: true) }
+      assert_equal "Description", JSON.parse(output.first)["body"]
+    end
+  end
+
+  def test_reconcile_only_reads_the_declared_source_and_reports_unresolved_results
+    fake = Minitest::Mock.new
+    selectors = {head_ref: "feature", base_ref: "main", head_repository_url: @server.url, expected_head: "a" * 40}
+    input = {head: "feature", base: "main", head_repo: @server.url, expected_head: "a" * 40, format: "json"}
+    fake.expect(:recover_draft, @pr, **selectors)
+    fake.expect(:recover_draft, nil) { |**| raise Ace::Git::ProviderUnknownOutcomeError, "Still uncertain" }
+    Ace::Git::Organisms::PullRequestLifecycle.stub :new, ->(**) { fake } do
+      command = Ace::Git::CLI::Commands::Pr::Reconcile.new
+      output = capture_io { command.call(**input) }
+      assert_equal 25, JSON.parse(output.first)["number"]
+      output = capture_io { assert_raises(Ace::Support::Cli::Error) { command.call(**input) } }
+      assert_equal "unknown_outcome", JSON.parse(output.first).dig("error", "category")
+    end
+    fake.verify
   end
 
   def test_create_renders_idempotency_state

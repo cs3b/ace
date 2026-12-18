@@ -53,7 +53,7 @@ module Ace
         ["diff", "Show filtered git diff output"],
         ["status", "Show repository status and PR context"],
         ["branch", "Show current branch information"],
-        ["pr", "Forge-neutral pull request lifecycle: show, create, update, ready, approve, approval, merge"],
+        ["pr", "Forge-neutral pull request lifecycle: show, create, reconcile, update, ready, approve, approval, merge"],
         ["service merge", "Fixed receiver-owned exact-head merge envelope"],
         ["service create", "Fixed receiver-owned draft PR creation"],
         ["service update", "Fixed receiver-owned draft PR update"],
@@ -72,6 +72,7 @@ module Ace
       register "branch", Commands::Branch.new
       register "pr show", Commands::Pr::Show.new
       register "pr create", Commands::Pr::Create.new
+      register "pr reconcile", Commands::Pr::Reconcile.new
       register "pr update", Commands::Pr::Update.new
       register "pr ready", Commands::Pr::Ready.new
       register "pr approve", Commands::Pr::Approve.new

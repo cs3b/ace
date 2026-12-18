@@ -27,7 +27,7 @@ Use `forge_server` or `forge_default: true`, mutually exclusive. Neither means r
 1. Read the task and actual committed diff; prepare a concrete title and description explaining behavior and executed validation. Save the description as a local file.
 2. When this work belongs to an assignment, use its actual ID and record the PR identity in the assignment report. The execution boundary supplies actor identity; do not impersonate a reviewer or integrator.
 3. Verify the pushed source ref resolves to the candidate SHA. The pushed ref must equal the candidate.
-4. Create the draft with the configured forge command; drafts are the default:
+4. For the first attempt only, create the draft on the configured forge. If an earlier attempt may have reached the forge, skip to step 6.
 
    ```sh
    ace-git pr create --server NAME --head HEAD-REF --head-repo HEAD-REPOSITORY-URL --base BASE-REF --expected-head CANDIDATE-SHA --title TITLE --body-file DESCRIPTION --format json
@@ -35,7 +35,14 @@ Use `forge_server` or `forge_default: true`, mutually exclusive. Neither means r
 
    Use the retained default/remote selection instead of `--server NAME` when applicable. In this repository invoke the source `bin/ace-git` entrypoint.
 5. Read the structured result. Verify the retained server/provider/base and head repository/ref, draft PR number/URL, candidate SHA and base head. Record the PR identity and observed candidate head in the assignment report.
-6. On interruption or an unknown create outcome, repeat the same command with the same selectors: the implementation re-reads open PRs and adopts one matching draft at the exact head without a second create. Adoption does not compare or rewrite the remote title/body, so verify the remote content explicitly before relying on it, and use `wfi://git/pr/update` if the description differs. Zero matches remain unresolved; multiple matches conflict. Never bypass an uncertain read with a different provider command.
+6. After an interruption or an uncertain create, read the known PR number with `ace-git pr show NUMBER --server NAME --with-body --format json`. If the number is unknown, keep the same selectors and use the read-only lookup.
+
+   ```sh
+   ace-git pr reconcile --server NAME --head HEAD-REF --head-repo HEAD-REPOSITORY-URL --base BASE-REF --expected-head CANDIDATE-SHA --format json
+   ```
+
+   Only empty results are retried, at most three reads in total. No match leaves the original create unresolved. Multiple matches, incomplete evidence, stale commits and unavailable reads also block adoption. Never resend create to discover its outcome.
+7. Confirm one open draft using step 5 and read its title and body by number. Compare both against the intended description. Recovery never rewrites either field. For a confirmed difference, use `wfi://git/pr/update`.
 
 ## Success criteria
 
