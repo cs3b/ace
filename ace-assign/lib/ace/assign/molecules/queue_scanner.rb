@@ -70,7 +70,14 @@ module Ace
             path = File.join(steps_dir, filename)
             info = Atoms::StepFileParser.parse_filename(filename)
             number = info[:number]
-            raise ArgumentError, "missing or ambiguous step number" unless number && numbers.add?(number.sub(/^0+/, ""))
+            unless number
+              # Keep operator scratch files visible, but never execute them.
+              scratch = parse_step_content(path, yield(filename), nil)
+              raise ArgumentError, "missing step number" unless scratch.status == :pending
+
+              next scratch
+            end
+            raise ArgumentError, "ambiguous step number" unless numbers.add?(number.sub(/^0+/, ""))
 
             report_name = Atoms::StepFileParser.generate_report_filename(number, info[:name])
             content = yield filename
@@ -83,7 +90,25 @@ module Ace
             raise StepErrors::InvalidState, "Unmatched report #{unmatched.first}. Check renamed or renumbered steps before resuming."
           end
 
+          validate_retry_links!(parsed)
           Models::QueueState.new(steps: parsed, assignment: assignment)
+        end
+
+        # A retry follows one earlier failed sibling. Consuming the predecessor
+        # once rules out forks in a chain, cycles and missing links.
+        def validate_retry_links!(steps)
+          available = {}
+          steps.each do |step|
+            if step.retry?
+              original = available.delete(step.retry_of)
+              unless step.number && original &&
+                  Atoms::StepNumbering.parent_of(step.number) == Atoms::StepNumbering.parent_of(original.number)
+                raise StepErrors::InvalidState,
+                  "Cannot verify retry #{step.number} of #{step.retry_of}. Inspect the failed step and its attempts."
+              end
+            end
+            available[step.number] = step if step.status == :failed
+          end
         end
 
         def parse_step_content(file_path, content, report_content)

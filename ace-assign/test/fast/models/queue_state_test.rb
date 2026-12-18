@@ -657,7 +657,19 @@ class QueueStateTest < AceAssignTestCase
 
     state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
 
+    assert_equal "010", state.next_workable.number
     refute state.recovery_eligible?
+  end
+
+  def test_retry_chain_precedes_work_gated_by_the_original_failure
+    steps = [
+      make_step(number: "010", name: "build", status: :failed),
+      make_step(number: "011", name: "dependent", status: :pending),
+      make_step(number: "012", name: "build", status: :failed, added_by: "retry_of:010"),
+      make_step(number: "013", name: "build", status: :pending, added_by: "retry_of:012")
+    ]
+    state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+    assert_equal "013", state.next_workable.number
   end
 
   def test_recovery_ineligible_when_any_pending_work_precedes_retry
@@ -817,10 +829,11 @@ class QueueStateTest < AceAssignTestCase
     # The lifecycle exit for a recovered leg: the failed original keeps
     # its failed row, but the aggregate truthfully reports completed
     # because the failed work has a done linked retry.
+    now = Time.now
     steps = [
       make_step(number: "010", name: "first", status: :done),
-      make_step(number: "020", name: "second", status: :failed),
-      make_step(number: "021", name: "second-retry", status: :done, added_by: "retry_of:020")
+      make_step(number: "020", name: "second", status: :failed, completed_at: now),
+      make_step(number: "021", name: "second", status: :done, added_by: "retry_of:020", started_at: now, report: "Verified")
     ]
 
     state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
@@ -828,6 +841,65 @@ class QueueStateTest < AceAssignTestCase
     assert_equal :completed, state.assignment_state
     assert state.recovered?
     assert_equal :failed, state.steps.find { |s| s.number == "020" }.status
+  end
+
+  def test_verified_chain_requires_intact_history_even_with_equal_timestamps
+    now = Time.now
+    attrs = {name: "build", completed_at: now, started_at: now}
+    second = make_step(**attrs, number: "021", status: :failed, added_by: "retry_of:020")
+    final = make_step(**attrs, number: "022", status: :done, added_by: "retry_of:021", report: "Verified")
+    [nil, "retry_of:021", "retry_of:099"].each do |link|
+      first = make_step(**attrs, number: "020", status: :failed, added_by: link)
+      state = Ace::Assign::Models::QueueState.new(steps: [first, second, final], assignment: @assignment)
+      if link
+        assert_equal :failed, state.assignment_state
+        assert_equal [first, second], state.unresolved_failures
+        refute state.recovered?
+      else
+        assert_equal :completed, state.assignment_state
+        assert state.recovered?
+        assert state.recovered_failure?(first)
+        assert state.recovered_failure?(second)
+      end
+    end
+  end
+
+  def test_unverified_retry_does_not_resolve_an_earlier_failure
+    now = Time.now
+    first = make_step(number: "010", name: "build", status: :failed, completed_at: now)
+    attrs = {number: "011", status: :done, name: "build", started_at: now, report: "Verified", added_by: "retry_of:010"}
+    [{name: "other"}, {report: nil}, {started_at: now - 1}, {number: "010.01"}].each do |change|
+      last = make_step(**attrs.merge(change))
+      state = Ace::Assign::Models::QueueState.new(steps: [first, last], assignment: @assignment)
+      assert_equal :failed, state.assignment_state
+      refute state.recovered?
+    end
+  end
+
+  def test_interrupted_finish_blocks_launch_and_resume_until_verified
+    parent = make_step(number: "010", name: "parent", status: :pending)
+    child = make_step(number: "010.01", name: "child", status: :done, report: "Done")
+    active = make_step(number: "020", name: "work", status: :active, started_at: Time.now, report: "Done")
+    [[parent, child], [active]].each do |steps|
+      state = Ace::Assign::Models::QueueState.new(steps: steps, assignment: @assignment)
+      assert_equal :stalled, state.assignment_state
+      assert_nil state.next_workable
+      refute state.recovery_eligible?
+    end
+  end
+
+  def test_interrupted_or_unreadable_queue_blocks_managed_recovery
+    first = make_step(number: "010", name: "build", status: :failed)
+    attrs = {number: "011", name: "build", status: :pending, added_by: "retry_of:010"}
+    pending = make_step(**attrs)
+    interrupted = make_step(**attrs, report: "Unconfirmed")
+    state = Ace::Assign::Models::QueueState.new(steps: [first, interrupted], assignment: @assignment)
+    refute state.recovery_eligible?
+    assert_nil state.next_workable
+    state = Ace::Assign::Models::QueueState.new(steps: [first, pending], assignment: @assignment, read_error: "unreadable")
+    refute state.recovery_eligible?
+    assert_equal :stalled, state.assignment_state
+    assert_nil state.next_workable
   end
 
   def test_assignment_state_failed_when_retry_failed_again

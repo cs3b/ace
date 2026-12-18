@@ -85,6 +85,26 @@ module Ace
             assert payload["assignment_status"]["steps"].any? { |s| s["name"] == "extra-check" }
           end
 
+          def test_status_accepts_a_verified_chain_of_failed_retries
+            target = ["--assignment", @assignment_id]
+            %w[010 011].each do |number|
+              run_assign("start", number, *target)
+              run_assign("fail", "--message", "failure #{number}", *target)
+              out, err, = run_assign("retry", number, *target)
+              assert_includes out, "retry of #{number}", err
+            end
+            run_assign("start", "012", *target)
+            run_assign("finish", "012", "--message", "verified", *target)
+
+            out, err, status = run_cli(COWORKER_BIN, "status", "--format", "json")
+            assert status.success?, "#{err}#{out}"
+            snapshot = JSON.parse(out).fetch("assignment_status")
+            assert_equal "completed", snapshot.fetch("state")
+            assert_equal true, snapshot.fetch("complete")
+            assert_equal %w[failed failed done], snapshot.fetch("steps").map { |step| step.fetch("status") }
+            assert_equal [nil, "retry_of:010", "retry_of:011"], snapshot.fetch("steps").map { |step| step["added_by"] }
+          end
+
           def test_missing_config_start_fails_with_specific_error
             File.delete(File.join(@dir, ".ace-local", "coworker", "config.yml"))
             _out, err, status = run_cli(COWORKER_BIN, "start")

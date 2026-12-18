@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-18
+
+### Fixed
+
+- A completed assignment can recover several failed attempts through one successful retry. Coworker follows the recorded `added_by` links, preserves failed rows and refuses success for missing, ambiguous or cyclic links. Requires `ace-assign` 0.74.0 or later.
+
 ## [0.10.1] - 2026-11-16
 
 ### Changed

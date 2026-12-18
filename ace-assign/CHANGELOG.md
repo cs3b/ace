@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Publish the report before completing a step. Repeating a verified finish for the same assignment, step and report body preserves its evidence and completes only eligible ancestors.
 - Block redispatch on interrupted or unverifiable evidence. Keep unreadable assignments visible as stalled during discovery without blocking healthy assignments.
-- Keep retries inside the original parent, preserve failed attempts and distinguish unresolved failures from successful retries in status and fork completion.
+- Retry the most recent failed attempt within the same parent. A verified final report resolves the chain in status and fork completion while preserving each failure.
+- Keep unnumbered pending scratch files visible in status and exclude them from dispatch. Interrupted finishes block managed recovery.
 
 ### Added
 

@@ -52,25 +52,25 @@ module Ace
           recovery
         end
 
-        # Deterministic completion verdict: complete only when the assignment
-        # state is completed, the plan is non-empty, and every step is done —
-        # or its recorded failure was recovered by a done linked retry (the
-        # failed row itself stays failed for history). Empty plans, pending
-        # or active steps, and failures without a done linked retry are not
-        # complete.
+        # Only the assignment owner can declare completion. Verify that
+        # each failed row belongs to a retry chain ending in a done step.
         def completion_verdict
           return :incomplete if state != "completed" || steps.empty?
-          return :complete if steps.all? { |s| s.done? || recovered_numbers.include?(s.number) }
+          return :incomplete unless steps.all? { |s| s.done? || s.status == "failed" }
 
-          :incomplete
+          unresolved_failure_count == 0 ? :complete : :incomplete
         end
 
         def incomplete_reasons
           reasons = []
           reasons << "assignment state is '#{state}' (not completed)" if state != "completed"
           reasons << "assignment plan is empty" if steps.empty?
-          unrecovered = steps.count { |s| s.status == "failed" && !recovered_numbers.include?(s.number) }
-          reasons << "#{unrecovered} failed step(s)" if unrecovered.positive?
+          unrecovered = unresolved_failure_count
+          if unrecovered.nil?
+            reasons << "invalid retry chain"
+          elsif unrecovered.positive?
+            reasons << "#{unrecovered} failed step(s)"
+          end
           pending = steps.count { |s| s.status == "pending" }
           active = steps.count { |s| s.status == "active" }
           reasons << "#{pending} pending step(s)" if pending.positive?
@@ -87,10 +87,21 @@ module Ace
 
         private
 
-        # Numbers of failed steps that have a done linked retry in this
-        # snapshot (the owner's own recovered-success linkage).
-        def recovered_numbers
-          steps.select { |s| s.done? && s.retry_of }.map(&:retry_of)
+        # Consume each failed predecessor at most once. A missing entry
+        # means the reference is absent, cyclic or claimed by two retries.
+        def unresolved_failure_count
+          attempts = steps.to_h { |step| [step.number.to_s, step] }
+          return nil if attempts.size != steps.size || attempts.key?("")
+
+          steps.each do |step|
+            next unless step.done?
+
+            while (number = step.retry_of)
+              step = attempts.delete(number)
+              return nil unless step&.status == "failed"
+            end
+          end
+          attempts.values.count { |step| step.status == "failed" }
         end
       end
     end

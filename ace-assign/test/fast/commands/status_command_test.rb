@@ -560,13 +560,15 @@ class StatusCommandTest < AceAssignTestCase
       executor.fail("timeout")
       options = {cache_base: cache, format: "json", assignment: assignment.id}
       failed = JSON.parse(capture_status_command(**options).first)
-      assert_equal "completed", failed.dig("assignment", "state")
+      assert_equal "failed", failed.dig("assignment", "state")
       assert_equal ["010"], failed["unresolved_failures"]
 
       executor.retry_step("010")
       executor.start_step
       executor.finish_step(report_content: "Verified")
       resolved = JSON.parse(capture_status_command(**options).first)
+      assert_equal "completed", resolved.dig("assignment", "state")
+      assert_equal "retry_of:010", resolved["steps"].last["added_by"]
       assert_equal "010", resolved["steps"].last["retry_of"]
       assert_empty resolved["unresolved_failures"]
       assert_equal %w[failed done], resolved["steps"].map { |step| step["status"] }
