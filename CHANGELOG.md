@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **ace-bundle 0.46.0 and ace-assign 0.74.1** support opt-in module maps, selection previews and targeted onboarding (#324, stage 1). Existing projects retain the full preset until they adopt a map.
+
 ### Fixed
 - **ace-overseer v0.31.6**: prove eyes readiness during an active turn for binding-only (ace-wake 0.6.0) sessions — work-on/process-reports no longer refuse delegation from inside the coordinator's own turn (8yp.t.isu, PR #97).
 - **ace-assign v0.73.5**: allow downstream pending work in recovery eligibility — a failed assignment with a pending linked retry stays recovery-eligible when every other pending step sorts strictly after the first pending linked retry in canonical Atoms::StepSorter order (PR91, merged via bbc175f1b); nil-numbered pending step strays excluded from retry-boundary comparison.

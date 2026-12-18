@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.74.1] - 2026-12-18
+
+### Changed
+
+- Require `ace-bundle ~> 0.46.0` so assignments can use the project map through the updated onboarding workflow. Existing named presets remain available.
+
 ## [0.74.0] - 2026-12-18
 
 ### Fixed
