@@ -189,10 +189,32 @@ ace-assign status --assignment abc123
 ace-assign finish 020 --message report.md --assignment abc123
 ```
 
-### Recovery from failure
+### Recover an interrupted finish
 
-Keep the failed step intact; add a retry or a fix step, then continue. Do not
-delete steps to hide a failure.
+Use the original assignment ID and exact step number. Check worker ownership,
+the step, its report and any linked attempts. Verify the last effect at its
+source, such as a remote object and revision. A timeout, report or stale PID
+alone cannot tell you whether an external action succeeded. If another worker
+may be running or the outcome is uncertain, stop before taking over.
+
+- A report is published before its step becomes done. If interrupted between
+  writes, status identifies the unfinished step and withholds new instructions.
+  After verification, repeat only the local completion with the original report
+  body, for example `ace-assign finish 020 --assignment abc123 --message report.md`.
+  Use the original message or body file without generated YAML. The command
+  checks the exact attempt and preserves the report. Never repeat the external
+  action to reconstruct a lost reply.
+- If the step is done and its parent still awaits automatic completion, repeat
+  that same child finish. Only ancestors whose children are resolved can close.
+  A second identical finish leaves completed records unchanged.
+- Missing, unreadable or mismatched evidence stops the scan. Inspect the
+  original files and recover trustworthy evidence before proceeding. A new
+  assignment or a retry would conceal the ambiguity.
+- A completed queue can contain failures. In `status --format json`, check
+  `interrupted_steps` and `unresolved_failures` alongside the assignment state.
+  A successful linked retry clears the unresolved failure and preserves the
+  failed attempt. Verify the actual result separately. If a retry already
+  exists, inspect it instead of creating a second attempt for the same failure.
 
 Aggregate states and managed recovery: a terminal aggregate containing failed
 steps reports `failed`, never `completed` (so it also stays visible in `list`

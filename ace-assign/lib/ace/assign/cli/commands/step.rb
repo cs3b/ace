@@ -19,6 +19,7 @@ module Ace
           def call(step: nil, **options)
             target = resolve_assignment_target(options)
             view = resolve_assignment_view(target)
+            view.scoped_state.check_recovery!
             inspected = resolve_step(view, step, target)
 
             return if options[:quiet]
