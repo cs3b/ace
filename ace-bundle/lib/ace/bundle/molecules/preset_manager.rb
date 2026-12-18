@@ -10,23 +10,31 @@ module Ace
     module Molecules
       # Manages context presets from markdown files in .ace/bundle/presets/
       class PresetManager
-        attr_reader :presets, :used_source_files
+        attr_reader :used_source_files
 
-        def initialize(&normalize_bundle)
+        # Direct callers and review sessions snapshot all presets at construction.
+        # Ordinary bundle loads only need the selected preset and its dependencies.
+        def initialize(lazy: false, &normalize_bundle)
           @normalize_bundle = normalize_bundle
           @section_validator = Atoms::SectionValidator.new
           @source_snapshots = {}
-          @presets = load_presets
-          @preset_cache = {}  # Cache for composed presets during single execution
           @used_source_files = []
+          @start_path = Dir.pwd
+          presets unless lazy
+        end
+
+        def presets
+          discover_presets
+          @unread.keys.each { |name| lookup(name) }
+          @presets
         end
 
         def list_presets
-          @presets.values.map(&:dup)
+          presets.values.map(&:dup)
         end
 
         def get_preset(name)
-          preset = @presets[name.to_s]
+          preset = lookup(name.to_s)
           @used_source_files << preset[:source_file] if preset && preset[:source_file]
           preset&.dup
         end
@@ -38,7 +46,7 @@ module Ace
         end
 
         def preset_exists?(name)
-          @presets.key?(name.to_s)
+          !lookup(name.to_s).nil?
         end
 
         # Load a preset with composition support
@@ -250,25 +258,24 @@ module Ace
           merged
         end
 
-        def load_presets
-          presets = {}
+        def discover_presets
+          return if @presets
 
-          # Use ace-config VirtualConfigResolver to find all context/*.md files
-          resolver = Ace::Support::Config.virtual_resolver
+          resolver = Ace::Support::Config.virtual_resolver(start_path: @start_path)
+          @unread = resolver.glob("bundle/presets/*.md").values.to_h { |path| [File.basename(path, ".md"), path] }
+          # Reserve discovery order even if the last preset is requested first.
+          @presets = @unread.transform_values { nil }
+        end
 
-          # Get all bundle/presets/*.md files from virtual map
-          resolver.glob("bundle/presets/*.md").each do |relative_path, absolute_path|
-            name = File.basename(absolute_path, ".md")
-            preset_data = load_preset_from_file(absolute_path)
+        def lookup(name)
+          discover_presets
+          file = @unread.delete(name)
+          return @presets[name] unless file
 
-            if preset_data
-              preset_data[:name] = name
-              preset_data[:source_file] = absolute_path
-              presets[name] = preset_data
-            end
-          end
+          data = load_preset_from_file(file)
+          return @presets.delete(name) unless data
 
-          presets
+          @presets[name] = data.merge(name: name, source_file: file)
         end
 
         def load_preset_from_file(file)
