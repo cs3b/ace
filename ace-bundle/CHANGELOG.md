@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog][1], and this project adheres to [Seman
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-18
+
+### Added
+
+- Use `--onboard` for the required project sources and module directory. Projects opt in with `.ace/bundle/context.yml` and keep the existing `project` preset when no map exists.
+- Preview ownership, contract consumers, duplicate sources and known sizes with `--preview`. Select modules and views before expanding sections with `--module`, `--changed` and `--view`.
+
+### Changed
+
+- Ordinary loads read only the requested presets and their composition dependencies. Review mode still snapshots preset sources.
+
 ## [0.45.2] - 2026-12-18
 
 ### Fixed
