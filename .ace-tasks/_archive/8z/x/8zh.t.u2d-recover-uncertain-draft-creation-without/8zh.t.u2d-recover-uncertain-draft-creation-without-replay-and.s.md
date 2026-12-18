@@ -61,8 +61,12 @@ Restoring it returned the matching draft. The tests simulate timing and
 transport failures. Post-write verification detects a race and cannot undo it.
 
 Executed `ace-test all` for ace-git (618 cases) and ace-git-github (103).
-The shared ready assertion failed against the former GitHub fixture and
-passed against Forgejo without a provider change (197 cases across its suite).
+The shared ready receipt assertion failed against the former GitHub fixture
+and originally passed against Forgejo without a provider change (197 cases).
+Independent review then found a difference on invalid input. A new shared
+test reproduced a Forgejo read on a short SHA. Both providers now reject it
+before any read. The new contract case brings the GitHub and Forgejo suite
+counts to 104 and 198 respectively.
 The helper package had one skipped Git mock fixture among 105 cases. Loading
 the ACE core dependency explicitly and running all 105 in direct mode passed
 without skips.

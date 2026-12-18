@@ -240,7 +240,7 @@ module Ace
             return provider.ready_pull_request(number: reference.number, expected_head: expected_head)
           end
           if base_ref.to_s.strip.empty? || !expected_base.to_s.match?(/\A[0-9a-f]{40}\z/)
-            raise ArgumentError, "Supply --base and a full --expected-base SHA together"
+            raise ArgumentError, "Supply --base and an --expected-base SHA of 40 lowercase hexadecimal digits together"
           end
           unless provider.respond_to?(:ready_pull_request_at_base)
             raise ProviderUnsupportedCapabilityError, "#{server.name} cannot verify the reviewed base before ready"
@@ -305,7 +305,7 @@ module Ace
           head_repository_url ||= server.url
           unless expected_head.to_s.match?(/\A[0-9a-f]{40}\z/) &&
               [head_ref, base_ref, head_repository_url].all? { |s| !s.to_s.strip.empty? }
-            raise ArgumentError, "Draft recovery requires both refs, the source repository and a full head SHA"
+            raise ArgumentError, "Draft recovery requires both refs, the source repository and a head SHA of 40 lowercase hexadecimal digits"
           end
 
           3.times do |attempt|

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reject malformed ready head or base SHAs with `ArgumentError` before contacting GitHub. Supply 40 lowercase hexadecimal digits for each commit.
 - Require complete repository, branch, revision and draft evidence for draft creation. Reject capped lookups and existing PRs with a different draft state.
 - Verify the head and base on both sides of a ready transition. Skip the write for an already-ready match and report an unconfirmed outcome when the result changes or remains a draft.
 

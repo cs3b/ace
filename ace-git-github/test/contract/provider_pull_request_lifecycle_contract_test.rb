@@ -78,7 +78,10 @@ class GithubProviderPullRequestLifecycleContractTest < AceGitGithubTestCase
 
   def test_ready_checks_reviewed_head_and_base_before_writing
     provider = build_provider(sequence)
-    assert_raises(ArgumentError) { provider.ready_pull_request(number: 25, expected_head: SHA[0, 7]) }
+    valid = {number: 25, expected_head: SHA, base_ref: "main", expected_base: BASE}
+    [{expected_head: SHA[0, 7]}, {expected_base: BASE[0, 7]}, {base_ref: nil}, {expected_base: nil}].each do |change|
+      assert_raises(ArgumentError) { provider.ready_pull_request_at_base(**valid.merge(change)) }
+    end
     assert_empty @calls
 
     [snapshot("baseRefOid" => SHA), snapshot("baseRefName" => "elsewhere"),

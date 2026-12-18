@@ -631,6 +631,10 @@ module Ace
         #
         # @return [ProviderMutationReceipt] operation :ready
         def ready_pull_request(number:, expected_head:)
+          unless expected_head.is_a?(String) && expected_head.match?(/\A[0-9a-f]{40}\z/)
+            raise ArgumentError, "Head SHA must contain 40 lowercase hexadecimal digits"
+          end
+
           number = request_number!(number)
           pr = verify_expected_head!(pull_request(number: number), expected_head)
           unless pr.state == :open
