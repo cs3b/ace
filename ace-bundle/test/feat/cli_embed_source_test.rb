@@ -124,6 +124,86 @@ class CLIEmbedSourceTest < AceTestCase
     end
   end
 
+  def test_task_section_combines_its_own_files_and_the_referenced_preset
+    FileUtils.mkdir_p(".ace/bundle/presets")
+    File.write(".ace/bundle/presets/detail.md", "---\nbundle:\n  files: [extra.md]\n---\nPreset notes")
+    File.write("extra.md", "Additional source")
+    spec = <<~SPEC
+      ---
+      bundle:
+        sections:
+          evidence:
+            presets: [detail]
+            files: [sample.md]
+      ---
+      # Use the evidence
+    SPEC
+    result = load_task(spec)
+    assert_nil result.metadata[:error]
+    assert_includes result.content, "Sample file content"
+    assert_includes result.content, "Additional source"
+    assert_includes result.content, "Preset notes"
+    File.unlink("extra.md")
+    assert_includes load_task(spec).metadata[:error], "extra.md"
+  end
+
+  def test_task_normalizes_each_preset_before_merging_sources
+    FileUtils.mkdir_p(".ace/bundle/presets")
+    File.write(".ace/bundle/presets/detail.md", "---\nbundle:\n  sources: [{file: extra.md}]\n---\nDetail")
+    File.write(".ace/bundle/presets/outer.md", "---\nbundle:\n  sources: [{preset: detail}, sample.md]\n---\nOuter")
+    File.write("extra.md", "Additional source")
+    spec = "---\nbundle:\n  presets: [outer]\n---\n# Source"
+    result = load_task(spec)
+    assert_nil result.metadata[:error]
+    assert_includes result.content, "Sample file content"
+    assert_includes result.content, "Additional source"
+    File.unlink("extra.md")
+    assert_includes load_task(spec).metadata[:error], "extra.md"
+    invalid = load_task("---\nbundle:\n  sources: [{path: ignored.md}]\n---\n# Source")
+    assert_includes invalid.metadata[:error], "sources[0]"
+  end
+
+  def test_structured_task_output_preserves_mixed_section_inputs
+    require "rexml/document"
+    spec = <<~SPEC
+      ---
+      id: 8pp.t.083
+      bundle:
+        sections:
+          evidence:
+            files: [./sample.md]
+            commands: [check-source]
+            content: Section instructions
+      ---
+      # Use the evidence
+    SPEC
+    %w[json yaml xml].each do |format|
+      loader = Ace::Bundle::Organisms::BundleLoader.new(format: format)
+      Ace::Core::Atoms::CommandExecutor.stub(:execute, {success: true, stdout: "Verified evidence"}) do
+        result = load_task(spec, loader: loader)
+        assert_nil result.metadata[:error]
+        if format == "xml"
+          doc = REXML::Document.new(result.content)
+          files = doc.get_elements("/context/files/file/content").map(&:text)
+          output = doc.elements["/context/commands/command/output"].text
+        else
+          doc = (format == "json") ? JSON.parse(result.content) : YAML.safe_load(result.content)
+          files = doc.fetch("files").map { |file| file.fetch("content") }
+          output = doc.fetch("commands").first.fetch("output")
+        end
+        assert_includes files.join, spec
+        assert_includes files.join, "Section instructions"
+        assert_includes files, "Sample file content"
+        assert_equal "Verified evidence", output
+      end
+    end
+  end
+
+  def test_task_accepts_the_same_timestamp_as_the_task_parser
+    spec = "---\nid: 8pp.t.083\ncreated_at: 2026-10-12 12:34:56\n---\n# Source\n"
+    assert_equal spec, load_task(spec).content
+  end
+
   def test_short_flag_enables_embedding
     # -e flag is equivalent to embed_source: true option
     output = load_context(@prompt_path, embed_source: true)

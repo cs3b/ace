@@ -5,6 +5,7 @@ require "open3"
 require "rubygems/installer"
 require "rubygems/package"
 require "timeout"
+require "ace/core/atoms/process_terminator"
 
 # Install the actual runtime closure outside Bundler, without a network or host GEM_PATH.
 class InstalledTaskConsumer
@@ -27,9 +28,13 @@ class InstalledTaskConsumer
       "ACE_TOOLCHAIN" => "installed", "PATH" => "#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin",
       "LANG" => "en_US.UTF-8"
     }
-    Timeout.timeout(30) do
-      Open3.capture2e(clean.merge(env), File.join(gems, "bin", command), *args,
-        chdir: project, unsetenv_others: true)
+    Open3.popen2e(clean.merge(env), File.join(gems, "bin", command), *args,
+      chdir: project, unsetenv_others: true, pgroup: true) do |stdin, output, waiter|
+      stdin.close
+      Timeout.timeout(30) { [output.read, waiter.value] }
+    rescue Timeout::Error
+      Ace::Core::Atoms::ProcessTerminator.terminate(-waiter.pid)
+      raise
     end
   end
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Use `ace-task show --require-unique` to reject ambiguous task references and conflicting specification IDs in automation.
+
 ## [0.41.1] - 2026-11-10
 
 ### Fixed

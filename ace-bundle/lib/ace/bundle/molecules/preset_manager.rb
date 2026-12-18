@@ -12,7 +12,8 @@ module Ace
       class PresetManager
         attr_reader :presets, :used_source_files
 
-        def initialize
+        def initialize(&normalize_bundle)
+          @normalize_bundle = normalize_bundle
           @section_validator = Atoms::SectionValidator.new
           @source_snapshots = {}
           @presets = load_presets
@@ -63,6 +64,9 @@ module Ace
 
           # Mark this preset as visited
           new_visited = visited.dup.add(name)
+
+          # Expand source references before composition can overwrite them.
+          preset[:bundle] = @normalize_bundle.call(preset[:bundle]) if @normalize_bundle
 
           # Extract preset references
           preset_refs = Atoms::PresetValidator.extract_preset_references(preset)

@@ -3,6 +3,7 @@
 require "shellwords"
 require "open3"
 require "timeout"
+require "ace/core/atoms/process_terminator"
 require_relative "../molecules/config_loader"
 
 module Ace
@@ -27,9 +28,16 @@ module Ace
             1
           end
 
-          def capture_path(uri_string)
+          def capture_path(uri_string, timeout: 10)
             command = command_for(uri_string, {})
-            stdout, status = Timeout.timeout(10) { Open3.capture2(*invocation(command)) }
+            stdout, status = Open3.popen2(*invocation(command), pgroup: true) do |stdin, output, waiter|
+              stdin.close
+              Timeout.timeout(timeout) { [output.read, waiter.value] }
+            rescue Timeout::Error
+              # Stop only the process group created for this invocation.
+              Ace::Core::Atoms::ProcessTerminator.terminate(-waiter.pid)
+              raise
+            end
             return nil unless status.success?
 
             path = stdout.strip
@@ -61,8 +69,15 @@ module Ace
               raise ArgumentError, "Protocol #{protocol} missing command_template"
             end
 
-            if protocol == "task" && (reference.empty? || reference.start_with?("-"))
-              raise ArgumentError, "Invalid task reference: #{reference.inspect}"
+            if protocol == "task"
+              if reference.empty? || reference.start_with?("-") || reference.match?(/\s/)
+                raise ArgumentError, "Invalid task reference: #{reference.inspect}"
+              end
+              %i[content tree].each do |option|
+                if options[option] && protocol_config.dig("capabilities", "supports_#{option}") == false
+                  raise ArgumentError, "task:// returns a path. Use ace-task show #{reference} --#{option} instead."
+                end
+              end
             end
 
             build_command(command_template, reference, options, protocol_config)
@@ -119,14 +134,17 @@ module Ace
           def invocation(command_parts)
             toolchain = Ace::Support::Cli::Toolchain
             name, *args = command_parts
-            # A Bundler-selected ace-task must not fall through to a global
-            # launcher when the project does not have a binstub.
-            executable = if name == "ace-task" && !toolchain.installed? && ENV["BUNDLE_GEMFILE"]
-              Gem.bin_path(name, name)
-            else
-              toolchain.executable(name)
+            env = toolchain.child_environment
+            if name == "ace-task" && !toolchain.installed? && ENV["BUNDLE_GEMFILE"]
+              # Run inside the selected bundle even if RUBYOPT was cleared.
+              root = File.dirname(File.expand_path(ENV.fetch("BUNDLE_GEMFILE")))
+              binstub = toolchain.executable(name, project_root: root)
+              return [env, binstub, *args] unless binstub == name
+
+              return [env, Gem.ruby, "-rbundler/setup", Gem.bin_path(name, name), *args]
             end
-            [toolchain.child_environment, executable, *args]
+
+            [env, toolchain.executable(name), *args]
           rescue Gem::Exception, Gem::LoadError => e
             raise Ace::Support::Cli::Toolchain::Error, "Unavailable command #{name}: #{e.message}"
           end

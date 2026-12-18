@@ -116,6 +116,8 @@ class ShowCommandTest < AceTaskTestCase
       Ace::Task::TaskCLI.start(["show", "8pp.t.q7w.a", "--require-unique"])
     end
     assert_includes error.message, "Ambiguous task"
+    assert_includes error.message, "a-one"
+    assert_includes error.message, "a-two"
   end
 
   def test_show_not_found_raises_error

@@ -16,7 +16,7 @@ module Ace
         # @param config [Hash] configuration hash containing sections
         # @param preset_manager [PresetManager] preset manager for loading referenced presets
         # @return [Hash] processed sections hash
-        def process_sections(config, preset_manager = nil)
+        def process_sections(config, preset_manager = nil, &)
           sections_config = extract_sections_config(config)
           return {} if sections_config.nil? || sections_config.empty?
 
@@ -29,7 +29,7 @@ module Ace
 
           # Process preset references within sections if preset manager is available
           if preset_manager
-            process_section_presets(processed_sections, preset_manager)
+            process_section_presets(processed_sections, preset_manager, &)
           end
         end
 
@@ -95,7 +95,7 @@ module Ace
         # @param sections [Hash] sections hash
         # @param preset_manager [PresetManager] preset manager for loading referenced presets
         # @return [Hash] sections with preset content merged in
-        def process_section_presets(sections, preset_manager)
+        def process_section_presets(sections, preset_manager, &)
           processed = deep_copy(sections)
 
           processed.each do |section_name, section_data|
@@ -103,7 +103,7 @@ module Ace
             next unless presets&.any?
 
             # Load all referenced presets
-            merged_preset_content = merge_section_presets(presets, preset_manager, section_name)
+            merged_preset_content = merge_section_presets(presets, preset_manager, section_name, &)
 
             # Merge preset content into section
             processed[section_name] = merge_preset_content_into_section(section_data, merged_preset_content)
@@ -128,13 +128,14 @@ module Ace
         # @param preset_manager [PresetManager] preset manager
         # @param section_name [String] section name for error reporting
         # @return [Hash] merged preset content
-        def merge_section_presets(preset_names, preset_manager, section_name)
+        def merge_section_presets(preset_names, preset_manager, section_name, &)
           all_presets = []
           errors = []
 
           preset_names.each do |preset_name|
             preset = preset_manager.load_preset_with_composition(preset_name)
             if preset[:success]
+              yield preset[:body] if block_given? && !preset[:body].to_s.empty?
               all_presets << preset
             else
               errors << "Failed to load preset '#{preset_name}' for section '#{section_name}': #{preset[:error]}"
