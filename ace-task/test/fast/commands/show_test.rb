@@ -85,6 +85,39 @@ class ShowCommandTest < AceTaskTestCase
     assert_match(/Fix Login Bug/, output)
   end
 
+  def test_require_unique_rejects_ambiguous_tasks_and_subtask_parents
+    FileUtils.cp_r(@task_dir, File.join(@tasks_dir, "8pq.t.q7w-another"))
+    ["q7w", "t.q7w", "q7w.a"].each do |ref|
+      error = assert_raises(Ace::Support::Cli::Error) do
+        Ace::Task::TaskCLI.start(["show", ref, "--require-unique", "--path"])
+      end
+      assert_match(/Ambiguous task .*8pp.t.q7w.*8pq.t.q7w/, error.message)
+    end
+    full = capture_io { Ace::Task::TaskCLI.start(["show", "8pp.t.q7w", "--require-unique", "--path"]) }.first
+    assert_includes full, "8pp.t.q7w-fix-login.s.md"
+    FileUtils.cp_r(@task_dir, File.join(@tasks_dir, "8pp.t.q7w-duplicate"))
+    assert_raises(Ace::Support::Cli::Error) do
+      Ace::Task::TaskCLI.start(["show", "8pp.t.q7w", "--require-unique"])
+    end
+  end
+
+  def test_require_unique_rejects_mismatched_metadata_and_duplicate_child_folders
+    path = File.join(@task_dir, "8pp.t.q7w-fix-login.s.md")
+    File.write(path, File.read(path).sub("8pp.t.q7w", "8pq.t.q7w"))
+    error = assert_raises(Ace::Support::Cli::Error) do
+      Ace::Task::TaskCLI.start(["show", "8pp.t.q7w", "--require-unique"])
+    end
+    assert_includes error.message, "mismatched spec ID"
+    %w[a-one a-two].each do |name|
+      FileUtils.mkdir_p(File.join(@task_dir, name))
+      File.write(File.join(@task_dir, name, "8pp.t.q7w.a-child.s.md"), "# Child")
+    end
+    error = assert_raises(Ace::Support::Cli::Error) do
+      Ace::Task::TaskCLI.start(["show", "8pp.t.q7w.a", "--require-unique"])
+    end
+    assert_includes error.message, "Ambiguous task"
+  end
+
   def test_show_not_found_raises_error
     assert_raises(Ace::Support::Cli::Error) do
       capture_io do

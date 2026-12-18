@@ -446,13 +446,27 @@ module Ace
               # Workflow/template frontmatter can include date-only ace-docs fields,
               # so Date remains an explicit safe-load allowance here as well.
               frontmatter = YAML.safe_load(frontmatter_text, aliases: true, permitted_classes: [Symbol, Date]) || {}
+              if @loading_task && !frontmatter.is_a?(Hash)
+                raise Ace::Bundle::Error, "Expected a task frontmatter mapping"
+              end
               frontmatter = {} unless frontmatter.is_a?(Hash)
               # Remove frontmatter from content for processing
               template_content = template_content.sub(/\A---\s*\n.*?\n---\s*\n/m, "")
             rescue Psych::SyntaxError
+              raise if @loading_task
+
               # Invalid YAML, ignore frontmatter
               frontmatter_yaml = nil
             end
+          end
+
+          if @loading_task
+            if original_content.start_with?("---") && !frontmatter_yaml
+              raise Ace::Bundle::Error, "Malformed task frontmatter"
+            end
+            raise Ace::Bundle::Error, "Missing task body" if template_content.strip.empty?
+
+            return task_bundle(path, original_content, frontmatter)
           end
 
           # Check if frontmatter contains config directly (via 'bundle' key or template config keys)
@@ -780,6 +794,7 @@ module Ace
           preset_refs.each do |preset_name|
             preset = @preset_manager.load_preset_with_composition(preset_name)
             if preset[:success]
+              yield preset[:body] if block_given? && !preset[:body].to_s.empty?
               preset_bundle = preset[:bundle]
               preset_bundles << {bundle: preset_bundle}
             else
@@ -977,6 +992,32 @@ module Ace
           # Apply CLI overrides to config (CLI takes precedence)
           config = apply_cli_overrides(config)
 
+          data = collect_template_inputs(config)
+
+          # Format output
+          formatter = Ace::Core::Molecules::OutputFormatter.new(
+            config["format"] || @options[:format] || "markdown-xml"
+          )
+          formatted_content = formatter.format(data)
+
+          # Create bundle with formatted content
+          bundle = Models::BundleData.new(metadata: data[:metadata])
+          bundle.metadata[:errors] = data[:errors] if data[:errors].any?
+          bundle.content = formatted_content
+          bundle.commands = data[:commands]
+          bundle.source_files = data[:files]
+
+          # Store individual files if embed_document_source is true
+          if config["embed_document_source"]
+            data[:files].each do |file_info|
+              bundle.add_file(file_info[:path], file_info[:content])
+            end
+          end
+
+          bundle
+        end
+
+        def collect_template_inputs(config)
           data = {
             files: [],
             commands: [],
@@ -988,12 +1029,12 @@ module Ace
           if config["files"] && config["files"].any?
             # Resolve any protocol references (e.g., wfi://workflow-name)
             source_inputs = resolve_file_inputs(config["files"]) do |file_ref|
-              if @review_safe_mode
+              if required_sources?
                 data[:errors] << "Unresolved file source: #{file_ref}"
               end
             end
             resolved_files = source_inputs.filter_map { |entry| entry[:path] }
-            missing_sources = missing_review_sources(resolved_files, base_dir: @options[:base_dir] || project_root,
+            missing_sources = missing_required_sources(resolved_files, base_dir: @options[:base_dir] || project_root,
               exclude: config["exclude"] || [])
             missing_sources.each do |pattern|
               data[:errors] << "Unmatched required file pattern: #{pattern}"
@@ -1014,7 +1055,7 @@ module Ace
 
           # Process include patterns (similar to files)
           if config["include"] && config["include"].any?
-            if @review_safe_mode
+            if required_sources?
               config["include"].each do |pattern|
                 if Ace::Core::Atoms::GlobExpander.expand_with_exclusions(pattern,
                   base_dir: @options[:base_dir] || project_root,
@@ -1041,7 +1082,7 @@ module Ace
             reject_untrusted_commands!
             timeout = config["timeout"] || @options[:timeout] || 30
             config["commands"].each do |command|
-              cmd_result = @command_executor.execute(command, timeout: timeout, cwd: project_root)
+              cmd_result = execute_bundle_command(command, timeout)
               data[:commands] << {
                 command: command,
                 output: cmd_result[:stdout],
@@ -1067,27 +1108,7 @@ module Ace
             end
           end
 
-          # Format output
-          formatter = Ace::Core::Molecules::OutputFormatter.new(
-            config["format"] || @options[:format] || "markdown-xml"
-          )
-          formatted_content = formatter.format(data)
-
-          # Create bundle with formatted content
-          bundle = Models::BundleData.new(metadata: data[:metadata])
-          bundle.metadata[:errors] = data[:errors] if data[:errors].any?
-          bundle.content = formatted_content
-          bundle.commands = data[:commands]
-          bundle.source_files = data[:files]
-
-          # Store individual files if embed_document_source is true
-          if config["embed_document_source"]
-            data[:files].each do |file_info|
-              bundle.add_file(file_info[:path], file_info[:content])
-            end
-          end
-
-          bundle
+          data
         end
 
         def normalize_bundle_sources(config)
@@ -1271,7 +1292,8 @@ module Ace
           resolved_path = resolve_protocol(protocol_ref, protected_checked: true)
 
           if resolved_path && File.exist?(resolved_path)
-            # Load the resolved file
+            return load_ordinary_task(protocol_ref, resolved_path) if protocol_ref.start_with?("task://")
+
             load_file(resolved_path)
           else
             # Protocol resolution failed - log warning for debugging
@@ -1283,27 +1305,97 @@ module Ace
           end
         end
 
+        # Task loads require both the verbatim specification and every declared
+        # input. Scope strictness to this load, even if a loader is reused.
+        def load_ordinary_task(reference, path)
+          previous = [@loading_task, @options, @template_dir]
+          @loading_task = true
+          @options = @options.merge(compressor: "off")
+          load_template(path)
+        rescue Ace::Bundle::Error, Psych::Exception, SystemCallError => e
+          Models::BundleData.new(metadata: {error: "Failed to load #{reference}: #{e.message}", protocol_ref: reference})
+        ensure
+          @loading_task, @options, @template_dir = previous
+        end
+
+        def task_bundle(path, text, frontmatter)
+          config = frontmatter.fetch("bundle", frontmatter)
+          raise Ace::Bundle::Error, "Expected a task bundle mapping" unless config.is_a?(Hash)
+
+          config = normalize_bundle_sources(config.dup)
+          presets = Array(frontmatter["preset"]) + Array(frontmatter["presets"])
+          presets += Array(config["preset"]) + Array(config["presets"])
+          config["presets"] = presets.uniq
+          preamble = [text]
+          config = process_top_level_presets(config) { |body| preamble << body }
+          %w[files commands include exclude diffs].each do |key|
+            next unless config.key?(key)
+            unless config[key].is_a?(Array) && config[key].all? { |value| value.is_a?(String) && !value.strip.empty? }
+              raise Ace::Bundle::Error, "Expected a list of strings in task bundle #{key}"
+            end
+          end
+          @options = merge_params(config["params"]) if config["params"].is_a?(Hash)
+
+          bundle = Models::BundleData.new(metadata: {source: path, frontmatter: frontmatter})
+          process_base_content(bundle, config, @options)
+          preamble << bundle.content unless bundle.content.empty?
+          inputs = collect_template_inputs(config)
+          bundle.source_files.concat(inputs[:files])
+          bundle.files = inputs[:files].dup
+          bundle.commands = inputs[:commands].dup
+          process_pr_config(bundle, config, @options)
+
+          if @section_processor.has_sections?({"bundle" => config})
+            sections = @section_processor.process_sections({"bundle" => config}, @preset_manager)
+            sections.each do |name, section|
+              process_section_content(bundle, name, section, @options, config)
+              bundle.source_files.concat(Array(section[:_processed_files]))
+              bundle.add_section(name, section)
+            end
+          end
+
+          errors = inputs[:errors] + Array(bundle.metadata[:errors])
+          errors << bundle.metadata[:error] if bundle.metadata[:error]
+          raise Ace::Bundle::Error, errors.join("; ") unless errors.empty?
+
+          bundle.source_files.unshift({path: path, content: text})
+          bundle.metadata = frontmatter.transform_keys(&:to_sym).merge(bundle.metadata)
+          format = config["format"] || @options[:format] || "markdown-xml"
+          render_task_inputs(bundle, inputs, path, preamble.join("\n\n"), format)
+        end
+
+        def render_task_inputs(bundle, inputs, path, source, format)
+          bundle.content = if %w[json yaml xml].include?(format)
+            inputs[:files] = [{path: path, content: source}, *inputs[:files]]
+            Ace::Core::Molecules::OutputFormatter.new(format).format(inputs)
+          elsif inputs.values_at(:files, :commands, :diffs).compact.all?(&:empty?)
+            source
+          else
+            Ace::Core::Molecules::OutputFormatter.new(format).format(inputs.merge(content: source))
+          end
+          bundle.content = Molecules::SectionFormatter.new(format).format_with_sections(bundle) if bundle.has_sections?
+          bundle.metadata[:rendered_format] = format
+          bundle
+        end
+
         def resolve_protocol(protocol_ref, protected_checked: false)
           if !protected_checked && protected_task_text(protocol_ref)
             raise Ace::Bundle::Error, "Captured protected task context must be consumed as text, never a reopened pathname"
           end
           require "ace/support/nav"
           engine = Ace::Support::Nav::Organisms::NavigationEngine.new
-          if @review_safe_mode && engine.cmd_protocol?(protocol_ref.split("://", 2).first)
-            raise Ace::Bundle::Error, "Command protocol sources are forbidden in review prompts"
+          protocol = protocol_ref.split("://", 2).first
+          if engine.cmd_protocol?(protocol)
+            raise Ace::Bundle::Error, "Command protocol sources are forbidden in review prompts" if @review_safe_mode
+
+            path = engine.resolve_cmd_to_path(protocol_ref)
+          else
+            path = engine.resolve(protocol_ref)
           end
-          path = engine.resolve(protocol_ref)
 
           if path && File.exist?(path)
             authorize_protocol_path!(protocol_ref, path)
             return path
-          end
-
-          # Fallback: handle cmd-type protocols (e.g., task://) by capturing command output
-          protocol = protocol_ref.split("://", 2).first
-          if engine.cmd_protocol?(protocol)
-            cmd_path = engine.resolve_cmd_to_path(protocol_ref)
-            return cmd_path if cmd_path && File.exist?(cmd_path)
           end
 
           if @options[:debug]
@@ -1401,13 +1493,13 @@ module Ace
 
           # Resolve any protocol references (e.g., wfi://workflow-name)
           source_inputs = resolve_file_inputs(files) do |file_ref|
-            if @review_safe_mode
+            if required_sources?
               bundle.metadata[:errors] ||= []
               bundle.metadata[:errors] << "Section '#{section_name}': unresolved file source: #{file_ref}"
             end
           end
           resolved_files = source_inputs.filter_map { |entry| entry[:path] }
-          missing_sources = missing_review_sources(resolved_files, base_dir: options[:base_dir] || project_root,
+          missing_sources = missing_required_sources(resolved_files, base_dir: options[:base_dir] || project_root,
             exclude: section_data[:exclude] || section_data["exclude"] || [])
           missing_sources.each do |pattern|
             bundle.metadata[:errors] ||= []
@@ -1441,6 +1533,15 @@ module Ace
           end
         end
 
+        def execute_bundle_command(command, timeout)
+          result = @command_executor.execute(command, timeout: timeout, cwd: project_root)
+          if @loading_task && (!result[:success] || result[:warning])
+            reason = result[:error] || result[:warning] || "exit #{result[:exit_code]}"
+            raise Ace::Bundle::Error, "Required command '#{command}' failed: #{reason}"
+          end
+          result
+        end
+
         # Process commands section content
         def process_commands_section(bundle, section_name, section_data, options, bundle_config = {})
           commands = section_data[:commands] || section_data["commands"] || []
@@ -1452,7 +1553,7 @@ module Ace
           processed_commands = []
 
           commands.each do |command|
-            cmd_result = @command_executor.execute(command, timeout: timeout, cwd: project_root)
+            cmd_result = execute_bundle_command(command, timeout)
             processed_commands << {
               command: command,
               output: cmd_result[:stdout],
@@ -1537,7 +1638,7 @@ module Ace
           has_protocol = base_ref.match?(/^[\w-]+:\/\//)
           has_path_separators = base_ref.match?(/[\/\\]/)
           looks_like_file_ref = has_protocol || has_path_separators ||
-            (@review_safe_mode && base_ref.match?(/\.(?:md|markdown|txt|json|ya?ml)\z/i))
+            (required_sources? && base_ref.match?(/\.(?:md|markdown|txt|json|ya?ml)\z/i))
 
           # Try to resolve as file reference first (handles extension-less files like README, CONTEXT)
           resolved_path = resolve_file_reference(base_ref, protected_checked: true)
@@ -1567,7 +1668,7 @@ module Ace
               bundle.metadata[:base_error] = "Base file not found: #{resolved_path}"
               warn "Warning: Base file not found: #{resolved_path}" if options[:debug]
             end
-            if @review_safe_mode
+            if required_sources?
               bundle.metadata[:errors] ||= []
               bundle.metadata[:errors] << bundle.metadata[:base_error]
             end
@@ -1700,8 +1801,12 @@ module Ace
           @options.merge(params)
         end
 
-        def missing_review_sources(files, base_dir:, exclude:)
-          return [] unless @review_safe_mode
+        def required_sources?
+          @review_safe_mode || @loading_task
+        end
+
+        def missing_required_sources(files, base_dir:, exclude:)
+          return [] unless required_sources?
 
           files.select do |pattern|
             Ace::Core::Atoms::GlobExpander.expand_with_exclusions(pattern,

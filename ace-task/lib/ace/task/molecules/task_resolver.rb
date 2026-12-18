@@ -28,7 +28,6 @@ module Ace
 
         # @param scan_results [Array<ScanResult>] Scan results to resolve against
         def initialize(scan_results)
-          @scan_results = scan_results
           @resolver = Ace::Support::Items::Molecules::ShortcutResolver.new(
             scan_results,
             full_id_length: FULL_ID_LENGTH
@@ -46,24 +45,36 @@ module Ace
 
           cleaned = ref.strip.downcase
 
-          # Check for full subtask reference first: "8pp.t.q7w.a"
-          if (subtask_match = cleaned.match(SUBTASK_REF_PATTERN))
-            return resolve_subtask(subtask_match[1], subtask_match[2])
+          if cleaned.match?(SUBTASK_REF_PATTERN)
+            parts = cleaned.split(".")
+            parent = resolve_primary(parts.take(3).join("."), on_ambiguity)
+            parts.drop(3).each do |char|
+              return nil unless parent
+
+              parent = resolve_subtask(parent, char, on_ambiguity)
+            end
+            return parent
           end
 
-          # Check for short subtask reference: "q7w.a" or "t.q7w.a"
           if (short_sub = cleaned.match(SHORT_SUBTASK_REF_PATTERN))
-            suffix = short_sub[1]
-            subtask_char = short_sub[2]
-            parent_result = @resolver.resolve(suffix)
-            return resolve_subtask(parent_result.id, subtask_char) if parent_result
+            parent = resolve_primary(short_sub[1], on_ambiguity)
+            return parent && resolve_subtask(parent, short_sub[2], on_ambiguity)
           end
 
-          normalized = normalize_ref(cleaned)
-          @resolver.resolve(normalized, on_ambiguity: on_ambiguity)
+          resolve_primary(normalize_ref(cleaned), on_ambiguity)
         end
 
         private
+
+        def resolve_primary(ref, on_ambiguity)
+          if on_ambiguity && ref.length == FULL_ID_LENGTH
+            matches = @resolver.all_matches(ref)
+            on_ambiguity.call(matches) if matches.size > 1
+            return matches.first
+          end
+
+          @resolver.resolve(ref, on_ambiguity: on_ambiguity)
+        end
 
         def normalize_ref(ref)
           # Check for short ref pattern: "t.q7w" → "q7w"
@@ -74,25 +85,10 @@ module Ace
           end
         end
 
-        # Resolve a subtask reference by finding the parent's scan result,
-        # then looking for the subtask folder within that parent's directory.
-        def resolve_subtask(parent_id, subtask_char)
-          parent_result = if parent_id.count(".") >= 3
-            # Nested parent: resolve level by level from the base task.
-            base_id = parent_id.split(".")[0, 3].join(".")
-            nested_chars = parent_id.split(".")[3..]
-            current = resolve_subtask_chain(base_id, nested_chars)
-            return nil unless current
+        def resolve_subtask(parent_result, subtask_char, on_ambiguity)
+          subtask_id = "#{parent_result.id}.#{subtask_char}"
 
-            current
-          else
-            @scan_results.find { |sr| sr.id == parent_id }
-          end
-          return nil unless parent_result
-
-          subtask_id = "#{parent_id}.#{subtask_char}"
-
-          Dir.entries(parent_result.dir_path).sort.each do |entry|
+          matches = Dir.entries(parent_result.dir_path).sort.filter_map do |entry|
             next if entry.start_with?(".")
 
             full_path = File.join(parent_result.dir_path, entry)
@@ -108,7 +104,7 @@ module Ace
             spec_files = Dir.glob(File.join(full_path, "*.s.md"))
             next if spec_files.empty?
 
-            return Ace::Support::Items::Models::ScanResult.new(
+            Ace::Support::Items::Models::ScanResult.new(
               id: subtask_id,
               slug: slug,
               folder_name: entry,
@@ -118,24 +114,8 @@ module Ace
             )
           end
 
-          nil
-        end
-
-        # Walk nested subtask chars from the base task, returning the final
-        # scan result (ids are rebuilt per level exactly like the folders).
-        def resolve_subtask_chain(base_id, nested_chars)
-          current = @scan_results.find { |sr| sr.id == base_id }
-          return nil unless current
-
-          current_id = base_id
-          nested_chars.each do |char|
-            next_level = resolve_subtask(current_id, char)
-            return nil unless next_level
-
-            current = next_level
-            current_id = next_level.id
-          end
-          current
+          on_ambiguity.call(matches) if on_ambiguity && matches.size > 1
+          matches.first
         end
       end
     end

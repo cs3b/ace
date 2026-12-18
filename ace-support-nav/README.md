@@ -30,7 +30,7 @@
 
 **Discover matching resources quickly** - use wildcard and prefix patterns like `ace-nav list 'wfi://*test*'` or `ace-nav resolve prompt://guidelines/` to browse available content across all handbook sources.
 
-**Navigate task specs through the same interface** - use `task://` references (e.g., `ace-nav resolve task://083`) so task lookup shares the same navigation workflow as handbook resources, delegating to [ace-task](../ace-task) under the hood.
+**Find one task spec** with `ace-nav resolve task://083`. The packaged protocol invokes [ace-task](../ace-task) with `show --path --require-unique`. Install a matching version of that gem alongside Nav. If a shortcut matches several tasks, supply the full ID. Installed mode uses the selected RubyGems launcher and ignores local protocol overrides. In development, project protocols take precedence.
 
 **Load resolved content into agent workflows** - pair with [ace-bundle](../ace-bundle) to fetch and embed resources discovered through `ace-nav` into agent context for skills and workflows.
 
