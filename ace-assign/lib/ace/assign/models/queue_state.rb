@@ -309,12 +309,12 @@ module Ace
           scoped.all?(&:complete?)
         end
 
-        # Check whether a subtree has at least one failed step.
+        # Check whether a subtree has an unresolved failed attempt.
         #
         # @param root_number [String] Subtree root step number
         # @return [Boolean] True when any subtree step failed
         def subtree_failed?(root_number)
-          subtree_steps(root_number).any? { |s| s.status == :failed }
+          unresolved_failures.any? { |step| in_subtree?(root_number, step.number) }
         end
 
         # Get the deterministic active target within a subtree.
@@ -401,11 +401,11 @@ module Ace
           return nil if recovery_steps.any?
 
           candidate_steps = scope_root ? subtree_steps(scope_root) : steps
-          candidate_steps
+          workable = candidate_steps
             .select { |s| s.status == :pending }
             .reject { |s| has_incomplete_children?(s.number) && !runnable_delegation_parent?(s, scope_root: scope_root) }
             .reject { |s| hidden_by_active_fork_root?(s.number, scope_root: scope_root) }
-            .first
+          workable.find { |step| step.retry? && unresolved_failures.any? { |failure| failure.number == step.retry_of } } || workable.first
         end
 
         # Get active fork roots in queue order.
