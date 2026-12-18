@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
+### Added
+
+- Verify the reviewed base branch and commit via `ready_pull_request_at_base` with `ace-git` 0.34.0 or later.
+
 ### Changed
 
 - Reject malformed ready head or base SHAs with `ArgumentError` before contacting GitHub. Supply 40 lowercase hexadecimal digits for each commit.
