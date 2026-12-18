@@ -78,7 +78,10 @@ module Ace
           return candidates.first || spec_files.first unless require_unique
 
           if candidates.empty?
-            candidates = spec_files.reject { |f| File.fnmatch?(Atoms::TaskFilePattern::IDEA_PATTERN, File.basename(f)) }
+            candidates = spec_files.reject do |file|
+              name = File.basename(file)
+              File.fnmatch?(Atoms::TaskFilePattern::IDEA_PATTERN, name) || Atoms::TaskFilePattern.extract_id_from_filename(name)
+            end
           end
           if candidates.size > 1
             raise AmbiguousSpecError, "Ambiguous task '#{folder_id}': #{candidates.join(", ")}"
