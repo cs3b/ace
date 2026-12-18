@@ -21,7 +21,7 @@ class InstalledTaskConsumer
     %w[ace-bundle ace-task].each { |name| install(name) }
   end
 
-  def run(command, *args, env: {})
+  def run(command, *args, env: {}, cwd: project)
     clean = {
       "HOME" => File.join(@root, "home"), "TMPDIR" => File.join(@root, "tmp"),
       "GEM_HOME" => gems, "GEM_PATH" => gems, "GEM_SPEC_CACHE" => File.join(@root, "spec-cache"),
@@ -29,7 +29,7 @@ class InstalledTaskConsumer
       "LANG" => "en_US.UTF-8"
     }
     Open3.popen2e(clean.merge(env), File.join(gems, "bin", command), *args,
-      chdir: project, unsetenv_others: true, pgroup: true) do |stdin, output, waiter|
+      chdir: cwd, unsetenv_others: true, pgroup: true) do |stdin, output, waiter|
       stdin.close
       Timeout.timeout(30) { [output.read, waiter.value] }
     rescue Timeout::Error

@@ -34,7 +34,7 @@ module Ace
           @review_allowed_root = options[:allowed_root] || options["allowed_root"] || project_root if @review_safe_mode
           @allowed_protocol_files = []
           @template_dir = nil
-          @preset_manager = Molecules::PresetManager.new do |config|
+          @preset_manager = Molecules::PresetManager.new(lazy: !@review_safe_mode) do |config|
             @loading_task ? normalize_bundle_sources(config) : config
           end
           @section_processor = Molecules::SectionProcessor.new

@@ -29,6 +29,7 @@ module Ace
               Example:        ace-bundle/.ace-defaults/bundle/config.yml
 
               Presets defined in: .ace/bundle/presets/
+              Optional project map: .ace/bundle/context.yml (markdown or json to stdout)
 
             Output:
               By default, output saved to cache and file path printed
@@ -59,6 +60,13 @@ module Ace
 
           # File options
           option :file, type: :array, aliases: %w[-f], desc: "Load context from file (can be used multiple times)"
+
+          # A map is a local, opt-in catalog. Never mix it with task or preset inputs.
+          option :onboard, type: :boolean, desc: "Load the project map or the legacy project preset"
+          option :preview, type: :boolean, desc: "Explain map selection without reading section bodies or running commands"
+          option :module, type: :string, repeat: true, desc: "Select a mapped module by ID (repeatable)"
+          option :changed, type: :string, repeat: true, desc: "Classify a changed project-relative path (repeatable)"
+          option :view, type: :string, desc: "Select a declared view such as ui, architecture, implementation or tests"
 
           # Config options
           option :inspect_config, type: :boolean, desc: "Show merged configuration without loading files"
@@ -103,6 +111,9 @@ module Ace
             end
 
             if options[:list_presets]
+              if context_selection?(options)
+                raise Ace::Support::Cli::Error, "Choose either --list-presets or context selection"
+              end
               presets = Ace::Bundle.list_presets
               Atoms::PresetListFormatter.format(presets).each { |line| puts line }
               return
@@ -154,7 +165,14 @@ module Ace
 
           private
 
+          def context_selection?(options)
+            options.values_at(:onboard, :preview, :module, :changed, :view).any?
+          end
+
           def execute(input, options)
+            if context_selection?(options)
+              return load_context_map(input, options)
+            end
             display_config_summary(options)
             # Process repeatable options and extract mutable values
             presets, files = process_options(options)
@@ -170,17 +188,49 @@ module Ace
               load_auto("default", options)
             end
 
-            # Handle errors
-            if result[:context].metadata[:error]
-              msg = result[:context].metadata[:error]
-              if result[:context].metadata[:errors] && options[:debug]
-                msg = "#{msg}\n#{result[:context].metadata[:errors].join("\n")}"
+            deliver(result[:context], result[:input], options)
+          end
+
+          def deliver(context, input, options)
+            if context.metadata[:error]
+              msg = context.metadata[:error]
+              if context.metadata[:errors] && options[:debug]
+                msg = "#{msg}\n#{context.metadata[:errors].join("\n")}"
               end
               raise Ace::Support::Cli::Error.new(msg)
             end
 
-            # Handle output
-            handle_output(result[:context], result[:input], options)
+            handle_output(context, input, options)
+          end
+
+          def load_context_map(input, options)
+            incompatible = %i[preset file mapping assignment attempt inspect_config embed_source
+              compressor compressor_mode compressor_source_scope]
+            if input || incompatible.any? { |key| options[key] }
+              raise PresetLoadError, "Context selection cannot be combined with other bundle inputs or processing modes"
+            end
+            if options[:preview] && options[:output] && options[:output] != "stdio"
+              raise PresetLoadError, "Preview only supports --output stdio"
+            end
+
+            # A map can execute commands. Its presence cannot establish trust in a directory.
+            finder = Ace::Support::Fs::Molecules::ProjectRootFinder
+            root = finder.new(markers: %w[.git .hg .svn]).find || finder.find_or_current
+            loader = Organisms::ContextBundle.new(root: root, max_size: options[:max_size],
+              timeout: options[:timeout], allow_commands: true)
+            unless loader.configured?
+              if options[:onboard] && options.values_at(:preview, :module, :changed, :view).none?
+                legacy = options.except(:onboard)
+                return deliver(Ace::Bundle.load_preset("project", legacy), "project", legacy)
+              end
+              raise PresetLoadError, "Missing #{Organisms::ContextBundle::MAP}. Select an existing preset explicitly."
+            end
+
+            context = loader.load(modules: Array(options[:module]), paths: Array(options[:changed]),
+              view: options[:view], preview: options[:preview], format: options[:format] || "markdown")
+            handle_output(context, "onboard", options)
+          rescue PresetLoadError, SystemCallError => e
+            raise Ace::Support::Cli::Error, e.message
           end
 
           def process_options(options)

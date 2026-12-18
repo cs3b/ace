@@ -58,6 +58,62 @@ class PresetManagerTest < AceTestCase
     end
   end
 
+  def test_ordinary_workflow_and_preset_loads_read_only_referenced_presets
+    with_temp_dir do
+      directory = File.expand_path(".ace/bundle/presets")
+      FileUtils.mkdir_p(directory)
+      File.write("#{directory}/broken.md", "---\ndescription: [\n---\n")
+      File.write("#{directory}/base.md", "---\nbundle:\n  sections:\n    note:\n      content: Base section\n---\n")
+      File.write("#{directory}/entry.md", "---\nbundle:\n  presets: [base]\n---\n")
+      File.write("onboard.wf.md", "# Onboarding\n")
+      reads = []
+      original = File.method(:read)
+      reader = lambda do |path, *args, **options|
+        reads << File.basename(path) if File.dirname(path) == directory
+        original.call(path, *args, **options)
+      end
+
+      _, warnings = capture_io do
+        File.stub(:read, reader) do
+          loader = Ace::Bundle::Organisms::BundleLoader.new(compressor: "off")
+          loader.stub(:resolve_protocol, File.expand_path("onboard.wf.md")) do
+            assert_includes loader.load_auto("wfi://onboard").content, "Onboarding"
+          end
+          assert_empty reads
+          assert_includes loader.load_auto("missing").metadata[:error], "entry"
+          assert_empty reads
+          assert_includes loader.load_auto("entry").content, "Base section"
+          assert_includes loader.load_auto("base").content, "Base section"
+          assert_equal %w[entry.md base.md], reads
+        end
+      end
+      assert_empty warnings
+    end
+  end
+
+  def test_lazy_lookups_preserve_snapshots_listing_order_and_mutable_catalog
+    with_temp_dir do
+      directory = File.expand_path(".ace/bundle/presets")
+      FileUtils.mkdir_p(directory)
+      File.write("#{directory}/bad.md", "---\ndescription: [\n---\n")
+      File.write("#{directory}/first.md", @preset_content)
+      last = "#{directory}/last.md"
+      File.write(last, @preset_content)
+      manager = Ace::Bundle::Molecules::PresetManager.new(lazy: true)
+      assert manager.preset_exists?(:last)
+      assert_empty manager.used_source_files
+      File.write(last, "changed after parsing")
+      assert manager.get_preset(:last)
+
+      _, warning = capture_io { assert_equal %w[first last], manager.list_presets.map { |item| item[:name] } }
+      assert_includes warning, "Error parsing YAML"
+      assert_equal [{path: last, content: @preset_content}], manager.used_source_snapshots
+      assert_empty capture_io { refute manager.preset_exists?(:bad) }.last
+      manager.presets["injected"] = {name: "injected"}
+      assert_equal "injected", manager.get_preset(:injected)[:name]
+    end
+  end
+
   def test_parses_frontmatter_correctly
     with_temp_dir do
       FileUtils.mkdir_p(".ace/bundle/presets")

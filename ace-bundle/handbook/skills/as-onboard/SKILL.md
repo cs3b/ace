@@ -1,6 +1,6 @@
 ---
 name: as-onboard
-description: Load full project context bundle for onboarding to the codebase
+description: Load required project context, follow the module map when available, or open a named preset
 # bundle: wfi://onboard
 # agent: general-purpose
 user-invocable: true
@@ -8,7 +8,7 @@ allowed-tools:
   - Bash(ace-bundle:*)
   - Read
 argument-hint: [preset]
-last_modified: 2026-01-17
+last_modified: 2026-12-18
 source: ace-bundle
 integration:
   targets:
@@ -21,7 +21,7 @@ integration:
 assign:
   steps:
     - name: onboard
-      description: Load project context and understand the codebase
+      description: Load required project context and locate relevant modules
       prerequisites: []
       produces: [project-context]
       consumes: []
@@ -39,4 +39,4 @@ skill:
     workflow: wfi://onboard
 ---
 
-Load and run `ace-bundle wfi://onboard` in the current project, then follow the loaded workflow as the source of truth and execute it end-to-end instead of only summarizing it.
+Run `ace-bundle wfi://onboard --compressor off --output stdio` with the project's ACE wrapper and follow the workflow. Preserve an explicit preset. Leave the preset unset for automatic onboarding.

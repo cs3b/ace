@@ -21,6 +21,7 @@ end
 
 # Main API
 require_relative "bundle/organisms/bundle_loader"
+require_relative "bundle/organisms/context_bundle"
 require_relative "bundle/molecules/preset_manager"
 require_relative "bundle/molecules/bundle_file_writer"
 
