@@ -34,7 +34,9 @@ module Ace
           @review_allowed_root = options[:allowed_root] || options["allowed_root"] || project_root if @review_safe_mode
           @allowed_protocol_files = []
           @template_dir = nil
-          @preset_manager = Molecules::PresetManager.new
+          @preset_manager = Molecules::PresetManager.new do |config|
+            @loading_task ? normalize_bundle_sources(config) : config
+          end
           @section_processor = Molecules::SectionProcessor.new
           @merger = Molecules::BundleMerger.new
           @file_aggregator = Ace::Core::Molecules::FileAggregator.new(
@@ -445,7 +447,8 @@ module Ace
               require "yaml"
               # Workflow/template frontmatter can include date-only ace-docs fields,
               # so Date remains an explicit safe-load allowance here as well.
-              frontmatter = YAML.safe_load(frontmatter_text, aliases: true, permitted_classes: [Symbol, Date]) || {}
+              permitted = @loading_task ? [Symbol, Date, Time] : [Symbol, Date]
+              frontmatter = YAML.safe_load(frontmatter_text, aliases: true, permitted_classes: permitted) || {}
               if @loading_task && !frontmatter.is_a?(Hash)
                 raise Ace::Bundle::Error, "Expected a task frontmatter mapping"
               end
@@ -1115,12 +1118,23 @@ module Ace
           return config unless config.is_a?(Hash)
 
           sources = config["sources"] || config[:sources]
+          if @loading_task && config.key?("sources")
+            raise Ace::Bundle::Error, "Expected a list in task bundle sources" unless sources.is_a?(Array)
+
+            sources.each_with_index do |entry, index|
+              next if entry.is_a?(String) && !entry.strip.empty?
+              next if entry.is_a?(Hash) && entry.size == 1 && %w[file command preset].include?(entry.keys.first) &&
+                entry.values.first.is_a?(String) && !entry.values.first.strip.empty?
+
+              raise Ace::Bundle::Error, "Invalid task bundle sources[#{index}]"
+            end
+          end
           return config unless sources.is_a?(Array) && sources.any?
 
           normalized = config.dup
-          files = Array(normalized["files"] || normalized[:files])
-          commands = Array(normalized["commands"] || normalized[:commands])
-          presets = Array(normalized["presets"] || normalized[:presets])
+          files = Array(normalized["files"] || normalized[:files]).dup
+          commands = Array(normalized["commands"] || normalized[:commands]).dup
+          presets = Array(normalized["presets"] || normalized[:presets]).dup
 
           sources.each do |source|
             case source
@@ -1346,8 +1360,11 @@ module Ace
           process_pr_config(bundle, config, @options)
 
           if @section_processor.has_sections?({"bundle" => config})
-            sections = @section_processor.process_sections({"bundle" => config}, @preset_manager)
+            sections = @section_processor.process_sections({"bundle" => config}, @preset_manager) { |body| preamble << body }
             sections.each do |name, section|
+              # Composition adds merged string keys after the local symbol keys.
+              # Read the merged values, including files contributed by presets.
+              section = section.transform_keys(&:to_sym)
               process_section_content(bundle, name, section, @options, config)
               bundle.source_files.concat(Array(section[:_processed_files]))
               bundle.add_section(name, section)
@@ -1365,15 +1382,32 @@ module Ace
         end
 
         def render_task_inputs(bundle, inputs, path, source, format)
-          bundle.content = if %w[json yaml xml].include?(format)
-            inputs[:files] = [{path: path, content: source}, *inputs[:files]]
-            Ace::Core::Molecules::OutputFormatter.new(format).format(inputs)
-          elsif inputs.values_at(:files, :commands, :diffs).compact.all?(&:empty?)
-            source
+          formatter = Ace::Core::Molecules::OutputFormatter.new(format)
+          if %w[json yaml xml].include?(format)
+            # The legacy structured formats do not support mixed-type sections.
+            # Flatten every processed record into one valid document.
+            files = inputs[:files].dup
+            diffs = Array(inputs[:diffs]).dup
+            body = [source]
+            bundle.sections.each_value do |section|
+              files.concat(Array(section[:_processed_files]))
+              diffs.concat(Array(section[:_processed_diffs]))
+              body << section[:_processed_content] if section[:_processed_content]
+            end
+            if !diffs.empty? && format != "xml"
+              # JSON and YAML omit the top-level diffs array.
+              body << Ace::Core::Molecules::OutputFormatter.new("markdown").format(diffs: diffs)
+            end
+            files.unshift({path: path, content: body.join("\n\n")})
+            bundle.content = formatter.format(files: files, commands: bundle.commands, diffs: diffs)
           else
-            Ace::Core::Molecules::OutputFormatter.new(format).format(inputs.merge(content: source))
+            bundle.content = if inputs.values_at(:files, :commands, :diffs).compact.all?(&:empty?)
+              source
+            else
+              formatter.format(inputs.merge(content: source))
+            end
+            bundle.content = Molecules::SectionFormatter.new(format).format_with_sections(bundle) if bundle.has_sections?
           end
-          bundle.content = Molecules::SectionFormatter.new(format).format_with_sections(bundle) if bundle.has_sections?
           bundle.metadata[:rendered_format] = format
           bundle
         end

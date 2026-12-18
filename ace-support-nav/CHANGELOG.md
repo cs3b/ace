@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Install the `task://` protocol with Nav. Both direct lookup and captured paths use the selected task executable and reject ambiguous references.
+
 ## [0.28.8] - 2026-10-20
 
 ### Fixed

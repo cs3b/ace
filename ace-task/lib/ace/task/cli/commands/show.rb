@@ -46,7 +46,8 @@ module Ace
             end
             task = if options[:require_unique]
               manager.show(ref) do |matches|
-                raise Ace::Support::Cli::Error.new("Ambiguous task '#{ref}': #{matches.map(&:id).join(", ")}")
+                candidates = matches.map { |match| "#{match.id} (#{match.dir_path})" }
+                raise Ace::Support::Cli::Error.new("Ambiguous task '#{ref}': #{candidates.join(", ")}")
               end
             else
               manager.show(ref)

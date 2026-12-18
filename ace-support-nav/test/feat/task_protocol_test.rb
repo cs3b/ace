@@ -12,12 +12,16 @@ class TaskProtocolIntegrationTest < Minitest::Test
 
   def setup
     @temp_dir = create_temp_ace_directory
+    @home = ENV["HOME"]
+    ENV["HOME"] = File.join(@temp_dir, "home")
+    FileUtils.mkdir_p(ENV["HOME"])
     setup_task_protocol_config
     @original_dir = Dir.pwd
     Dir.chdir(@temp_dir)
   end
 
   def teardown
+    ENV["HOME"] = @home
     Dir.chdir(@original_dir)
     cleanup_temp_directory(@temp_dir)
   end
@@ -73,11 +77,61 @@ class TaskProtocolIntegrationTest < Minitest::Test
           assert_equal 0, Ace::Support::Nav::Organisms::CommandDelegator.new.delegate("task://083")
           assert_equal "show 083 --path --require-unique", File.read("arguments").strip
           engine = Ace::Support::Nav::Organisms::NavigationEngine.new
-          assert_equal "task.s.md", engine.resolve_cmd_to_path("task://083 --root other")
-          assert_equal "show 083 --root other --path --require-unique", File.read("arguments").strip
+          assert_equal "task.s.md", engine.resolve_cmd_to_path("task://084")
+          assert_equal "show 084 --path --require-unique", File.read("arguments").strip
+          _, error = capture_io { assert_nil engine.resolve_cmd_to_path("task://083 --root other") }
+          assert_includes error, "Invalid task reference"
+          assert_equal "show 084 --path --require-unique", File.read("arguments").strip
         end
       end
     end
+  end
+
+  def test_auto_mode_prefers_bundle_binstub_then_explicit_bundler_setup
+    previous = ENV["BUNDLE_GEMFILE"]
+    ENV["BUNDLE_GEMFILE"] = File.join(@temp_dir, "Gemfile")
+    File.unlink(".ace/nav/protocols/task.yml")
+    FileUtils.mkdir_p("bin")
+    File.write("bin/ace-task", "#!/bin/sh\necho project-task\n")
+    File.chmod(0o755, "bin/ace-task")
+    delegator = Ace::Support::Nav::Organisms::CommandDelegator.new
+    assert_equal "project-task", delegator.capture_path("task://083")
+    File.unlink("bin/ace-task")
+    Gem.stub(:bin_path, "/bundle/ace-task") do
+      args = delegator.send(:invocation, %w[ace-task show 083])
+      assert_equal [{}, Gem.ruby, "-rbundler/setup", "/bundle/ace-task", "show", "083"], args
+    end
+  ensure
+    ENV["BUNDLE_GEMFILE"] = previous
+  end
+
+  def test_packaged_protocol_diagnoses_malformed_refs_and_unsupported_options
+    File.unlink(".ace/nav/protocols/task.yml")
+    error = assert_raises(Ace::Support::Cli::Error) { run_cli(["resolve", "task://-x"]) }
+    assert_includes error.message, "Invalid task reference"
+    %w[--tree --content].each do |flag|
+      error = assert_raises(Ace::Support::Cli::Error) { run_cli(["resolve", "task://083", flag]) }
+      assert_includes error.message, "ace-task show 083 #{flag}"
+    end
+  end
+
+  def test_timed_out_capture_reaps_the_selected_child
+    config = {"protocol" => "task", "type" => "cmd", "command_template" => "sleep 5"}
+    File.write(".ace/nav/protocols/task.yml", config.to_yaml)
+    delegator = Ace::Support::Nav::Organisms::CommandDelegator.new
+    terminator = Ace::Core::Atoms::ProcessTerminator
+    terminate = terminator.method(:terminate)
+    group = nil
+    stop = lambda do |pid|
+      group = pid
+      terminate.call(pid)
+    end
+    terminator.stub(:terminate, stop) do
+      _, error = capture_io { assert_nil delegator.capture_path("task://083", timeout: 0.1) }
+      assert_includes error, "timed out"
+    end
+    assert_operator group, :<, 0
+    assert_raises(Errno::ESRCH) { Process.kill(0, -group) }
   end
 
   def test_resolver_rejects_failed_delegation

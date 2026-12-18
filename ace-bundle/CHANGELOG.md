@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog][1], and this project adheres to [Seman
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserve the original specification and required inputs on direct `task://` loads. Missing sources and unsuccessful commands now fail the load with a diagnostic.
+
 ## [0.45.1] - 2026-10-16
 
 ### Changed
