@@ -1,0 +1,7 @@
+# Task driving pane preset (assignment driver)
+# The model is selected through the project role policy (role:assign-executor,
+# Pi zai/glm-5.4 with medium requested; see .ace/llm/config.yml) so the pane
+# startup never pins another provider or model.
+commands:
+  - ace-llm role:assign-executor "/as-assign-drive" --interactive
+focus: true

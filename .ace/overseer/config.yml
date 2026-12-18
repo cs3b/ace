@@ -1,0 +1,19 @@
+# ace-overseer project configuration.
+# Startup model policy (Captain 8zhsjs, 2026-12-18): the overseer start
+# profile runs Pi zai/glm-5.4 with thinking `medium` requested (Pi maps
+# medium to high as the effective level). Executor sessions (worker,
+# reviewer, integrator) are launched from the installed session runtime, not
+# from this file; their nested selections (ace-review, ace-assign fork
+# execution) go through the project roles in .ace/llm/config.yml.
+# Regression coverage: ace-monorepo-e2e/test/fast/project_model_policy_test.rb.
+runtime: herdr
+toolchain: installed
+start:
+  scope: project
+  profile: overseer-default
+  instructions: wfi://overseer/start
+profiles:
+  overseer-default:
+    harness: pi
+    model: zai/glm-5.4
+    thinking: medium

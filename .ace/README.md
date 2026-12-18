@@ -63,11 +63,76 @@ resolver = Ace::Support::Config.create
 config = resolver.resolve_namespace("git", filename: "commit")
 ```
 
+Hashes deep-merge down the cascade; arrays are replaced by the nearer tier
+(`merge_strategy: :replace`), and `llm/providers/*.yml` files are replaced
+wholesale by the nearer tier. A project role list therefore overrides the
+gem-default and user lists completely.
+
 ```bash
 # Example: project override for commit generation
 # .ace/git/commit.yml
 model: "role:commit"
 ```
+
+## Model policy
+
+Captain 8zhsjs (2026-12-18): every ACE role, every nested independent review
+and every startup selection in this project runs **Pi `zai/glm-5.4` with
+thinking `medium` requested** (Pi maps medium to high as the effective
+level). Only. There is no alternate model and no fallback to another
+provider.
+
+The policy lives in versioned project configuration:
+
+| Setting | File | Resolves to |
+|---|---|---|
+| Every `llm.roles.*` role (one candidate each, no chain) | `llm/config.yml` | `pi:zai/glm-5.4:medium` (`@ro` for review/planning, `@yolo` for execution, no preset for utility) |
+| Active providers / fallback | `llm/config.yml` | `providers.active: [pi]`, `fallback.enabled: false` |
+| Pi model list and `pi`/`glm` aliases | `llm/providers/pi.yml` | `zai/glm-5.4` |
+| Reviewer position in every preset, feedback synthesis | `review/config.yml`, `review/presets/*.yml` | `role:review-default`, `role:review-synthesizer` |
+| Overseer start profile | `overseer/config.yml` | `harness: pi`, `model: zai/glm-5.4`, `thinking: medium` |
+| Forked assignment driver | `assign/config.yml` | `role:assign-executor` |
+| tmux work-on-task driver pane | `tmux/panes/work-on-task-driver.yml` | `ace-llm role:assign-executor …` |
+| E2E runner/verifier/reporter | `e2e-runner/config.yml` | `role:e2e-runner`, `role:e2e-verifier`, `role:e2e-reporter` |
+| Commit, prompt enhancement, docs analysis, task doctor/planner | `git/commit.yml`, `prompt-prep/config.yml`, `docs/config.yml`, `task/config.yml` | `role:commit`, `role:prompt-enhance`, `role:docs-analysis`, `role:doctor`, `role:planner` |
+
+Nested selections (an `ace-review` round spawned by a reviewer session, the
+feedback synthesis, an `ace-assign fork-run` driver, a tmux pane) resolve
+through the same roles at invocation time, so they inherit the policy even
+when the calling session was started differently. Role names that other
+packages still reference (`review-codex`, `review-astra`, `review-claude`,
+`review-gemini`, `e2e-executor`, the `_utility`/`_assign-worker` anchors)
+point at the same single target: no role name can select another provider.
+A failing Pi call fails the round; it never downgrades.
+
+Not covered by these files (host-owned, outside the project cascade): the
+installed session runtime that starts worker/reviewer/integrator Pi sessions
+(`/etc/lab/ace-lab/install.yml` → `session_runtime`), per-invocation CLI
+flags, and the `ACE_LLM_PROVIDERS_ACTIVE` / `ACE_LLM_FALLBACK_ENABLED`
+environment overrides.
+
+### Readback
+
+Run from any checkout with the installed ACE gems on `GEM_PATH` to see what
+each role and nested selection resolves to (the reviewer runs this
+independently):
+
+```bash
+GEM_HOME="$ACE_GEMSET" GEM_PATH="$ACE_GEMSET" ruby -e '   # ACE_GEMSET = installed bundle/ruby/<version>
+  require "ace/llm"; require "ace/review"
+  parser = Ace::LLM::Molecules::ProviderModelParser.new
+  cfg = Ace::LLM.configuration
+  cfg.roles.each { |name, _| p = parser.parse("role:#{name}"); puts "#{name}: #{p} fallbacks=#{p.role_fallbacks.inspect}" }
+  puts "active=#{cfg.active_provider_names} fallback=#{cfg.get("llm.fallback.enabled")}"
+  Ace::Review::Molecules::PresetManager.new(project_root: Dir.pwd).resolve_preset("code-valid")[:models].each { |m| puts "code-valid: #{m} -> #{parser.parse(m)}" }
+'
+```
+
+Expected: every line resolves to `pi:zai/glm-5.4:medium…` with
+`fallbacks=[]`, `active=["pi"]`, `fallback=false`. The same expectation is
+enforced by `ace-monorepo-e2e/test/fast/project_model_policy_test.rb`
+(`ace-test ace-monorepo-e2e all`), which also plants a conflicting
+`~/.ace/` user tier to prove the project tier wins.
 
 ## Namespace Conventions
 
@@ -131,3 +196,5 @@ bin/ace-test-suite             # root suite configuration
 3. Start minimal; override only what differs from shipped defaults.
 4. Verify changes with a dry-run option where available.
 5. Do not mix namespaces or put task/HITL/assignment state in `.ace/`.
+6. Select models through `llm.roles` only; never pin a provider or model in
+   another namespace (see [Model policy](#model-policy)).

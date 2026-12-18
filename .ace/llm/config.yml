@@ -1,119 +1,84 @@
 # ace-llm configuration file
-# Worker/reviewer policy (Captain, 2026-10-12, supersedes 2026-10-02 reviewer
-# chain): worker default = pi zai/glm-5.3-flash:high; independent reviewer
-# default = pi zai/glm-5.3:high. Codex is NOT a default and NOT a silent
-# fallback — it runs only under an explicit Captain exception (retained
-# explicit-exception presets: review-codex, review-astra). Selection
-# precedence: Captain policy defaults > project launch overrides > explicit
-# Captain exception. Every dispatch receipt records the ACTUAL harness,
-# provider/model (incl. thinking level) and agent/pane/session — a documented
-# default without a matching actual launch violates this policy.
-# gemini is removed everywhere (individual auth tier deprecated Google-side);
-# one astra review per PR via review-astra.
+# Model policy (Captain 8zhsjs, 2026-12-18; supersedes the 2026-10-12
+# worker/reviewer chain and every earlier Astra/Codex pin for active work):
+# every role runs Pi zai/glm-5.4 with thinking `medium` requested (Pi maps
+# medium to high as the effective level). Only.
+#
+# - Each role lists exactly ONE candidate. There is no alternate model and no
+#   cross-provider candidate, so `role:` selection cannot drift to another
+#   provider or model. Role names that other packages still reference
+#   (review-codex, review-astra, review-claude, review-gemini, e2e-executor,
+#   the _utility/_assign-worker anchors) resolve to the same single target.
+# - Provider fallback is disabled: no chain, no retry-to-another-provider.
+#   A failing Pi call fails the round; it never silently downgrades.
+# - `providers.active` is the Pi provider only, so an explicit non-Pi
+#   selector is refused as inactive instead of resolved.
+# - Nested selections inherit this policy: ace-review presets and feedback
+#   synthesis (role:review-default / role:review-synthesizer), ace-assign
+#   fork execution (role:assign-executor), ace-test-runner-e2e and the
+#   tmux work-on-task pane all select through these roles.
+# - Regression coverage: ace-monorepo-e2e/test/fast/project_model_policy_test.rb
+#   resolves every role, the nested review selections and the startup
+#   selections through the installed cascade (including a conflicting
+#   user-tier override). Readback: see .ace/README.md#model-policy.
+#
+# Per-invocation overrides (CLI flags, ACE_LLM_PROVIDERS_ACTIVE,
+# ACE_LLM_FALLBACK_ENABLED) remain the caller's explicit responsibility; they
+# are not part of this versioned policy.
 
 llm:
   providers:
     active:
-      - agy
-      - opencode
       - pi
-      - codex
-      - claude
-      - openrouter
-      - zai
-      - google
   roles:
     # --- Reusable candidate lists ---
     _utility: &utility
-      - pi:zai/glm-5.3-flash:high
-      - agy:gemini-3.8-flash-medium
-      - claude:haiku
+      - pi:zai/glm-5.4:medium
+    _utility-lite: *utility
     _assign-worker: &assign-worker
-      - pi:zai/glm-5.3-flash:high@yolo
-      - agy:gemini-3.8-flash-medium@yolo
-      - claude:sonnet:medium@yolo
+      - pi:zai/glm-5.4:medium@yolo
+    _review: &review
+      - pi:zai/glm-5.4:medium@ro
 
     # --- Diagnostic ---
     doctor:
-      - pi:zai/glm-5.3-flash:high@yolo
-      - agy:gemini-3.8-flash-medium@yolo
-      - claude:haiku:low@yolo
+      - pi:zai/glm-5.4:medium@yolo
 
     # --- Planning ---
-    planner:
-      - pi:zai/glm-5.3:high@ro
-      - claude:opus:high@ro
+    planner: *review
 
-    # --- Review ---
-    # Reviewer default (Captain 2026-10-12): pi zai/glm-5.3:high. Non-codex
-    # fallbacks only; codex requires an explicit Captain exception.
-    review-default:
-      - pi:zai/glm-5.3:high@ro
-      - agy:gemini-3.8-flash-medium@ro
-      - claude:sonnet:medium@ro
-    review-synthesizer:
-      - pi:zai/glm-5.3-flash:high@ro
-      - agy:gemini-3.8-flash-medium@ro
-      - claude:sonnet:medium@ro
-    # EXPLICIT Captain-exception preset — never a default or silent fallback.
-    review-codex:
-      - codex:sol:high@ro
-    # Reserved: the single independent astra review for a PR (one session
-    # per PR), run explicitly by the delivery flow — not wired into presets.
-    review-astra:
-      - codex:astra@ro
+    # --- Review (nested independent review and feedback synthesis) ---
+    review-default: *review
+    review-synthesizer: *review
+    review-codex: *review
+    review-astra: *review
+    review-claude: *review
+    review-gemini: *review
 
     # --- Assignment ---
     assign-executor: *assign-worker
     assign-engineer: *assign-worker
-    assign-orchestrator:
-      - pi:zai/glm-5.3-flash:high@yolo
-      - pi:zai/glm-5.3:high@yolo
-      - claude:opus:medium@yolo
+    assign-orchestrator: *assign-worker
 
     # --- E2E testing ---
-    e2e-runner:
-      - pi:zai/glm-5.3-flash:high@yolo
-      - agy:gemini-3.8-flash-medium@yolo
-      - claude:haiku:low@yolo
-    e2e-verifier:
-      - pi:zai/glm-5.3:high@ro
-      - agy:gemini-3.8-flash-medium@ro
-      - claude:haiku:low@ro
-    e2e-reporter:
-      - pi:zai/glm-5.3-flash:high@ro
-      - agy:gemini-3.8-flash-medium@ro
-      - claude:haiku:low@ro
+    e2e-runner: *assign-worker
+    e2e-executor: *assign-worker
+    e2e-verifier: *review
+    e2e-reporter: *review
 
     # --- Utility ---
     prompt-enhance: *utility
-    commit:
-      - pi:zai/glm-5.3-flash:high
-      - glite
-    # *utility
+    commit: *utility
     docs-analysis: *utility
     compressor: *utility
-    idea-enhance:
-      - pi:zai/glm-5.3-flash:high@ro
-      - agy:gemini-3.8-flash-medium@ro
-      - claude:haiku@ro
+    idea-enhance: *review
 
     # --- Simulation ---
-    sim-primary:
-      - pi:zai/glm-5.3-flash:high@ro
-      - agy:gemini-3.8-flash-medium@ro
-      - claude:haiku@ro
-    sim-synthesis:
-      - pi:zai/glm-5.3:high
-      - claude:opus:medium
+    sim-primary: *review
+    sim-synthesis: *utility
+  # No fallback of any kind: the gem-default chains and retry counts are
+  # irrelevant while disabled and are not repeated here.
   fallback:
-    enabled: true
-    retry_count: 2
-    retry_delay: 1.0
-    max_total_timeout: 60.0
-    chains:
-      glite: [zai:glm-4.7, openai:nano]
-      cco: [codex, pi]
-      codex: [pi]
-    providers:
-      - zai:glm-5
+    enabled: false
+    chains: {}
+    providers: []

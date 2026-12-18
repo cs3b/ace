@@ -32,17 +32,18 @@ cleanup:
 
 # Reporting defaults (suite final report LLM synthesis)
 reporting:
-  # LLM model alias for suite report generation
-  model: "pi:zai/glm-5.3-flash"
+  # LLM model for suite report generation: selected through the project role
+  # policy (Pi zai/glm-5.4, medium requested; see .ace/llm/config.yml)
+  model: "role:e2e-reporter"
   # Timeout in seconds for report generation
   timeout: 60
 
 # Execution defaults
 execution:
-  # Default LLM provider:model for test execution
-  provider: "pi:zai/glm-5.3-flash"
-  runner_provider: "pi:zai/glm-5.3-flash"
-  verifier_provider: "pi:zai/glm-5.3-flash"
+  # LLM provider:model for test execution (role policy, no fallback)
+  provider: "role:e2e-runner"
+  runner_provider: "role:e2e-runner"
+  verifier_provider: "role:e2e-verifier"
   # Timeout per test in seconds
   timeout: 600
   # Number of tests to run in parallel (1 = sequential)
@@ -50,13 +51,9 @@ execution:
 
 # Provider configuration
 providers:
-  # CLI providers use deterministic pipeline execution (runner + verifier)
+  # CLI providers use deterministic pipeline execution (runner + verifier).
+  # Pi only (providers.active in .ace/llm/config.yml).
   cli:
-    - codex
-    - gemini
-    - claude
-    - codexoss
-    - opencode
     - pi
 
 # Test ID format validation

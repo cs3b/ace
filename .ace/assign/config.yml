@@ -20,6 +20,9 @@ workflow_source_paths:
 
   # Fork execution defaults: 
 execution:
-  # format: <provider>:<model>@<preset> 
+  # format: <provider>:<model>@<preset>
+  # Startup selection for a forked driver session goes through the project
+  # role policy (Captain 8zhsjs, .ace/llm/config.yml): Pi zai/glm-5.4 with
+  # medium requested, single candidate, no fallback.
   provider: "role:assign-executor"
   timeout: 1800
