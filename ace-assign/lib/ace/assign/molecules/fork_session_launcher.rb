@@ -306,8 +306,8 @@ module Ace
 
           loop do
             state = scanner.scan(assignment.steps_dir, assignment: assignment)
-            return state if state.subtree_complete?(fork_root)
             raise Error, "Fork session execution failed in the #{fork_root} subtree." if state.subtree_failed?(fork_root)
+            return state if state.subtree_complete?(fork_root)
 
             if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
               raise Error, "Timed out waiting for the fork subtree #{fork_root} to reach a terminal state."

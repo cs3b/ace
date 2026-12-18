@@ -174,6 +174,8 @@ module Ace
               details << "Next: #{next_step.number} #{next_step.name}"
             elsif state.assignment_state == :completed
               details << "Next: complete"
+            elsif state.unresolved_failures.any?
+              details << "Next: resolve failures"
             end
 
             if state.last_done

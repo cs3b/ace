@@ -17,7 +17,7 @@ class InstalledCompletionRecoveryTest < AceAssignTestCase
       FileUtils.mkdir_p([home, @repo])
       @cli = File.join(gems, "bin", "ace-assign")
       assert File.realpath(@cli).start_with?("#{gems}/")
-      @env = {"HOME" => home, "GEM_HOME" => gems, "GEM_PATH" => gems,
+      @env = {"ACE_TOOLCHAIN" => "installed", "HOME" => home, "GEM_HOME" => gems, "GEM_PATH" => gems,
               "PATH" => "#{gems}/bin:#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin"}
       assert system(@env, "git", "init", "-q", chdir: @repo, unsetenv_others: true)
       File.write(File.join(@repo, "job.yml"), <<~YAML)

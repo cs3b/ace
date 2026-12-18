@@ -47,6 +47,7 @@ module Ace
             callback_pane = resolve_callback_pane(options[:callback], resolved_launch_mode)
 
             if state.subtree_complete?(root_step.number)
+              check_failures!(state, root_step.number)
               puts "Subtree #{root_step.number} is already complete." unless options[:quiet]
               return
             end
@@ -94,11 +95,8 @@ module Ace
             refreshed = executor.status
             refreshed_state = refreshed[:state]
 
-            if refreshed_state.subtree_failed?(root_step.number)
-              failed = refreshed_state.subtree_steps(root_step.number).select { |s| s.status == :failed }
-              failed_refs = failed.map { |p| "#{p.number}(#{p.name})" }.join(", ")
-              raise Error, "Fork subtree #{root_step.number} failed: #{failed_refs}"
-            end
+            refreshed_state.check_recovery!
+            check_failures!(refreshed_state, root_step.number)
 
             unless refreshed_state.subtree_complete?(root_step.number)
               active = refreshed_state.current_in_subtree(root_step.number) || refreshed_state.current
@@ -133,6 +131,14 @@ module Ace
           private
 
           attr_reader :launcher
+
+          def check_failures!(state, root)
+            return unless state.subtree_failed?(root)
+
+            failed = state.unresolved_failures.select { |step| state.in_subtree?(root, step.number) }
+            refs = failed.map { |step| "#{step.number}(#{step.name})" }.join(", ")
+            raise Error, "Fork subtree #{root} failed: #{refs}"
+          end
 
           def read_session_metadata(cache_dir, fork_root)
             return nil unless cache_dir
