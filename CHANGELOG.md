@@ -84,6 +84,7 @@ All notable changes to this project will be documented in this file.
 - **ace-task v0.38.0**: Dependency-aware `--sort=smart` for `ace-task list`: ready tasks list first under the existing priority/position ordering, blocked tasks follow in a topological tail by fewest hops to readiness, and dependency cycles render last with a `↺cycle` marker instead of hiding.
 - **ace-git v0.34.0 / ace-git-github v0.6.0**: recover drafts with `pr reconcile` without replaying creation, read descriptions with `pr show --with-body` and verify the reviewed base and head when marking a GitHub PR ready.
 - **ace-task v0.42.0** adds `show --require-unique` to reject ambiguous references and conflicting specification IDs.
+- **ace-assign v0.74.0**: recover interrupted step completion from verified reports, retain linked retry history and expose stalled or unreadable assignments without redispatching their work.
 
 ### Changed
 - **Documentation and handbook surfaces (ace-lab, ace-overseer, ace-hitl, ace-assign, ace-herdr, ace-runtime, ace-hitl-hermes, ace-hitl-contract, ace-review, ace-git, ace-task, ace-git-worktree)**: Unify active READMEs, usage guides, workflow instructions and presets around one file-based flow and the state owners in `docs/lab-flow.md`; mark L2-L10 features as planned/not available yet and remove old journal/authority/queue requirements. Packages whose only changes are documentation or handbook surfaces release in the coordinated L10 wave; packages with runtime changes carry their own version bump in this release.

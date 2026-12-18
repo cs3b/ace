@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-18
+
 ### Fixed
 
 - Publish the report before completing a step. Repeating a verified finish for the same assignment, step and report body preserves its evidence and completes only eligible ancestors.
