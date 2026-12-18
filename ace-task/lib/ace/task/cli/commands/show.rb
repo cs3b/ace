@@ -68,6 +68,8 @@ module Ace
             else
               puts Molecules::TaskDisplayFormatter.format(task, show_content: false)
             end
+          rescue Molecules::TaskLoader::AmbiguousSpecError => e
+            raise Ace::Support::Cli::Error, e.message
           end
         end
       end

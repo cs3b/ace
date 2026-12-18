@@ -120,11 +120,51 @@ class ShowCommandTest < AceTaskTestCase
     assert_includes error.message, "a-two"
   end
 
+  def test_require_unique_rejects_multiple_primary_specs_in_one_folder
+    names = %w[8pp.t.q7w-fix-login.s.md 8pp.t.q7w-second.s.md]
+    FileUtils.cp(File.join(@task_dir, names.first), File.join(@task_dir, names.last))
+    assert_ambiguous_specs("8pp.t.q7w", names)
+    ordinary = capture_io { Ace::Task::TaskCLI.start(["show", "q7w", "--path"]) }.first
+    assert_equal names.first, File.basename(ordinary.strip)
+    File.unlink(File.join(@task_dir, names.last))
+    File.write(File.join(@task_dir, "8pp.t.q7w.a-child.s.md"), "# Child")
+    File.write(File.join(@task_dir, "alternative.s.md"), "# Alternative")
+    unique = capture_io { Ace::Task::TaskCLI.start(["show", "q7w", "--path", "--require-unique"]) }.first
+    assert_equal names.first, File.basename(unique.strip)
+  end
+
+  def test_require_unique_checks_child_specs_and_legacy_fallback
+    child = File.join(@task_dir, "a-child")
+    FileUtils.mkdir_p(child)
+    names = %w[8pp.t.q7w.a-first.s.md 8pp.t.q7w.a-second.s.md]
+    names.each { |name| File.write(File.join(child, name), "# Child") }
+    assert_ambiguous_specs("8pp.t.q7w.a", names)
+    names.each { |name| File.unlink(File.join(child, name)) }
+
+    legacy = %w[a.s.md other.s.md]
+    legacy.each { |name| File.write(File.join(child, name), "# Child") }
+    assert_ambiguous_specs("q7w.a", legacy)
+    File.unlink(File.join(child, legacy.last))
+    File.write(File.join(child, "a.idea.s.md"), "# Idea")
+    output = capture_io { Ace::Task::TaskCLI.start(["show", "q7w.a", "--require-unique", "--path"]) }.first
+    assert_equal "a.s.md", File.basename(output.strip)
+  end
+
   def test_show_not_found_raises_error
     assert_raises(Ace::Support::Cli::Error) do
       capture_io do
         Ace::Task::TaskCLI.start(["show", "xxx"])
       end
     end
+  end
+
+  private
+
+  def assert_ambiguous_specs(ref, names)
+    error = assert_raises(Ace::Support::Cli::Error) do
+      capture_io { Ace::Task::TaskCLI.start(["show", ref, "--require-unique", "--path"]) }
+    end
+    assert_includes error.message, "Ambiguous task"
+    names.each { |name| assert_includes error.message, name }
   end
 end

@@ -145,7 +145,8 @@ module Ace
           loader = Molecules::TaskLoader.new
           loader.load(scan_result.dir_path,
             id: scan_result.id,
-            special_folder: scan_result.special_folder)
+            special_folder: scan_result.special_folder,
+            require_unique: !on_ambiguity.nil?)
         end
 
         # Paths a --git-commit guard must validate for an update: every spec of

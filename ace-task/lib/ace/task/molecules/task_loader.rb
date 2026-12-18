@@ -12,18 +12,20 @@ module Ace
       # Parses the spec file frontmatter and content into a Task model.
       # Detects subtasks from folder co-location.
       class TaskLoader
+        class AmbiguousSpecError < StandardError; end
+
         # Load a task from a directory
         # @param dir_path [String] Path to the task directory
         # @param id [String] Formatted task ID (e.g., "8pp.t.q7w")
         # @param special_folder [String, nil] Special folder name if applicable
         # @param load_subtasks [Boolean] Whether to scan for subtask directories (default: true)
+        # @param require_unique [Boolean] Reject multiple candidate files for the requested ID
         # @return [Models::Task] Loaded task
-        def load(dir_path, id:, special_folder: nil, load_subtasks: true)
-          spec_files = Dir.glob(File.join(dir_path, "*.s.md"))
-          return nil if spec_files.empty?
+        def load(dir_path, id:, special_folder: nil, load_subtasks: true, require_unique: false)
+          spec_files = Dir.glob(File.join(dir_path, Atoms::TaskFilePattern::SPEC_PATTERN))
+          spec_file = select_spec(spec_files, id, require_unique)
+          return nil unless spec_file
 
-          # Find primary spec file matching the folder ID
-          spec_file = find_primary_spec(spec_files, id) || spec_files.first
           content = File.read(spec_file)
 
           # Parse frontmatter
@@ -68,11 +70,20 @@ module Ace
 
         private
 
-        # Find the primary spec file matching the task ID (not a subtask file).
-        def find_primary_spec(spec_files, folder_id)
-          spec_files.find do |f|
+        # Prefer ID-matched specs over legacy names, including short child files like a.s.md.
+        def select_spec(spec_files, folder_id, require_unique)
+          candidates = spec_files.select do |f|
             Atoms::TaskFilePattern.primary_file?(File.basename(f), folder_id)
           end
+          return candidates.first || spec_files.first unless require_unique
+
+          if candidates.empty?
+            candidates = spec_files.reject { |f| File.fnmatch?(Atoms::TaskFilePattern::IDEA_PATTERN, File.basename(f)) }
+          end
+          if candidates.size > 1
+            raise AmbiguousSpecError, "Ambiguous task '#{folder_id}': #{candidates.join(", ")}"
+          end
+          candidates.first
         end
 
         def decode_created_at(id)
