@@ -20,7 +20,8 @@ class InstalledCompletionRecoveryTest < AceAssignTestCase
       @env = {"ACE_TOOLCHAIN" => "installed", "HOME" => home, "GEM_HOME" => gems, "GEM_PATH" => gems,
               "PATH" => "#{gems}/bin:#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin"}
       assert system(@env, "git", "init", "-q", chdir: @repo, unsetenv_others: true)
-      File.write(File.join(@repo, "job.yml"), <<~YAML)
+      FileUtils.mkdir_p(File.join(@repo, "jobs"))
+      File.write(File.join(@repo, "jobs", "job.yml"), <<~YAML)
         assignment:
           name: isolated-recovery
         steps:
@@ -29,7 +30,7 @@ class InstalledCompletionRecoveryTest < AceAssignTestCase
           - name: check
             instructions: Must stay pending.
       YAML
-      invoke("create", "--yaml", "job.yml")
+      invoke("create", "--yaml", "jobs/job.yml")
       id = JSON.parse(invoke("status", "--format", "json")).fetch("assignment").fetch("id")
       target = ["--assignment", id]
       invoke("start", "010", *target)
@@ -55,7 +56,7 @@ class InstalledCompletionRecoveryTest < AceAssignTestCase
       end
       File.delete(report)
       assert_includes invoke("status", *target, success: false), "missing completion report"
-      invoke("create", "--yaml", "job.yml")
+      invoke("create", "--yaml", "jobs/job.yml")
       assert_includes invoke("status"), "unreadable: #{id}"
       rows = JSON.parse(invoke("list", "--format", "json"))
       assert_equal 2, rows.size
