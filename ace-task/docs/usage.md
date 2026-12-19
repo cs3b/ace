@@ -276,6 +276,19 @@ ace-task plan q7w --model gemini:flash-latest
 
 By default, `ace-task plan` uses `role:planner`. Override with `--model` when you need a specific provider/model.
 
+**Model policy refusal.** When the project declares `llm.policy.planning: inline`
+in `.ace/llm/config.yml` (see [ace-llm](../../ace-llm)), the command refuses
+with exit 1 before the task is resolved, before the plan cache is read and
+before any model is selected — no planner subprocess, no provider request:
+
+```
+ace-task plan refused: <project>/.ace/llm/config.yml declares llm.policy.planning: inline —
+same-agent planning; no external planner, no ace-task plan, no model call. ...
+```
+
+Agents then plan inline in their own session (the shipped `task/work` and
+coworker role workflows say so) and read the approved plan the task names.
+
 For automation, prefer `ace-task plan <ref>` (path output) and read the plan file directly.
 For E2E validation, path mode is the recommended contract because it verifies
 real plan artifact creation without depending on inline LLM output rendering.
