@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Use `ace-config modernize` to discover suggestions in the active ACE gems, read them on demand, and remember which revisions the project has considered.
+- Warn about unregistered skills before suggesting a full handbook sync in `ace-config doctor`.
 - Include [Separate local intent from default drift](migrations/baseline.md) in the gem for existing projects.
 
 ## [0.18.4] - 2026-11-10

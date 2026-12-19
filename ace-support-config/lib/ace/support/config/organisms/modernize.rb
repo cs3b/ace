@@ -28,7 +28,8 @@ module Ace
             raise Error, HELP if json && !%w[list status].include?(command)
 
             catalog = Models::ModernizationCatalog.new
-            root = Fs::Molecules::ProjectRootFinder.find_or_current(markers: %w[.git .ace Gemfile])
+            finder = Fs::Molecules::ProjectRootFinder
+            root = finder.find(markers: %w[Gemfile .git]) || finder.find_or_current(markers: %w[.ace])
             state = Models::ModernizationState.new(catalog, root)
 
             case [command, *argv]
@@ -55,12 +56,14 @@ module Ace
               puts catalog.skill
             in ["run", target]
               raise Error, "Specify an interactive ace-llm target." if target.start_with?("-")
+              raise Error, "Install ace-llm in this bundle to start an interactive target." unless catalog.packages.key?("ace-llm")
+
               prompt = "Follow this ACE skill in the current project:\n\n#{catalog.skill}"
               exec(Gem.ruby, Gem.bin_path("ace-llm", "ace-llm"), target, prompt, "--interactive")
             else
               raise Error, HELP
             end
-          rescue Error, ArgumentError, SystemCallError, Psych::Exception, Gem::GemNotFoundException => e
+          rescue Error, ArgumentError, SystemCallError, Psych::Exception, Gem::Exception => e
             warn e.message
             exit 1
           end

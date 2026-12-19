@@ -345,6 +345,16 @@ module Ace
           end
         end
 
+        def test_targeted_install_warns_before_recommending_full_sync
+          snapshot = {"providers" => [{"provider" => "agents", "installed" => 1, "expected" => 0, "extra" => 1}]}
+          Open3.stub(:capture3, ->(*_args) { [JSON.generate(snapshot), "", command_status(true)] }) do
+            result = Organisms::SetupDoctor.new.send(:check_skill_sync)
+            assert_equal "warn", result[:status]
+            assert_includes result[:next_action], "Register or back up"
+            assert_includes result[:next_action], "removes unregistered skills"
+          end
+        end
+
         def test_skill_sync_reports_pass_when_all_provider_projections_are_current
           doctor = Organisms::SetupDoctor.new
           payload = {
