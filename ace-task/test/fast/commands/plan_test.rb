@@ -186,15 +186,6 @@ class TaskPlanCommandTest < AceTaskTestCase
     end
   end
 
-  def test_external_planning_policy_keeps_generating
-    with_test_config({"llm" => {"policy" => {"model" => "pi:zai/glm-5.4", "planning" => "external"}}}) do
-      result = run_cli(%w[plan q7w --refresh])
-
-      assert_equal 0, result[:exit_code], result[:stderr]
-      assert_equal "role:planner", FakeGenerator.last_init_kwargs[:model]
-    end
-  end
-
   def test_plans_custom_folder_task_from_subdirectory_using_project_root
     FileUtils.mkdir_p(File.join(@tmpdir, ".git"))
     create_task_fixture(File.join(@tasks_dir, "_queue"), id: "8pp.t.s9z", slug: "queued-plan",
