@@ -170,6 +170,20 @@ ace-assign fork-run --root 010.01
 ace-assign fork-run --root 010.01 --provider codex:gpt-5 --timeout 900
 ```
 
+**Model policy refusal.** Under a declared project model policy
+(`llm.policy` in `.ace/llm/config.yml`; see [ace-llm](../../ace-llm))
+`fork-run` refuses with exit 1 before any session starts and before the
+subtree is marked active: a provider (step `fork.provider`, `--provider`,
+`execution.provider` or the default) that is not the policy model, an enabled
+fallback, and — under `planning: inline` — a subtree containing a planner step
+(`as-task-plan`, `wfi://task/plan`, a `plan-task` step):
+
+```
+ace-assign fork-run refused: model policy <project>/.ace/llm/config.yml (llm.policy): declares llm.policy.planning: inline — same-agent planning; no external planner, no planner subprocess. Forked subtree 010 contains planner step(s) 010.01 plan-task. Plan inline in the driving session.
+```
+
+The same refusal guards `ForkSessionLauncher` for every launch mode.
+
 ### `ace-assign list`
 
 List assignments. `--all` includes completed ones, `--task` filters by task

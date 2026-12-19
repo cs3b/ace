@@ -3,6 +3,8 @@
 require_relative "../../test_helper"
 
 class ForkRunCommandTest < AceAssignTestCase
+  include Ace::TestSupport::ConfigHelpers
+
   def run_fork_run_command(cache_base:, launcher: nil, **kwargs)
     command = Ace::Assign::CLI::Commands::ForkRun.new(launcher: launcher)
     with_fast_command_executor(command, cache_base: cache_base) do
@@ -1198,4 +1200,87 @@ class ForkRunCommandTest < AceAssignTestCase
       assert_equal %w[010.03 010.02], order
     end
   end
+  # --- Project model policy (Captain 8zhsjs/8zilvs; 8zi.t.m4v) -----------------
+
+  # A fresh document every time: the command under test mutates the mock
+  # configuration (Ace::Assign.config["cache_dir"]).
+  def model_policy_config
+    {"llm" => {"policy" => {"model" => "pi:zai/glm-5.4", "planning" => "inline"},
+      "fallback" => {"enabled" => false}}}
+  end
+
+  # Under inline planning a planner subtree is the forbidden external planner:
+  # fork-run refuses before the subtree is marked active and before any
+  # session is launched.
+  def test_fork_run_refuses_a_planner_subtree_under_inline_planning_before_any_launch
+    with_test_config(model_policy_config) do
+      Ace::Assign.config["execution"] = {"provider" => "pi:zai/glm-5.4:medium@yolo"}
+      with_temp_cache do |cache_dir|
+        steps = [{"name" => "work-on-task", "instructions" => "Implement", "context" => "fork",
+          "sub_steps" => %w[plan-task work-on-task]}]
+        config_path = create_test_config(cache_dir, steps: steps)
+        Ace::Assign.config["cache_dir"] = cache_dir
+        executor = build_fast_executor(cache_base: cache_dir)
+        result = executor.start(config_path)
+        root = result[:state].find_by_number("010")
+        assert_equal :pending, root.status
+        launcher = SpyLauncher.new
+
+        error = assert_raises(Ace::Assign::Error) do
+          run_fork_run_command(cache_base: cache_dir, launcher: launcher, root: "010", assignment: result[:assignment].id)
+        end
+
+        assert_match(/\Aace-assign fork-run refused: model policy .*: declares llm\.policy\.planning: inline — same-agent planning; no external planner, no planner subprocess\. Forked subtree 010 contains planner step\(s\) 010\.01 plan-task\. Plan inline in the driving session\./, error.message)
+        assert_equal 1, error.exit_code
+        assert_empty launcher.calls, "no session is launched"
+        assert_equal "pending", File.read(root.file_path)[/^status: (\w+)$/, 1], "the subtree is not marked active"
+        refute Dir.exist?(File.join(cache_dir, "sessions")), "no session metadata is written"
+        Ace::Assign.reset_config!
+      end
+    end
+  end
+
+  def test_fork_run_refuses_a_non_policy_provider_under_the_policy_before_any_launch
+    with_test_config(model_policy_config) do
+      with_temp_cache do |cache_dir|
+        steps = [{"name" => "work-on-task", "instructions" => "Implement", "context" => "fork",
+          "fork" => {"provider" => "claude:sonnet"}, "sub_steps" => %w[work-on-task]}]
+        config_path = create_test_config(cache_dir, steps: steps)
+        Ace::Assign.config["cache_dir"] = cache_dir
+        executor = build_fast_executor(cache_base: cache_dir)
+        result = executor.start(config_path)
+        root = result[:state].find_by_number("010")
+        launcher = SpyLauncher.new
+
+        error = assert_raises(Ace::Assign::Error) do
+          run_fork_run_command(cache_base: cache_dir, launcher: launcher, root: "010", assignment: result[:assignment].id)
+        end
+
+        assert_match(/\Aace-assign fork-run refused: model policy .*: "claude:sonnet" resolves to "claude:/, error.message)
+        assert_empty launcher.calls
+        assert_equal "pending", File.read(root.file_path)[/^status: (\w+)$/, 1]
+        Ace::Assign.reset_config!
+      end
+    end
+  end
+
+  def test_fork_run_without_a_declared_policy_still_forks_a_planner_subtree
+    with_test_config({}) do
+      with_temp_cache do |cache_dir|
+        steps = [{"name" => "work-on-task", "instructions" => "Implement", "context" => "fork",
+          "sub_steps" => %w[plan-task work-on-task]}]
+        config_path = create_test_config(cache_dir, steps: steps)
+        Ace::Assign.config["cache_dir"] = cache_dir
+        executor = build_fast_executor(cache_base: cache_dir)
+        result = executor.start(config_path)
+
+        output = capture_fork_run_command(cache_base: cache_dir, launcher: DirectSubtreeCompletingLauncher.new(cache_base: cache_dir),
+          root: "010", assignment: result[:assignment].id)
+
+        assert_includes output.first, "Fork subtree 010 completed successfully."
+        Ace::Assign.reset_config!
+      end
+    end
+  end
 end
+

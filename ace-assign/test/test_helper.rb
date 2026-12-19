@@ -8,6 +8,17 @@
 ENV["PROJECT_ROOT_PATH"] = File.expand_path("../..", __dir__)
 
 $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
+
+# Sibling sources this package's tests select together with the package under
+# test (same monorepo checkout, same version line); everything else keeps
+# coming from the runner's gem home. ace-llm owns the model policy that fork
+# execution enforces (Molecules::ForkPolicy), so its checkout source is part
+# of the tested closure.
+%w[ace-llm].each do |gem_name|
+  gem_path = File.expand_path("../../#{gem_name}/lib", __dir__)
+  $LOAD_PATH.unshift(gem_path) if Dir.exist?(gem_path)
+end
+
 require "ace/assign"
 
 require "minitest/autorun"

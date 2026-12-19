@@ -50,6 +50,7 @@ module Ace
           resolved_provider = provider || config.dig("execution", "provider") || DEFAULT_PROVIDER
           resolved_timeout = timeout || config.dig("execution", "timeout") || DEFAULT_TIMEOUT
           resolved_mode = resolve_launch_mode(launch_mode)
+          Molecules::ForkPolicy.refuse_non_policy_provider!(resolved_provider)
 
           # Driver startup participates in prune exclusion: prune holds the
           # exclusive side from final evidence reads through removal; a removed
@@ -89,6 +90,7 @@ module Ace
           ensure_not_same_scoped_refork!(assignment_id: assignment_id, fork_root: fork_root)
           resolved_provider = provider || config.dig("execution", "provider") || DEFAULT_PROVIDER
           resolved_timeout = timeout || config.dig("execution", "timeout") || DEFAULT_TIMEOUT
+          Molecules::ForkPolicy.refuse_non_policy_provider!(resolved_provider)
           scoped_assignment = "#{assignment_id}@#{fork_root}"
           prompt = "/as-assign-drive #{scoped_assignment}"
           last_msg_file = last_message_file || build_last_message_file(cache_dir, fork_root)

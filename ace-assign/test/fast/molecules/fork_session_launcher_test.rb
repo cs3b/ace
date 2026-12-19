@@ -3,6 +3,8 @@
 require_relative "../../test_helper"
 
 class ForkSessionLauncherTest < AceAssignTestCase
+  include Ace::TestSupport::ConfigHelpers
+
   def setup
     super
     @lifecycle_root = Dir.mktmpdir("controlled-fork-exclusion")
@@ -732,6 +734,101 @@ class ForkSessionLauncherTest < AceAssignTestCase
       assert_includes error.message, "Interrupted completion"
       other = assert_raises(Ace::Assign::Error) { poll.call("020") }
       assert_includes other.message, "Timed out"
+    end
+  end
+
+  # --- Project model policy (Captain 8zhsjs/8zilvs; 8zi.t.m4v) -----------------
+
+  POLICY = {
+    "llm" => {
+      "policy" => {"model" => "pi:zai/glm-5.4", "planning" => "inline"},
+      "fallback" => {"enabled" => false}
+    }
+  }.freeze
+
+  def test_headless_launch_refuses_a_non_policy_provider_before_any_query
+    with_test_config(POLICY) do
+      fake = FakeQueryInterface.new
+      config = {"execution" => {"provider" => "claude:sonnet", "timeout" => 1800}, "providers" => {}}
+      launcher = build_launcher(config: config, query_interface: fake, runner: FakeRuntimeRunner.new(detected: "headless"))
+
+      error = assert_raises(Ace::Assign::Error) do
+        launcher.launch(assignment_id: "abc123", fork_root: "010.01", launch_mode: "headless")
+      end
+
+      assert_match(/\Aace-assign fork-run refused: model policy /, error.message)
+      assert_includes error.message, %("claude:sonnet" resolves to "claude:)
+      assert_empty fake.calls, "no query, no provider subprocess"
+    end
+  end
+
+  def test_headless_launch_refuses_an_explicit_non_policy_override_before_any_query
+    with_test_config(POLICY) do
+      fake = FakeQueryInterface.new
+      config = {"execution" => {"provider" => "pi:zai/glm-5.4:medium@yolo"}, "providers" => {}}
+      launcher = build_launcher(config: config, query_interface: fake, runner: FakeRuntimeRunner.new(detected: "headless"))
+
+      error = assert_raises(Ace::Assign::Error) do
+        launcher.launch(assignment_id: "abc123", fork_root: "010.01", provider: "codex:gpt", launch_mode: "headless")
+      end
+
+      assert_includes error.message, %("codex:gpt" resolves to "codex:)
+      assert_empty fake.calls
+    end
+  end
+
+  def test_runtime_launch_refuses_a_non_policy_provider_before_any_command_is_built
+    with_test_config(POLICY) do
+      fake = FakeQueryInterface.new
+      interactive = FakeInteractiveBuilder.new
+      config = {"execution" => {"provider" => "claude:sonnet", "timeout" => 1800}, "providers" => {}}
+      launcher = build_launcher(config: config, query_interface: fake, interactive_builder: interactive)
+
+      error = assert_raises(Ace::Assign::Error) do
+        launcher.launch(assignment_id: "abc123", fork_root: "010.01", launch_mode: "tmux", cache_dir: Dir.mktmpdir("fork-policy"))
+      end
+
+      assert_match(/\Aace-assign fork-run refused: model policy /, error.message)
+      assert_empty interactive.calls, "no interactive command, no pane"
+      assert_empty fake.calls
+    end
+  end
+
+  def test_launch_provider_session_refuses_before_the_query
+    with_test_config(POLICY) do
+      fake = FakeQueryInterface.new
+      launcher = build_launcher(config: {"execution" => {"provider" => "claude:sonnet"}}, query_interface: fake)
+
+      assert_raises(Ace::Assign::Error) do
+        launcher.launch_provider_session(assignment_id: "abc123", fork_root: "010.01", provider: "claude:sonnet")
+      end
+      assert_empty fake.calls
+    end
+  end
+
+  def test_the_compliant_path_still_launches_the_policy_model
+    with_test_config(POLICY) do
+      fake = FakeQueryInterface.new
+      config = {"execution" => {"provider" => "pi:zai/glm-5.4:medium@yolo", "timeout" => 900}, "providers" => {}}
+      launcher = build_launcher(config: config, query_interface: fake, runner: FakeRuntimeRunner.new(detected: "headless"))
+
+      launcher.launch(assignment_id: "abc123", fork_root: "010.01")
+
+      assert_equal 1, fake.calls.length
+      assert_equal "pi:zai/glm-5.4:medium@yolo", fake.calls.last[:provider_model]
+      assert_equal "/as-assign-drive abc123@010.01", fake.calls.last[:prompt]
+    end
+  end
+
+  def test_without_a_declared_policy_the_launcher_keeps_its_configured_provider
+    with_test_config({}) do
+      fake = FakeQueryInterface.new
+      config = {"execution" => {"provider" => "claude:sonnet"}, "providers" => {}}
+      launcher = build_launcher(config: config, query_interface: fake, runner: FakeRuntimeRunner.new(detected: "headless"))
+
+      launcher.launch(assignment_id: "abc123", fork_root: "010.01")
+
+      assert_equal "claude:sonnet", fake.calls.last[:provider_model]
     end
   end
 end

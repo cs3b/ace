@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "yaml"
+require_relative "../../molecules/fork_policy"
 
 module Ace
   module Assign
@@ -53,6 +54,12 @@ module Ace
             end
 
             ensure_not_same_scoped_refork!(assignment_id: assignment.id, fork_root: root_step.number)
+
+            # The project model policy refuses before any session starts and
+            # before the subtree is marked active: no non-policy provider, and
+            # no planner subtree under inline planning.
+            Molecules::ForkPolicy.refuse_non_policy_provider!(resolved_provider)
+            Molecules::ForkPolicy.refuse_planner_subtree!(state.subtree_steps(root_step.number), root_step.number)
 
             unless options[:quiet]
               next_step = state.next_workable_in_subtree(root_step.number)

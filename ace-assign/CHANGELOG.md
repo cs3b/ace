@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Project model policy at fork execution (`Molecules::ForkPolicy`, reading `llm.policy` through ace-llm `ModelPolicy`): `fork-run` and `ForkSessionLauncher` refuse, before any query or interactive command is built and before the subtree is marked active, a provider that is not the policy model (including role fallback candidates) or an enabled fallback, and — under `planning: inline` — a planner subtree (`as-task-plan`, `wfi://task/plan`, a `plan-task` step). Without a declared policy nothing is enforced.
+
 ## [0.74.1] - 2026-12-18
 
 ### Changed
