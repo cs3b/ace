@@ -130,4 +130,52 @@ class SessionEnvironmentTest < AceOverseerTestCase
     assert_raises(Ace::Overseer::Error) { Ace::Overseer::Molecules::SessionEnvironment.cleanup(unrelated) }
     assert File.directory?(unrelated)
   end
+
+  # --- Project model policy seam (Captain 8zhsjs/8zilvs; 8zi.t.m4v) -----------
+
+  def test_installed_launch_hands_the_resolved_model_to_verify_before_anything_is_created
+    seen = nil
+    yielded = false
+    environment.with_environment(root: "/lab/ace/.ace-wt/task", role: "worker", verify: ->(provider:, model:) { seen = [provider, model] }) do |_file, directory, args|
+      yielded = true
+      @directories << directory
+      assert_equal ["--model", "test/local"], args
+    end
+
+    assert yielded
+    assert_equal ["test", "local"], seen
+  end
+
+  def test_a_refusing_verify_leaves_no_credential_directory_or_environment_file
+    sessions = -> { Dir.glob(File.join(Dir.tmpdir, "ace-session-*")).sort }
+    environments = -> { Dir.glob(File.join(Dir.tmpdir, "ace-environment-*")).sort }
+    before = [sessions.call, environments.call]
+    yielded = false
+    policy = Object.new
+    def policy.refuse(provider:, model:)
+      raise Ace::LLM::PolicyViolation, "model policy refused #{provider}/#{model}"
+    end
+
+    error = assert_raises(Ace::LLM::PolicyViolation) do
+      environment.with_environment(root: "/lab/ace/.ace-wt/task", role: "worker", verify: policy.method(:refuse)) do
+        yielded = true
+      end
+    end
+
+    assert_equal "model policy refused test/local", error.message
+    refute yielded, "the owner's block never runs for a refused model"
+    assert_equal before, [sessions.call, environments.call], "no credential directory, no environment file"
+    assert_empty Dir.children(@root) - %w[install.yml auth.json role.json runtime], "nothing written beside the fixtures"
+  end
+
+  def test_development_branch_yields_no_model_and_calls_no_verify
+    @env["ACE_TOOLCHAIN"] = "auto"
+    seen = nil
+    environment.with_environment(root: "/lab/ace/.ace-wt/task", role: "worker", verify: ->(provider:, model:) { seen = [provider, model] }) do |_file, directory, args|
+      assert_equal [], args
+      assert_nil directory
+    end
+
+    assert_nil seen, "no model is resolved in the development branch; the launcher supplies the policy model"
+  end
 end

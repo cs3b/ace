@@ -4,6 +4,7 @@ require "shellwords"
 require "ace/coworker/molecules/execution_binding"
 require "ace/herdr"
 require "ace/herdr/atoms/native_agent_session"
+require "ace/llm"
 require_relative "session_environment"
 require_relative "eyes_readiness"
 
@@ -18,10 +19,21 @@ module Ace::Overseer::Molecules
   # and the launch goes through the same fully seeded session environment
   # as any first launch. Failed history is never rewritten and no second
   # executor is started while any receipt is live.
+  #
+  # Every path that starts or prompts an executor (first launch, dead-executor
+  # resume, terminal replacement, reuse of a live receipt) first applies the
+  # versioned project model policy of the target worktree (llm.policy, owned
+  # by ace-llm ModelPolicy): the worktree's llm configuration must be exactly
+  # the policy and the resolved launch model must be the policy model. A
+  # checkout that predates the policy is refused, never grandfathered; the
+  # refusal precedes any credential, environment or subprocess.
   class CoworkerLauncher
+    DEFAULT_POLICY_LOADER = ->(root) { Ace::LLM::Molecules::ModelPolicy.load(root: root) }
+
     def initialize(executor: Ace::Herdr::Molecules::HerdrExecutor.new, env: ENV,
       environment: nil, bindings: Ace::Coworker::Molecules::ExecutionBinding.new,
       brief_factory: nil, readiness: nil, eyes: nil, root_resolver: nil,
+      policy_loader: DEFAULT_POLICY_LOADER,
       process_identity: Ace::Runtime::Molecules::ProcessIdentity.new,
       identity_timeout: 10, clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }, sleeper: ->(seconds) { sleep(seconds) })
       @identity_timeout, @clock, @sleeper = identity_timeout, clock, sleeper
@@ -32,6 +44,7 @@ module Ace::Overseer::Molecules
       @readiness = readiness || method(:check_eyes!)
       @eyes = eyes || EyesReadiness.new
       @root_resolver = root_resolver || ProjectRootResolver.new
+      @policy_loader = policy_loader
     end
 
     def ready!
@@ -76,7 +89,7 @@ module Ace::Overseer::Molecules
               raise Ace::Overseer::Error, "unconfirmed executor already has assignment activity"
             end
             if recover_unprompted(execution, worktree_path, save)
-              next submit_prompt(execution, brief, save)
+              next submit_prompt(execution, brief, worktree_path, save)
             end
             document.delete("execution")
             save.call
@@ -115,13 +128,13 @@ module Ace::Overseer::Molecules
         execution = {"agent" => name, "assignment" => brief.config.assignment,
           "role" => brief.config.role, "state" => "launching"}
         execution["recovery"] = true if recovery_launch
-        @environment.with_environment(root: worktree_path, role: brief.config.role) do |file, directory, profile_args|
+        with_executor_environment(brief, worktree_path) do |file, directory, args|
           document["execution"] = execution
           execution["credentials_directory"] = directory if directory
           save.call
           dispatcher = Ace::Herdr::Organisms::Dispatcher.from_config(executor: @executor)
           result = dispatcher.dispatch(label: name, prompt: "", kind: "pi", cwd: worktree_path,
-            env_file: file, args: Array(profile_args) + ["--append-system-prompt", brief.instructions_source])
+            env_file: file, args: Array(args) + ["--append-system-prompt", brief.instructions_source])
           execution.merge!(result.to_h).merge!("state" => "started")
           save.call # Preserve the native receipt before asynchronous session publication.
           pane = pane_identity(execution.fetch("pane"))
@@ -130,10 +143,12 @@ module Ace::Overseer::Molecules
           execution["agent_session"] = await_session(execution)
           save.call
         end
-        submit_prompt(execution, brief, save)
+        submit_prompt(execution, brief, worktree_path, save)
       end
     rescue Ace::Coworker::Error, Ace::Herdr::ExecutorError => e
       raise Ace::Overseer::Error, "executor launch blocked: #{e.message}"
+    rescue Ace::LLM::PolicyViolation => e
+      raise Ace::Overseer::Error, "executor launch refused: #{e.message}"
     end
 
     def retire(worktree_path:, assignment:)
@@ -176,7 +191,30 @@ module Ace::Overseer::Molecules
       snapshot.recovery == true && snapshot.state.to_s == "failed"
     end
 
-    def submit_prompt(execution, brief, save)
+    # The policy of the target worktree, verified before any executor is
+    # started or prompted in it: the worktree's own versioned llm
+    # configuration must be exactly the declared policy (no grandfathering of
+    # a branch that predates it).
+    def executor_policy(worktree_path)
+      @policy_loader.call(worktree_path).require!.verify_project!
+    end
+
+    # The one environment seam for every executor start: the policy is
+    # verified first, then the resolved launch model (installed runtime) is
+    # verified before a credential directory exists, and the session always
+    # starts with explicit policy-model arguments.
+    def with_executor_environment(brief, worktree_path)
+      policy = executor_policy(worktree_path)
+      @environment.with_environment(root: worktree_path, role: brief.config.role,
+        verify: ->(provider:, model:) { policy.verify_launch!(provider: provider, model: model) }) do |file, directory, args|
+        yield file, directory, policy.launch_arguments(args)
+      end
+    end
+
+    def submit_prompt(execution, brief, worktree_path, save)
+      # A reused or resumed executor is prompted only in a worktree whose
+      # policy is the declared one; the refusal precedes any input.
+      executor_policy(worktree_path)
       # A crash after input reaches Pi must never repeat the commission.
       execution["state"] = "prompting"
       save.call
@@ -299,6 +337,9 @@ module Ace::Overseer::Molecules
       unless execution["state"] == "running"
         raise Ace::Overseer::Error, "executor start is unconfirmed; inspect the recorded assignment before retrying"
       end
+      # A live receipt is reused only in a worktree whose policy is the
+      # declared one: a non-policy checkout is held, not continued.
+      executor_policy(worktree_path)
       pane = pane_identity(execution.fetch("pane"))
       unless pane["terminal_id"] == execution["terminal_id"]
         raise Ace::Overseer::Error, "recorded executor terminal no longer matches"
@@ -318,9 +359,12 @@ module Ace::Overseer::Molecules
       unless brief.assignment_snapshot&.state.to_s == "running" && pane["cwd"] == worktree_path
         raise Ace::Overseer::Error, "dead executor recovery requires its running assignment and original directory"
       end
+      # The worktree policy is verified before the prior credentials are
+      # cleaned or a transcript is read: a refusal leaves the receipt as is.
+      executor_policy(worktree_path)
       transcript = resume_transcript(execution, worktree_path)
       SessionEnvironment.cleanup(execution["credentials_directory"])
-      @environment.with_environment(root: worktree_path, role: brief.config.role) do |file, directory, args|
+      with_executor_environment(brief, worktree_path) do |file, directory, args|
         execution.merge!("state" => "resuming", "resume_transcript" => transcript,
           "credentials_directory" => directory)
         save.call # An uncertain native start must be inspected, never repeated.
@@ -355,6 +399,9 @@ module Ace::Overseer::Molecules
           agent["name"] == execution["agent"] && agent["interactive_ready"] == true && %w[idle done].include?(agent["agent_status"])
         raise Ace::Overseer::Error, "resumed executor is not the expected idle session; inspect before retrying"
       end
+      # The resumed session is prompted only in a worktree whose policy is
+      # the declared one; the refusal precedes any input.
+      executor_policy(worktree_path)
       execution["state"] = "resume_prompting"
       save.call
       @executor.agent_prompt(pane: execution.fetch("pane"), text:
@@ -396,6 +443,7 @@ module Ace::Overseer::Molecules
     end
 
     def replace_resume_terminal(execution, brief, worktree_path, pane, save)
+      executor_policy(worktree_path)
       transcript = resume_transcript(execution, worktree_path)
       info = @executor.pane_process_info(execution.fetch("pane")).parsed_json&.dig("result", "process_info")
       unless pane["cwd"] == worktree_path && shell_only?(info, execution["pane"]) && replacement_matches(execution).empty?
@@ -404,7 +452,7 @@ module Ace::Overseer::Molecules
       # A native live handoff may replace terminal identity. Never send input
       # to or close that old pane; resume the same Pi transcript in a new pane.
       SessionEnvironment.cleanup(execution["credentials_directory"])
-      @environment.with_environment(root: worktree_path, role: brief.config.role) do |file, directory, args|
+      with_executor_environment(brief, worktree_path) do |file, directory, args|
         execution["previous_terminal"] = execution.slice("pane", "terminal_id")
         execution.merge!("replacement_pending" => true, "credentials_directory" => directory, "resume_transcript" => transcript)
         save.call

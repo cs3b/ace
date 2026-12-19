@@ -3,6 +3,8 @@ require_relative "../../test_helper"
 require "ace/overseer/molecules/coworker_launcher"
 
 class CoworkerLauncherTest < AceOverseerTestCase
+  include Ace::TestSupport::ConfigHelpers
+
   Result = Struct.new(:parsed_json)
   Session = {"agent" => "pi", "kind" => "id", "value" => "12345678-1234-1234-1234-123456789abc"}.freeze
 
@@ -56,12 +58,22 @@ class CoworkerLauncherTest < AceOverseerTestCase
     end
   end
 
+  # Mirrors SessionEnvironment's seam: the resolved launch model is handed
+  # to the policy `verify` before a credential directory exists, and the
+  # development-branch arguments carry no model (the launcher adds the
+  # policy model).
   class Environment
-    attr_accessor :failure, :variables
+    attr_accessor :failure, :variables, :launch_model, :verified
     attr_reader :directory
 
-    def with_environment(**_)
+    def initialize
+      @launch_model = {provider: "zai", model: "glm-5.4"}
+    end
+
+    def with_environment(role:, verify: nil, **_)
       raise Ace::Overseer::Error, "credentials missing" if failure
+      verify&.call(**@launch_model)
+      @verified = [@launch_model, role]
       @directory = Dir.mktmpdir("ace-session-")
       File.write(File.join(@directory, "auth.json"), "{}")
       Tempfile.create(["launch-env", ".json"]) do |file|
@@ -159,7 +171,57 @@ class CoworkerLauncherTest < AceOverseerTestCase
 
   def launcher(**kwargs)
     Ace::Overseer::Molecules::CoworkerLauncher.new(executor: @executor, environment: @environment,
+      brief_factory: ->(*) { @brief }, readiness: -> { true },
+      policy_loader: ->(root) { compliant_policy(root) }, **kwargs)
+  end
+
+  # The launcher runs in the test process where the configuration cascade is
+  # in test mode; a compliant policy is built directly from a compliant llm
+  # document so the existing launch/resume tests exercise the real policy
+  # logic (argument supply, launch-model verification) without a filesystem.
+  def compliant_policy(root)
+    Ace::LLM::Molecules::ModelPolicy.new(config: Ace::Support::Config::Models::Config.new(COMPLIANT_LLM, source: "#{root}/.ace/llm/config.yml"), root: root)
+  end
+
+  # The compliant worktree policy is the project's own versioned file
+  # (.ace/llm/config.yml): every shipped role overridden to the single policy
+  # model, Pi the only active provider, no fallback, inline planning. Stale
+  # variants deep-copy and edit it.
+  COMPLIANT_LLM = YAML.safe_load_file(File.expand_path("../../../../.ace/llm/config.yml", __dir__), aliases: true).freeze
+
+  # The real loader reading a worktree's own versioned policy file through
+  # the cascade (configuration test mode off, fixture home without a user tier).
+  def real_policy_launcher(**kwargs)
+    Ace::Overseer::Molecules::CoworkerLauncher.new(executor: @executor, environment: @environment,
       brief_factory: ->(*) { @brief }, readiness: -> { true }, **kwargs)
+  end
+
+  def write_worktree_policy(llm = COMPLIANT_LLM)
+    directory = File.join(@root, ".ace", "llm")
+    FileUtils.mkdir_p(directory)
+    File.write(File.join(directory, "config.yml"), llm.to_yaml(aliases: true))
+  end
+
+  def remove_worktree_policy
+    FileUtils.rm_rf(File.join(@root, ".ace"))
+  end
+
+  def with_worktree_policy(llm = COMPLIANT_LLM)
+    write_worktree_policy(llm)
+    with_real_config do
+      with_fixture_home do
+        yield
+      end
+    end
+  end
+
+  def with_fixture_home
+    original = ENV["HOME"]
+    ENV["HOME"] = Dir.mktmpdir("coworker-launch-home-")
+    yield
+  ensure
+    FileUtils.remove_entry(ENV["HOME"]) if ENV["HOME"] && File.directory?(ENV["HOME"])
+    ENV["HOME"] = original
   end
 
   def launch(worker = launcher, recovery: false)
@@ -784,5 +846,174 @@ class CoworkerLauncherTest < AceOverseerTestCase
     assert result.fetch("resumed")
     assert_equal 2, @executor.starts.length
     assert_equal 2, @executor.prompts.length
+  end
+
+  # --- Project model policy (Captain 8zhsjs/8zilvs; 8zi.t.m4v) -----------------
+  #
+  # Every executor start or prompt first applies the target worktree's own
+  # versioned policy (the real loader reads .ace/llm/config.yml through the
+  # cascade). The refusal precedes any credential, environment, agent start
+  # or prompt; a branch that predates the policy is not grandfathered.
+
+  def test_launch_refuses_a_worktree_without_a_policy_before_any_start_or_prompt
+    with_worktree_policy do
+      remove_worktree_policy
+
+      error = assert_raises(Ace::Overseer::Error) { launch(real_policy_launcher) }
+
+      assert_match(/\Aexecutor launch refused: model policy .*: no model policy is declared for #{@root}/, error.message)
+      assert_empty @executor.starts, "no agent start"
+      assert_empty @executor.prompts, "no prompt"
+      assert_nil @environment.directory, "no credential directory"
+      assert_nil YAML.safe_load_file(@path)["execution"], "no execution receipt is recorded"
+    end
+  end
+
+  def test_launch_refuses_a_worktree_whose_roles_keep_another_model
+    stale = Marshal.load(Marshal.dump(COMPLIANT_LLM))
+    stale["llm"]["roles"]["review-default"] = ["pi:zai/glm-5.3:high@ro"]
+    with_worktree_policy(stale) do
+      error = assert_raises(Ace::Overseer::Error) { launch(real_policy_launcher) }
+
+      assert_match(/\Aexecutor launch refused: model policy .*: role 'review-default' selects "pi:zai\/glm-5\.3:high@ro"; every role resolves to pi:zai\/glm-5\.4 only/, error.message)
+      assert_empty @executor.starts
+      assert_empty @executor.prompts
+      assert_nil @environment.directory
+    end
+  end
+
+  def test_launch_refuses_a_worktree_with_fallback_enabled
+    stale = Marshal.load(Marshal.dump(COMPLIANT_LLM))
+    stale["llm"]["fallback"] = {"enabled" => true}
+    with_worktree_policy(stale) do
+      error = assert_raises(Ace::Overseer::Error) { launch(real_policy_launcher) }
+
+      assert_includes error.message, "llm.fallback.enabled must be false (no fallback of any kind)"
+      assert_empty @executor.starts
+      assert_nil @environment.directory
+    end
+  end
+
+  def test_launch_refuses_a_worktree_whose_policy_allows_another_active_provider
+    stale = Marshal.load(Marshal.dump(COMPLIANT_LLM))
+    stale["llm"]["providers"]["active"] = %w[pi codex]
+    with_worktree_policy(stale) do
+      error = assert_raises(Ace::Overseer::Error) { launch(real_policy_launcher) }
+
+      assert_includes error.message, "llm.providers.active must be [pi] (got [\"pi\", \"codex\"])", error.message
+      assert_empty @executor.starts
+    end
+  end
+
+  def test_launch_refuses_a_worktree_whose_policy_allows_external_planning
+    stale = Marshal.load(Marshal.dump(COMPLIANT_LLM))
+    stale["llm"]["policy"]["planning"] = "external"
+    with_worktree_policy(stale) do
+      error = assert_raises(Ace::Overseer::Error) { launch(real_policy_launcher) }
+      assert_empty @executor.starts
+      assert_nil @environment.directory
+      assert_includes error.message, "llm.policy.planning must be inline (got \"external\"): executor roles plan in their own session; no external planner, no planner subprocess"
+    end
+  end
+
+  def test_launch_refuses_when_the_resolved_launch_model_is_not_the_policy_model
+    with_worktree_policy do
+      @environment.launch_model = {provider: "zai", model: "glm-5.3"}
+
+      error = assert_raises(Ace::Overseer::Error) { launch(real_policy_launcher) }
+
+      assert_includes error.message, "the resolved launch model is pi zai/glm-5.3; every session must start on pi:zai/glm-5.4"
+      assert_empty @executor.starts
+      assert_empty @executor.prompts
+      assert_nil @environment.directory, "the model is verified before a credential directory exists"
+    end
+  end
+
+  def test_compliant_worktree_launches_the_policy_model_explicitly
+    with_worktree_policy do
+      result = launch(real_policy_launcher)
+
+      assert_equal "running", result.fetch("state")
+      assert_equal [{provider: "zai", model: "glm-5.4"}, "worker"], @environment.verified
+      args = @executor.starts.last.fetch(:args)
+      assert_equal ["--model", "zai/glm-5.4", "--append-system-prompt", "/packaged/worker.md"], args
+      assert_equal 1, @executor.prompts.length
+    end
+  end
+
+  def test_every_role_verifies_the_policy_model_including_nested_and_bootstrap_roles
+    %w[worker reviewer integrator bootstrap-worker bootstrap-verifier].each do |role|
+      with_worktree_policy do
+        @config = Ace::Coworker::Models::Config.new(role: role, task: "8xg.t.abc", assignment: "assignment-1",
+          instructions: "wfi://coworker/#{role}", start_prompt: "Work on the task", overseer: "overseer", source_path: @path)
+        @brief = Ace::Coworker::Models::Brief.new(config: @config, instructions_source: "/packaged/#{role}.md",
+          task_path: "/task.s.md", assignment_snapshot: @state, project_root: @root)
+        File.write(@path, YAML.safe_dump(@config.to_h))
+        @executor.starts.clear
+        @executor.prompts.clear
+        @environment.launch_model = {provider: "zai", model: "glm-5.3"}
+
+        error = assert_raises(Ace::Overseer::Error, role) { launch(real_policy_launcher) }
+
+        assert_includes error.message, "every session must start on pi:zai/glm-5.4", role
+        assert_empty @executor.starts, role
+      end
+    end
+  end
+
+  def test_dead_executor_resume_refuses_a_worktree_that_no_longer_carries_the_policy
+    with_worktree_policy do
+      interrupted_worker
+      original_directory = @retained_directory
+      remove_worktree_policy
+
+      error = assert_raises(Ace::Overseer::Error) { launch(real_policy_launcher) }
+
+      assert_match(/\Aexecutor launch refused: model policy .*: no model policy is declared for #{@root}/, error.message)
+      assert_equal 1, @executor.starts.length, "no replacement start"
+      assert_equal 1, @executor.prompts.length, "no resume prompt"
+      assert File.file?(File.join(original_directory, "auth.json")), "the prior credentials are not cleaned for a refused resume"
+    end
+  end
+
+  def test_a_live_executor_receipt_is_not_reused_in_a_worktree_that_no_longer_carries_the_policy
+    with_worktree_policy do
+      launch(real_policy_launcher)
+      remove_worktree_policy
+      @state.state = "running"
+
+      error = assert_raises(Ace::Overseer::Error) { launch(real_policy_launcher) }
+
+      assert_match(/\Aexecutor launch refused: model policy .*: no model policy is declared for #{@root}/, error.message)
+      assert_equal 1, @executor.starts.length
+      assert_equal 1, @executor.prompts.length, "no input reaches the live executor"
+    end
+  end
+
+  def test_managed_recovery_refuses_a_worktree_that_no_longer_carries_the_policy
+    with_worktree_policy do
+      launch(real_policy_launcher)
+      real_policy_launcher.retire(worktree_path: @root, assignment: "assignment-1")
+      remove_worktree_policy
+      @state.state = "failed"
+      @state.recovery = true
+
+      error = assert_raises(Ace::Overseer::Error) { launch(real_policy_launcher, recovery: true) }
+
+      assert_match(/\Aexecutor launch refused: model policy .*: no model policy is declared for #{@root}/, error.message)
+      assert_equal 1, @executor.starts.length, "no replacement executor"
+    end
+  end
+
+  def test_policy_violations_surface_as_overseer_errors_naming_the_policy
+    with_worktree_policy do
+      stale = Marshal.load(Marshal.dump(COMPLIANT_LLM))
+      stale["llm"]["roles"]["assign-executor"] = ["pi:zai/glm-5.4:medium@yolo", "codex:gpt@yolo"]
+      write_worktree_policy(stale)
+
+      error = assert_raises(Ace::Overseer::Error) { launch(real_policy_launcher) }
+
+      assert_match(/\Aexecutor launch refused: model policy #{@root}\/\.ace\/llm\/config\.yml -> .* \(llm\.policy\): role 'assign-executor' must list exactly one candidate \(got 2\)/, error.message)
+    end
   end
 end

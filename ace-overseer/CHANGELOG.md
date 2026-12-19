@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Project model policy on every executor launch and resumption path (`CoworkerLauncher`: first launch, dead-executor resume, terminal replacement, reuse of a live receipt and resume prompting; worker, reviewer, integrator, bootstrap and nested roles). The target worktree's own versioned `llm` configuration must be exactly the declared policy — `llm.policy` present with inline planning, every role a single policy-model candidate, only the policy provider active, no fallback — and the resolved launch model must be the policy model (`SessionEnvironment#with_environment` hands the model to a `verify` hook before any credential directory or environment exists; development launches start with explicit policy-model arguments). A checkout that predates the policy is refused, never grandfathered; the refusal precedes any credential, environment, agent start or prompt. Requires ace-llm 0.43.0 or later at release.
+
 ### Fixed
 
 - The package test suite passes on the installed toolchain (`ace-test ace-overseer all`, 660 tests, no skips): tests of the project-bundle (auto) branch select it explicitly instead of inheriting the installed runner's `ACE_TOOLCHAIN=installed` surface, the installed-consumer probe runs on the installed toolchain (packaged executables skip `bundler/setup`, the loaded closure guard runs in the probe), the project-bundle fixture binstub names its Bundler library where the interpreter ships none, CLI children run this checkout's `exe/` entries from source instead of requiring a development bundle, and the linked-worktree owner assertions run instead of skipping on a `.git` directory test a linked worktree's `.git` file never satisfies. No assertion changed; the installed branch keeps its explicit tests.

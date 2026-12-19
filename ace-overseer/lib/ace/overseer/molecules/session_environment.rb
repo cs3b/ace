@@ -22,7 +22,11 @@ module Ace::Overseer::Molecules
       @env, @loader, @manifest_path = env, manifest_loader, manifest_path
     end
 
-    def with_environment(root:, role:, eyes_config: nil)
+    # `verify` receives the launch model the installed runtime resolved
+    # (provider, model) before anything is created or written: an owner that
+    # enforces a model policy refuses there, so no credential, environment or
+    # subprocess exists for a refused launch.
+    def with_environment(root:, role:, eyes_config: nil, verify: nil)
       environment = @env.to_h.slice(*BASE_KEYS)
       directory = nil
       handed_off = false
@@ -30,13 +34,15 @@ module Ace::Overseer::Molecules
       if @env["ACE_TOOLCHAIN"] == "installed"
         selection = selection_for(root, role)
         runtime = selection.runtime
-        args = ["--model", "#{runtime.fetch('provider')}/#{runtime.fetch('model')}"]
+        provider = runtime.fetch("provider")
+        model = runtime.fetch("model")
+        verify&.call(provider: provider, model: model)
+        args = ["--model", "#{provider}/#{model}"]
         [runtime.fetch("node"), runtime.fetch("pi")].each do |path|
           raise Ace::Overseer::Error, "installed runtime executable is unavailable: #{path}" unless File.executable?(path)
         end
         directory = Dir.mktmpdir("ace-session-")
         File.chmod(0o700, directory)
-        provider = runtime.fetch("provider")
         auth = read_private_json(runtime.fetch("credentials"))
         raise Ace::Overseer::Error, "model provider credentials are unavailable" unless auth[provider].is_a?(Hash) && !auth[provider].empty?
         write_private(File.join(directory, "auth.json"), provider => auth.fetch(provider))
