@@ -120,6 +120,31 @@ ace-demo record ace-handbook/docs/demo/ace-handbook-getting-started.tape --outpu
 
 ```
 
+## Add one skill to an existing project
+
+After updating the project's ACE gems, an agent can read the packaged modernization instructions immediately and
+install just that skill for future sessions.
+
+```bash
+bundle exec ace-config modernize skill
+bundle exec ace-handbook sync --skill as-ace-modernize
+```
+
+`--skill NAME` checks registered sources first, then looks for that name in active gems. It adds a missing
+`.agents/skills/NAME/SKILL.md` and reports any differing local copy. It leaves existing files, other skills,
+prompts and extensions alone. Use `--provider` to choose another supported destination.
+
+Full sync still prunes skills outside the registered inventory. For projects that run full sync, register the
+desired source under `.ace/nav/protocols/skill-sources/`. For example, `modernize.yml` can select only this skill.
+
+```yaml
+name: ace-handbook
+type: gem
+config:
+  relative_path: handbook/skills/as-ace-modernize
+  pattern: SKILL.md
+```
+
 ## Sync completeness and rerun guidance
 
 `ace-handbook sync` prints projection counts and inventory source counts. By default it writes `.agents/skills/`.

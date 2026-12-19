@@ -20,6 +20,9 @@ module Ace
           command = argv.shift
 
           case command
+          when "modernize"
+            require_relative "organisms/modernize"
+            Organisms::Modernize.new.run(argv)
           when "sync"
             run_sync(argv)
           when "diff"
@@ -249,6 +252,7 @@ module Ace
               ace-config COMMAND [OPTIONS]
 
             COMMANDS
+              modernize                         Discover and mark ACE suggestions
               sync [GEM]                        Sync configuration for specific gem or all
               diff [GEM]                        Compare configs with examples
               list                              List available ace-* gems with example configs

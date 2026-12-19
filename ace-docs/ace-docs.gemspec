@@ -27,6 +27,7 @@ Gem::Specification.new do |spec|
 
   # Specify which files should be added to the gem when it is released.
   spec.files = Dir.glob(%w[
+    migrations/*.md
     lib/**/*
     handbook/**/*
     exe/*

@@ -492,12 +492,18 @@ module Ace
               )
             end
 
+            action = if drifted.any? { |entry| entry["extra"].to_i.positive? }
+              "Review extra skills first. Register or back up local skills before a full ace-handbook sync, which removes unregistered skills."
+            else
+              "Run ace-handbook sync to refresh provider-native skills."
+            end
+
             check(
               id: "skill-sync",
               kind: "health",
               status: WARN,
               message: "Provider skill sync drift detected (#{drifted.length}/#{checked_providers.length} providers)",
-              next_action: "Run ace-handbook sync to refresh provider-native skills.",
+              next_action: action,
               details: drifted.map { |entry| skill_sync_detail(entry) },
               skill_sync: {providers: checked_providers, drifted: drifted}
             )

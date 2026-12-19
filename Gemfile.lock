@@ -1,7 +1,7 @@
 PATH
   remote: ace-assign
   specs:
-    ace-assign (0.74.1)
+    ace-assign (0.74.2)
       ace-b36ts (~> 0.14)
       ace-bundle (~> 0.46.0)
       ace-git (~> 0.30)
@@ -30,7 +30,7 @@ PATH
 PATH
   remote: ace-bundle
   specs:
-    ace-bundle (0.46.0)
+    ace-bundle (0.46.1)
       ace-compressor (~> 0.25)
       ace-git (~> 0.24)
       ace-git-github (~> 0.2)
@@ -45,7 +45,7 @@ PATH
 PATH
   remote: ace-compressor
   specs:
-    ace-compressor (0.25.5)
+    ace-compressor (0.25.6)
       ace-support-cli (~> 0.6)
       ace-support-config (~> 0.18)
       ace-support-core (~> 0.31)
@@ -92,7 +92,7 @@ PATH
 PATH
   remote: ace-docs
   specs:
-    ace-docs (0.34.5)
+    ace-docs (0.34.6)
       ace-b36ts (~> 0.14)
       ace-git (~> 0.23)
       ace-llm (~> 0.39)
@@ -108,7 +108,7 @@ PATH
 PATH
   remote: ace-git-commit
   specs:
-    ace-git-commit (0.26.7)
+    ace-git-commit (0.26.8)
       ace-git (~> 0.23)
       ace-llm (~> 0.39)
       ace-support-cli (~> 0.6)
@@ -118,7 +118,7 @@ PATH
 PATH
   remote: ace-git-forgejo
   specs:
-    ace-git-forgejo (0.9.1)
+    ace-git-forgejo (0.9.2)
       ace-git (~> 0.31, >= 0.33.0)
       faraday (~> 2.14)
       faraday-retry (~> 2.4)
@@ -126,7 +126,7 @@ PATH
 PATH
   remote: ace-git-github
   specs:
-    ace-git-github (0.6.0)
+    ace-git-github (0.6.1)
       ace-git (~> 0.34)
 
 PATH
@@ -143,7 +143,7 @@ PATH
 PATH
   remote: ace-git-worktree
   specs:
-    ace-git-worktree (0.27.4)
+    ace-git-worktree (0.27.5)
       ace-git (~> 0.29)
       ace-herdr (~> 0.4)
       ace-runtime (~> 0.1)
@@ -156,7 +156,7 @@ PATH
 PATH
   remote: ace-git
   specs:
-    ace-git (0.34.0)
+    ace-git (0.34.1)
       ace-support-cli (~> 0.6)
       ace-support-config (~> 0.18)
       ace-support-core (~> 0.31)
@@ -197,16 +197,16 @@ PATH
 PATH
   remote: ace-handbook
   specs:
-    ace-handbook (0.37.0)
+    ace-handbook (0.38.0)
       ace-support-cli (~> 0.6)
-      ace-support-config (~> 0.18)
+      ace-support-config (~> 0.19)
       ace-support-core (~> 0.31)
       ace-support-nav (~> 0.28)
 
 PATH
   remote: ace-herdr
   specs:
-    ace-herdr (0.11.3)
+    ace-herdr (0.11.4)
       ace-hitl-contract (~> 0.3.0)
       ace-runtime (~> 0.3, >= 0.4.2)
       ace-support-cli (~> 0.6, >= 0.6.10)
@@ -218,7 +218,7 @@ PATH
 PATH
   remote: ace-hitl-contract
   specs:
-    ace-hitl-contract (0.3.0)
+    ace-hitl-contract (0.3.1)
 
 PATH
   remote: ace-hitl-hermes
@@ -232,7 +232,7 @@ PATH
 PATH
   remote: ace-hitl
   specs:
-    ace-hitl (0.28.0)
+    ace-hitl (0.28.1)
       ace-b36ts (~> 0.14)
       ace-hitl-contract (~> 0.3.0)
       ace-runtime (~> 0.3)
@@ -245,7 +245,7 @@ PATH
 PATH
   remote: ace-idea
   specs:
-    ace-idea (0.21.6)
+    ace-idea (0.21.7)
       ace-b36ts (~> 0.14)
       ace-support-cli (~> 0.6)
       ace-support-core (~> 0.31)
@@ -277,13 +277,13 @@ PATH
 PATH
   remote: ace-llm-providers-cli
   specs:
-    ace-llm-providers-cli (0.36.3)
+    ace-llm-providers-cli (0.36.4)
       ace-llm (~> 0.42)
 
 PATH
   remote: ace-llm
   specs:
-    ace-llm (0.42.0)
+    ace-llm (0.42.1)
       ace-support-cli (~> 0.6)
       ace-support-config (~> 0.18)
       ace-support-core (~> 0.31)
@@ -330,7 +330,7 @@ PATH
 PATH
   remote: ace-retro
   specs:
-    ace-retro (0.18.8)
+    ace-retro (0.18.9)
       ace-b36ts (~> 0.14)
       ace-support-cli (~> 0.6)
       ace-support-core (~> 0.31)
@@ -340,7 +340,7 @@ PATH
 PATH
   remote: ace-review
   specs:
-    ace-review (0.62.3)
+    ace-review (0.62.4)
       ace-b36ts (~> 0.14)
       ace-bundle (~> 0.45)
       ace-compressor (~> 0.25)
@@ -359,7 +359,7 @@ PATH
 PATH
   remote: ace-runtime
   specs:
-    ace-runtime (0.4.3)
+    ace-runtime (0.4.4)
       ace-support-cli (~> 0.6)
       ace-support-config (~> 0.18)
       ace-support-core (~> 0.31)
@@ -369,7 +369,7 @@ PATH
 PATH
   remote: ace-search
   specs:
-    ace-search (0.26.6)
+    ace-search (0.26.7)
       ace-git (~> 0.23)
       ace-support-cli (~> 0.6)
       ace-support-config (~> 0.18)
@@ -387,18 +387,18 @@ PATH
 PATH
   remote: ace-support-cli
   specs:
-    ace-support-cli (0.6.11)
+    ace-support-cli (0.6.12)
 
 PATH
   remote: ace-support-config
   specs:
-    ace-support-config (0.18.4)
+    ace-support-config (0.19.0)
       ace-support-fs (~> 0.3)
 
 PATH
   remote: ace-support-core
   specs:
-    ace-support-core (0.32.0)
+    ace-support-core (0.32.1)
       ace-support-cli (~> 0.6)
       ace-support-config (~> 0.18)
       ace-support-fs (~> 0.3)
@@ -411,7 +411,7 @@ PATH
 PATH
   remote: ace-support-items
   specs:
-    ace-support-items (0.15.17)
+    ace-support-items (0.15.18)
       ace-b36ts (~> 0.14)
       ace-support-core (~> 0.31)
 
@@ -431,7 +431,7 @@ PATH
 PATH
   remote: ace-support-models
   specs:
-    ace-support-models (0.12.4)
+    ace-support-models (0.12.5)
       ace-support-cli (~> 0.6)
       ace-support-core (~> 0.31)
       faraday (~> 2.14)
@@ -440,7 +440,7 @@ PATH
 PATH
   remote: ace-support-nav
   specs:
-    ace-support-nav (0.28.9)
+    ace-support-nav (0.28.10)
       ace-support-cli (~> 0.6, >= 0.6.11)
       ace-support-config (~> 0.18)
       ace-support-core (~> 0.31)
@@ -456,7 +456,7 @@ PATH
 PATH
   remote: ace-task
   specs:
-    ace-task (0.42.0)
+    ace-task (0.42.1)
       ace-b36ts (~> 0.14)
       ace-git (~> 0.27)
       ace-git-forgejo (~> 0.5)
@@ -481,7 +481,7 @@ PATH
 PATH
   remote: ace-test-runner
   specs:
-    ace-test-runner (0.28.3)
+    ace-test-runner (0.28.4)
       ace-b36ts (~> 0.14)
       ace-support-cli (~> 0.6, >= 0.6.10)
       ace-support-config (~> 0.18)
@@ -496,12 +496,12 @@ PATH
 PATH
   remote: ace-test
   specs:
-    ace-test (0.7.4)
+    ace-test (0.7.5)
 
 PATH
   remote: ace-tmux
   specs:
-    ace-tmux (0.19.0)
+    ace-tmux (0.19.1)
       ace-runtime (~> 0.2)
       ace-support-cli (~> 0.6)
       ace-support-config (~> 0.18)

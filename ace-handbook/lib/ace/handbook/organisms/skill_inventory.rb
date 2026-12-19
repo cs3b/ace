@@ -21,6 +21,24 @@ module Ace
           skill_paths.filter_map { |path| parse_skill(path) }
         end
 
+        # A named request can bootstrap a skill from an active gem before the
+        # project registers that source. Keep the usual inventory project-scoped.
+        def fetch(name)
+          raise ArgumentError, "Invalid skill name: #{name}" unless /\A[a-zA-Z0-9][a-zA-Z0-9._-]*\z/.match?(name)
+
+          registered = all.find { |skill| skill.name == name }
+          return registered if registered
+
+          source_directories(packaged: true).each do |directory|
+            path = File.join(directory, name, "SKILL.md")
+            next unless File.file?(path)
+
+            skill = parse_skill(path)
+            return skill if skill&.name == name
+          end
+          raise ArgumentError, "Unknown skill: #{name}"
+        end
+
         private
 
         def skill_paths
@@ -41,14 +59,15 @@ module Ace
           index.values
         end
 
-        def source_directories
+        def source_directories(packaged: false)
           registry = Ace::Support::Nav::Molecules::SourceRegistry.new(start_path: project_root)
           registry.sources_for_protocol("skill").filter_map do |source|
             next if source.config.is_a?(Hash) && source.config["enabled"] == false
 
             directory = resolve_source_directory(source)
             next unless File.directory?(directory)
-            next if external_implicit_source?(source, directory)
+            next unless external_implicit_source?(source, directory) == packaged
+            next if packaged && !Gem.loaded_specs.key?(source.name)
 
             directory
           rescue

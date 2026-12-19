@@ -25,6 +25,7 @@ Gem::Specification.new do |spec|
 
   # Specify which files should be added to the gem when it is released.
   spec.files = Dir.glob(%w[
+    migrations/*.md
     lib/**/*
     handbook/**/*
     exe/*
@@ -38,7 +39,7 @@ Gem::Specification.new do |spec|
   spec.executables = spec.files.grep(%r{\Aexe/}) { |f| File.basename(f) }
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "ace-support-config", "~> 0.18"
+  spec.add_dependency "ace-support-config", "~> 0.19"
   spec.add_dependency "ace-support-core", "~> 0.31"
   spec.add_dependency "ace-support-nav", "~> 0.28"
   spec.add_dependency "ace-support-cli", "~> 0.6"

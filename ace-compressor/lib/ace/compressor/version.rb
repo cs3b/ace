@@ -2,6 +2,6 @@
 
 module Ace
   module Compressor
-    VERSION = "0.25.5"
+    VERSION = "0.25.6"
   end
 end

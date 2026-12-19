@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.7] - 2026-12-19
+
+### Technical
+
+- Include [Preserve the boundary between ideas and tasks](migrations/baseline.md) in the gem for existing projects.
 
 ## [0.21.6] - 2026-09-02
 

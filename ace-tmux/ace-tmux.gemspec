@@ -26,6 +26,7 @@ Gem::Specification.new do |spec|
   spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/ace-tmux/CHANGELOG.md"
 
   spec.files = Dir.glob(%w[
+    migrations/*.md
     lib/**/*
     docs/**/*
     exe/*

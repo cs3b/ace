@@ -1,8 +1,11 @@
 ---
+name: release-update-changelog
+description: Update the ACE changelog with changes since the last release
+allowed-tools: Bash, Read, Edit
 update:
   update_frequency: on-change
   frequency: on-change
-  last-updated: '2026-01-28'
+  last-updated: '2026-12-19'
 ---
 
 # ACE Update Changelog Workflow
@@ -74,6 +77,11 @@ Review every commit and assign exactly one category using this decision tree:
 - Updating docs/examples to match code changes is **Changed** (or omit if trivial)
 - Config registrations that fix broken discovery are **Fixed**
 - New skill files are **Added**
+
+While drafting each entry, consider what an existing project could improve after updating.
+If there is a useful suggestion, link the gem's `migrations/<topic>.md` from the package
+changelog. A missing tip can go in the same PR (see `docs/modernization.md#writing-a-tip`).
+Changes with no useful advice need no file or declaration. Continue the release either way.
 
 ### 2b. Verify Scope Coverage
 

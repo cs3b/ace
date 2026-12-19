@@ -26,11 +26,17 @@ ace-config sync [GEM] [--force] [--dry-run] [--global] [--verbose]
 ace-config doctor [--json] [--hygiene] [--probe] [--no-probe] [--verbose] [--quiet] [--no-color]
 ace-config diff [GEM] [--global] [--local] [--file PATH] [--one-line]
 ace-config list [--verbose]
+ace-config modernize [list|show|mark|finish|status|skill|run]
 ace-config version
 ace-config help
 ```
 
 Use `ace-config doctor` after a fresh setup to check quick-start readiness without mutating the project. By default it prints each fast setup check as it completes, streams concurrent `ace-llm TARGET "ping" --no-fallback` results for deduped `_utility` and `commit` role candidates, and then prints a final doctor report. The report separates health warnings from informational config-default drift and hidden-by-default hygiene findings. Add `--hygiene` to print full hygiene details, `--json` for machine-readable output, or `--no-probe` to skip live provider pings.
+
+Run `bundle exec ace-config modernize` after updating ACE to see new project tips.
+Use `show ID` to read one, then `mark ID --revision N` to remember the review even if you keep the project as it is.
+Use `finish` to record versions without unread tips. Commit `.ace/config/modernization.yml` with the project.
+See [reviewing ACE updates](../docs/modernization.md) for the agent workflow and tip format.
 
 ## Testing
 

@@ -10,6 +10,7 @@ module Ace
           desc "Project canonical handbook skills into provider-native folders"
 
           option :provider, aliases: ["-p"], desc: "Limit sync to a single provider"
+          option :skill, desc: "Add one skill to agents or the selected provider, preserving existing files"
           option :quiet, aliases: ["-q"], type: :boolean, default: false, desc: "Suppress sync summary output"
 
           def initialize(syncer: nil)
@@ -17,11 +18,16 @@ module Ace
             @syncer = syncer || Ace::Handbook::Organisms::ProviderSyncer.new
           end
 
-          def call(provider: nil, quiet: false, **)
-            results = @syncer.sync(provider: provider)
+          def call(provider: nil, skill: nil, quiet: false, **)
+            results = @syncer.sync(provider: provider, skill: skill)
             return if quiet
 
             results.each do |result|
+              if result[:preserved]
+                puts "preserved existing #{result[:preserved]} (contents differ)"
+                next
+              end
+
               line = "synced #{result[:provider]} -> #{result[:relative_output_dir]} " \
                      "(#{result[:projected_skills]} skills, #{result[:updated_files]} updated, " \
                      "#{result[:removed_entries]} removed)"

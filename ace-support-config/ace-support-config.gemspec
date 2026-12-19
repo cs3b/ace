@@ -28,6 +28,7 @@ Gem::Specification.new do |spec|
   spec.add_development_dependency "rake", "~> 13.0"
 
   spec.files = Dir.glob(%w[
+    migrations/*.md
     lib/**/*
     exe/*
     .ace-defaults/**/*

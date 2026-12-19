@@ -8,7 +8,7 @@ purpose: coordinated local release-preparation workflow
 update:
   update_frequency: on-change
   frequency: on-change
-  last-updated: '2026-03-29'
+  last-updated: '2026-12-19'
 ---
 
 # ACE Local Release Workflow
@@ -162,6 +162,12 @@ For each package, in package order:
 6. For every package whose gemspec changed only because of step 5, add that package to the release set as a
    follower package, bump it by `patch` unless explicitly selected otherwise, and give it its own package
    changelog entry.
+
+For new or revised advice in `migrations/*.md`, check that the gemspec ships it.
+Keep the `id` stable and increment `revision` only when the recommendation changes.
+`introduced_in` identifies the original feature version (the snapshot version for a baseline).
+`published_in` is the first gem version shipping this revision. Leave it alone on later releases.
+Flag any omissions as suggestions and continue.
 
 Helpful checks:
 

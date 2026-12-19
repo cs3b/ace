@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-19
+
+### Technical
+
+- Include [Distinguish unknown process state from a stopped worker](migrations/baseline.md) in the gem for existing projects.
+
 ## [0.4.3] - 2026-11-15
 
 ### Fixed

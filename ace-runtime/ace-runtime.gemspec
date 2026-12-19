@@ -28,6 +28,7 @@ Gem::Specification.new do |spec|
   spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/ace-runtime/CHANGELOG.md"
 
   spec.files = Dir.glob(%w[
+    migrations/*.md
     lib/**/*
     native/**/*
     docs/**/*

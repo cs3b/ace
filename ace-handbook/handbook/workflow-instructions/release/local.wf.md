@@ -7,7 +7,7 @@ doc-type: workflow
 purpose: generic local release-preparation baseline
 update:
   frequency: on-change
-  last-updated: "2026-08-12"
+  last-updated: "2026-12-19"
 ---
 
 # Local Release Preparation Workflow
@@ -81,6 +81,9 @@ For each target:
 2. Add or extend changelog entries for this release (Keep a Changelog categories when used).
 3. Refresh lockfiles only when the project's dependency tooling requires it for the bump.
 4. Do **not** push tags, create GitHub Releases, or publish packages in this workflow.
+
+For ACE gems shipping new or revised advice, check that `migrations/*.md` is packaged
+and `published_in` names the first release carrying that revision. This check is advisory.
 
 Placeholder checklist (fill with project-specific commands):
 

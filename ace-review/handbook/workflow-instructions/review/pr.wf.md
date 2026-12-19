@@ -1,10 +1,13 @@
 ---
+name: review-pr
+description: Review a pull request and verify findings
+allowed-tools: Bash, Read, TodoWrite
 doc-type: workflow
 title: Review PR in converging rounds
 purpose: Review a PR, verify concrete findings and finish under the shared 3/2/10 convergence rule
 ace-docs:
-  last-updated: 2026-10-19
-  last-checked: 2026-10-19
+  last-updated: 2026-12-19
+  last-checked: 2026-12-19
 ---
 
 # Review PR
@@ -32,6 +35,8 @@ Run `ace-review --pr IDENTIFIER --server NAME --preset PRESET --auto-execute` wi
 Round N+1 does not need to re-review unchanged code. `--delta` scopes the round to the diff since the reference head recorded by the most recent prior session of that PR (`--delta <head>` names an explicit reference), carries its findings forward as evidence, and completes as a zero-model no-op session when the delta is empty. When the project config declares `exempt_paths` and a delta touches only those paths, the round is recorded as a review-exempt no-op; mixed deltas review only the non-exempt part. Full rounds are never converted into no-ops by exempt paths.
 
 First-round review looks for concrete defects against the agreed requirements. Subsequent rounds check fixes, regressions, unresolved issues and the integration affected by changes. They may report newly evidenced defects, but should not redesign the solution or reopen a closed finding without new evidence.
+
+For an ACE gem change, consider what existing projects could usefully adopt. If a concrete tip is missing from the gem's `migrations/<topic>.md`, suggest it in the review. This advice is optional and never affects approval.
 
 Verify reports against code and requirements. Use `ace-review-feedback list --session <path>`, `show`, `verify` and `resolve` to preserve findings and dispositions. Distinguish defects, architectural decisions and optional improvements. A single reviewer's valid finding matters; do not discard it for lack of consensus. Severity is verified by the agent, not accepted just because the model assigned it.
 

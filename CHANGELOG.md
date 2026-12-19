@@ -7,6 +7,16 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - **Captain policy process enforcement (8zi.t.m4v; 8zhsjs/8zilvs)**: the versioned project policy `.ace/llm/config.yml` → `llm.policy` (`model: pi:zai/glm-5.4`, `planning: inline`) is now enforced before any model call can start — ace-llm refuses non-policy selectors and any enabled fallback at the query; `ace-task plan` refuses under inline planning; `ace-assign fork-run` refuses non-policy providers and planner subtrees; ace-overseer refuses to launch or resume any executor in a checkout whose `llm` configuration is not exactly the policy or whose resolved launch model differs (no grandfathering of prior branches). Shipped worker/reviewer/integrator/bootstrap and `task/work` workflows instruct same-agent inline planning and no longer route through a planning command. Regression coverage: `ace-monorepo-e2e/test/fast/model_policy_enforcement_test.rb` plus the owning packages' suites.
+- **ace-support-config v0.19.0 and ace-handbook v0.38.0** bring [optional project tips](docs/modernization.md) to `ace-config modernize` and `$as-ace-modernize`. Each project decides what helps and records only which revisions it considered.
+  - **Start in an older project** by asking your agent "Update this project's ACE gems within existing constraints, preserve local choices and unrelated dependencies, then read and follow `bundle exec ace-config modernize skill` here."
+- **ace-task v0.42.1 and ace-review v0.62.4** remind authors and reviewers to share useful advice. Changelog and release checks are advisory.
+- The [first collection](docs/modernization-inventory.md) includes module context guidance and baseline tips in the packages above and these gems.
+  - ace-assign v0.74.2, ace-bundle v0.46.1, ace-compressor v0.25.6, ace-docs v0.34.6, ace-git v0.34.1.
+  - ace-git-commit v0.26.8, ace-git-forgejo v0.9.2, ace-git-github v0.6.1, ace-git-worktree v0.27.5, ace-herdr v0.11.4.
+  - ace-hitl v0.28.1, ace-hitl-contract v0.3.1, ace-idea v0.21.7, ace-llm v0.42.1, ace-llm-providers-cli v0.36.4.
+  - ace-retro v0.18.9, ace-runtime v0.4.4, ace-search v0.26.7, ace-support-cli v0.6.12, ace-support-core v0.32.1.
+  - ace-support-items v0.15.18, ace-support-models v0.12.5, ace-support-nav v0.28.10, ace-test v0.7.5, ace-test-runner v0.28.4.
+  - ace-tmux v0.19.1.
 - **ace-bundle 0.46.0 and ace-assign 0.74.1** support opt-in module maps, selection previews and targeted onboarding (#324, stage 1). Existing projects retain the full preset until they adopt a map.
 
 ### Fixed

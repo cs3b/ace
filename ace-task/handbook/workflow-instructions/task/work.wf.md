@@ -54,6 +54,15 @@ Work through the plan checklist, step by step:
    - Plan steps include `path:line` anchors to spec sections — when satisfied, mark the corresponding Success Criteria or Deliverables checkbox as `[x]`
 3. Leave task in-progress for final delivery: `ace-task update <ref> --set status=in-progress` (final delivery step is sole owner of `done` and archive)
 
+### When changing an ACE gem
+
+Could an existing project benefit from doing something after the update?
+If so, include a short `migrations/<topic>.md` in the gem in this PR.
+Follow an existing tip for the YAML header (`id`, `revision`, `introduced_in`,
+`published_in`, `title`). Describe when the suggestion helps and what the
+project could change, leaving adoption to the project. Give independent tips
+separate files. If there is no useful advice, skip this without recording anything.
+
 ## Principles
 
 **Spec adherence:**

@@ -91,7 +91,13 @@ Most ACE tools run from packaged `.ace-defaults`; sync additional package config
 bundle exec ace-handbook sync
 ```
 
-By default this writes generated skills to **`.agents/skills/`**. This must be run after installation to project the advertised skills (the application setup projects 64+ skills out-of-the-box). It is completely idempotent; re-running it produces zero unnecessary changes.
+Full sync projects registered skills to **`.agents/skills/`**. A fresh project can have no registered sources. To install just the [ACE update skill](modernization.md) from the active bundle, run this after setup.
+
+```bash
+bundle exec ace-handbook sync --skill as-ace-modernize
+```
+
+In an existing project with custom skills, prefer the targeted command. Full sync prunes unregistered skills. See [source registration](../ace-handbook/docs/usage.md) to retain this skill during future full syncs.
 
 ### 6. Verify setup, providers, and project context
 
