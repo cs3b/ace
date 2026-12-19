@@ -1,0 +1,24 @@
+---
+id: 8zi.t.m4v
+status: in-progress
+priority: critical
+created_at: "2026-12-19 14:45:25"
+estimate: 
+dependencies: []
+tags: [ace-task, ace-coworker, ace-assign, policy-enforcement, glm-5.4, p0]
+roles: [worker, reviewer, integrator]
+commission: "ACE overseer under 8zc.t.uax (P0; host 8zim4g). INCIDENT: at 14:44 UTC worker 8zim2u (task 8zi.t.m2k) launched ace-task plan 8zi.t.m2k which spawned a supervisor Pi --model glm-5.3 --no-session planner; it exited before containment - a Captain policy breach (no external planner; no non-5.4 call) caused by the installed generic worker workflow which still instructs ace-task plan. DELIVER process enforcement under current ownership so that NO external planner and NO non-glm-5.4 model call can START on any launch or resumption path: (1) ace-task plan refuses (exit non-zero with a clear policy message) whenever the project/Lab policy requires same-agent inline planning - configured through the versioned project policy not a host edit; (2) every launch path in ace-coworker CoworkerLauncher (it passes brief.config.role on three paths) and ace-assign resumptions - worker reviewer integrator bootstrap and nested roles - refuses before any model call when the resolved model is not Pi zai/glm-5.4 or when a planner subprocess would be spawned; (3) the shipped worker/reviewer/integrator workflow text instructs same-agent inline planning and no longer mentions ace-task plan; (4) prior branches and resumed assignments are covered (no grandfathering). PROOF: isolated regressions showing the refusal happens BEFORE a model call (no provider request; no subprocess) for each path and the refusal message; the compliant path still launches glm-5.4; installed suites green at the exact head; isolated PR to canonical main a78ecbc0c or newer; independent 3/2/10 review and integration under normal gates."
+allowed_paths: ace-task plan command and policy check; ace-coworker CoworkerLauncher and launch paths; ace-assign resumption; shipped workflow instruction text; tests and docs; plus own task specification. No host configuration; no credentials; no installed-runtime change.
+acceptance: Refusal proof before model calls for every launch/resumption path incl. nested roles and prior branches; ace-task plan refuses under policy; workflow text carries inline planning; compliant glm-5.4 launches unaffected; installed suites green at the exact head; PR integrated after independent review.
+runtime_supersession: "Captain 8zhsjs/8zilvs: every Lab model call on Pi zai/glm-5.4 only; same-agent inline planning; no ace-task plan; no external planner; no fallback; when unresolved hold only that call."
+acceptance_evidence_8zim8a: "Acceptance evidence (host 8zim8a): BOTH installed and merged a78ecbc0c workflows require generating missing plans - task/work.wf.md lines 29-41 and coworker/worker.wf.md line 46; the 8zim2u startup prompt pinned the installed worker instructions without an inline-only rule. GitHub draft #413 (c737621a7) edits task/work and retains both paths (overlap: read first; do not duplicate; coordinate). CLOSURE must exclude BOTH regressions including at any future rebase (no planner path survives in task/work or coworker/worker or any role workflow). HOLD: unsafe launches stay held including the enforcement worker itself until a host-applied interim guard makes ace-task plan and non-5.4 launches refuse before any model call."
+launch_hold_8zime9: "Exclusive launch hold (host 8zime9; confirmed by overseer): NO dispatch of any ACE worker or bootstrap-worker - including replacements and resumptions - until the host activation receipt for the one-launch OS guard on /lab/ace/.ace-wt/ace-t.m4v; m4v (8zi.t.m4v; manager 8zi.t.m52) is the SOLE proposed next worker; the running lt3 adoption worker 8zim07 may continue; queued work (cvy re-entry #370 #374 qkd.* RFC assessment legacy disposition non-worker reporting roles wo4 readiness recovery m2k) stays held. Expected checkout for the guard: /lab/ace/.ace-wt/ace-t.m4v created by ace-overseer work-on for task 8zi.t.m4v (branch m4v-captain-policy-process-enforcement-...; the worker applies the baseline preflight and rebases onto canonical main a78ecbc0c or newer). The guard is a one-launch incident guard (denies direct nested model tools and all ace-task incl. plan; allows direct tests and Git) - not a hostile-code or network sandbox; independent review of the guard pending on the host side."
+worktree:
+  branch: m4v-captain-policy-process-enforcement-refuse-external-planner-and-any-non-glm-54-model-call-before-it-starts-on-every-launch-and-resumption-path-incl-nested-roles-and-prior-branches
+  path: .ace-wt/ace-t.m4v
+  created_at: "2026-12-19 14:59:43"
+  updated_at: "2026-12-19 14:59:43"
+  target_branch: main
+---
+
+# Captain policy process enforcement: refuse external planner and any non-glm-5.4 model call before it starts on every launch and resumption path (incl. nested roles and prior branches)
