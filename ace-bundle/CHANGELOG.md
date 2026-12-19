@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog][1], and this project adheres to [Seman
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-19
+
+### Added
+
+- Preview a [context map proposal](migrations/module-context.md) with `--propose-map`. Review the legacy sources, required files, optional links and gaps without executing commands or changing onboarding.
+
 ## [0.46.1] - 2026-12-19
 
 ### Added
