@@ -18,7 +18,7 @@ overrides. Load further references only as needed.
 
 ## Update one source
 
-- Keep `## Agent Engineering Practices` in the index for setup checks. Keep
+- Keep `## Agent Engineering Practices` in the index for ACE Setup Doctor. Keep
   essential project rules, command conventions and short links close to it.
 - Edit the existing runbook or canonical skill that owns the procedure.
   For a new topic, add a focused guide following project conventions and link

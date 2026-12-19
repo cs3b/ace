@@ -50,7 +50,7 @@ module Ace
         def present?(path)
           File.lstat(File.join(@root, path))
           true
-        rescue Errno::ENOENT
+        rescue Errno::ENOENT, Errno::ENOTDIR
           false
         end
 
@@ -73,7 +73,15 @@ module Ace
             return
           end
           @gaps << "#{path} body: review guidance and extract required rules." unless parts.last.strip.empty?
-          document = parse_document(parts[1], path)
+          begin
+            document = parse_document(parts[1], path)
+          rescue PresetLoadError => e
+            # Legacy metadata can require disabled YAML features. Do not
+            # relax loading for active maps or accept ambiguous duplicate keys.
+            raise unless e.cause.is_a?(Psych::DisallowedClass) || e.cause.is_a?(Psych::BadAlias)
+            @gaps << "#{path}: review unsupported frontmatter (#{e.cause.class}). Account for all sections manually."
+            return
+          end
           bundle = document["bundle"] if document.is_a?(Hash)
           unless bundle.is_a?(Hash) && bundle["sections"].is_a?(Hash) && !bundle["sections"].empty?
             @gaps << "#{path}: no usable bundle.sections. Verify inherited sources."
@@ -159,6 +167,12 @@ module Ace
           directories = pattern == parent ? [parent] : Dir.children(root).sort.map { |child| "#{parent}/#{child}" }
           matched = false
           directories.each do |dir|
+            child = File.join(@root, dir)
+            next unless File.directory?(child)
+            unless File.realpath(child).start_with?(File.join(@root, ""))
+              @gaps << "package.json: workspace outside the project #{dir.inspect}"
+              next
+            end
             file = "#{dir}/package.json"
             next unless present?(file)
             unless dir.match?(%r{\A[\w./-]+\z}) && available_link?(file)
