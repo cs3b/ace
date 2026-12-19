@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+
 ### Added
+- **Captain policy process enforcement (8zi.t.m4v; 8zhsjs/8zilvs)**: the versioned project policy `.ace/llm/config.yml` → `llm.policy` (`model: pi:zai/glm-5.4`, `planning: inline`) is now enforced before any model call can start — ace-llm refuses non-policy selectors and any enabled fallback at the query; `ace-task plan` refuses under inline planning; `ace-assign fork-run` refuses non-policy providers and planner subtrees; ace-overseer refuses to launch or resume any executor in a checkout whose `llm` configuration is not exactly the policy or whose resolved launch model differs (no grandfathering of prior branches). Shipped worker/reviewer/integrator/bootstrap and `task/work` workflows instruct same-agent inline planning and no longer route through a planning command. Regression coverage: `ace-monorepo-e2e/test/fast/model_policy_enforcement_test.rb` plus the owning packages' suites.
 - **ace-bundle 0.46.0 and ace-assign 0.74.1** support opt-in module maps, selection previews and targeted onboarding (#324, stage 1). Existing projects retain the full preset until they adopt a map.
 
 ### Fixed
