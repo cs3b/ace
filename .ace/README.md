@@ -86,6 +86,7 @@ The policy lives in versioned project configuration:
 
 | Setting | File | Resolves to |
 |---|---|---|
+| The policy itself: the one model every selection may resolve to, and inline planning | `llm/config.yml` | `policy.model: pi:zai/glm-5.4`, `policy.planning: inline` |
 | Every `llm.roles.*` role (one candidate each, no chain) | `llm/config.yml` | `pi:zai/glm-5.4:medium` (`@ro` for review/planning, `@yolo` for execution, no preset for utility) |
 | Active providers / fallback | `llm/config.yml` | `providers.active: [pi]`, `fallback.enabled: false` |
 | Pi model list and `pi`/`glm` aliases | `llm/providers/pi.yml` | `zai/glm-5.4` |
@@ -106,14 +107,32 @@ point at the same single target: no role name can select another provider.
 A failing Pi call fails the round (the orchestrator does not retry the same
 model); the failure surfaces to the caller and it never downgrades.
 
-Not covered by these files (host-owned, outside the project cascade): the
-installed session runtime that starts worker/reviewer/integrator Pi sessions
-(`/etc/lab/ace-lab/install.yml` → `session_runtime`), the toolchain and
-transport the host selects (`ACE_TOOLCHAIN`, `ACE_RUNTIME` / `--runtime`),
-the overseer start scope and start instructions (`start.scope`,
-`start.instructions`), per-invocation CLI flags, and the
-`ACE_LLM_PROVIDERS_ACTIVE` / `ACE_LLM_FALLBACK_ENABLED` environment
-overrides.
+### Process enforcement (Captain 8zhsjs/8zilvs, 2026-12-19)
+
+`llm.policy` makes the order executable: the tool that selects a model
+refuses a non-compliant selection before any provider request or subprocess,
+so a caller that selects wrongly (or a branch that predates the policy) cannot
+start another model:
+
+| Owner | Refuses, before any model call |
+|---|---|
+| ace-llm (`QueryInterface`, hence every `ace-llm`/`ace-review`/`ace-task doctor`/`ace-git-commit` call) | a selector — or any role fallback candidate — that resolves to another provider or model; any query while fallback is enabled (configuration, `ACE_LLM_FALLBACK_ENABLED`, or a per-call `fallback:` override) |
+| `ace-task plan` | the command itself under `planning: inline`; agents plan inline in their own session and read the plan the task names |
+| `ace-assign fork-run` | a provider that is not the policy model; forking a planner subtree (`as-task-plan`, `wfi://task/plan`) under inline planning |
+| ace-overseer executor launches (worker, reviewer, integrator, bootstrap-worker, bootstrap-verifier; first launch, dead-executor resume and terminal replacement) | a checkout whose `llm` configuration is not exactly the policy (every role one policy-model candidate, Pi the only active provider, no fallback, policy declared) and a resolved launch model that differs from the policy model |
+
+Each refusal names `llm.policy` and the configuration file it read, so the
+fix is a reviewed change to the versioned policy, never a host edit. Only the
+offending call is held; the calling session continues.
+
+Still host-owned and outside the project cascade: the installed session
+runtime that starts Pi sessions (`/etc/lab/ace-lab/install.yml` →
+`session_runtime`) — its model is verified against the policy at every
+executor launch — the toolchain and transport the host selects
+(`ACE_TOOLCHAIN`, `ACE_RUNTIME` / `--runtime`), and the overseer start scope
+and start instructions (`start.scope`, `start.instructions`). Per-invocation
+CLI flags and the `ACE_LLM_PROVIDERS_ACTIVE` / `ACE_LLM_FALLBACK_ENABLED`
+environment overrides are refusals under the policy, not exemptions.
 
 ### Startup selection under a conflicting user tier
 
