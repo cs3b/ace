@@ -29,7 +29,12 @@ module Ace
           @config = config || Ace::Handbook.config.resolve_namespace("handbook").to_h
         end
 
-        def sync(provider: nil)
+        def sync(provider: nil, skill: nil)
+          if skill
+            selected = inventory.fetch(skill)
+            return providers_to_sync(provider || "agents").map { |id| install_skill(id, selected) }
+          end
+
           skills = inventory.all
           source_breakdown = summarize_sources(skills)
           providers_to_sync(provider).map do |provider_id|
@@ -38,6 +43,33 @@ module Ace
         end
 
         private
+
+        # A first-use install is additive. Full sync owns pruning, updates to
+        # existing projections, prompts and extensions.
+        def install_skill(provider, skill)
+          unless Molecules::SkillProjection.projection_targets(skill.frontmatter, registry: registry).include?(provider)
+            raise ArgumentError, "Skill #{skill.name} does not target #{provider}"
+          end
+
+          directory = registry.output_dir(provider)
+          relative = File.join(directory, skill.name, "SKILL.md")
+          path = validate_projection_destination(project_root, relative, directory)
+          rendered = render_skill(provider, skill)
+          result = {provider: provider, relative_output_dir: directory, projected_skills: 1, updated_files: 0, removed_entries: 0}
+          if File.exist?(path)
+            result[:preserved] = relative unless File.file?(path) && File.read(path) == rendered
+          else
+            FileUtils.mkdir_p(File.dirname(path))
+            File.open(path, "wx") { |file| file.write(rendered) }
+            result[:updated_files] = 1
+          end
+          result
+        end
+
+        def render_skill(provider, skill)
+          frontmatter = Molecules::SkillProjection.projected_frontmatter(skill.frontmatter, provider: provider)
+          Molecules::SkillProjection.render(frontmatter, skill.body)
+        end
 
         def sync_provider(provider, skills:, source_breakdown:)
           result = sync_skills(provider, skills: skills, source_breakdown: source_breakdown)
@@ -58,8 +90,7 @@ module Ace
           skills.each do |skill|
             next unless Molecules::SkillProjection.projection_targets(skill.frontmatter, registry: registry).include?(provider)
 
-            frontmatter = Molecules::SkillProjection.projected_frontmatter(skill.frontmatter, provider: provider)
-            rendered = Molecules::SkillProjection.render(frontmatter, skill.body)
+            rendered = render_skill(provider, skill)
             output_path = File.join(output_dir, skill.name, "SKILL.md")
             expected[skill.name] = output_path
 

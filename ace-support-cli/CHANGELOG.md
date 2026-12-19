@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.6.12] - 2026-12-19
+
+### Technical
+
+- Include [Keep the selected ACE toolchain across launches](migrations/baseline.md) in the gem for existing projects.
+
 ## [0.6.11] - 2026-10-20
 
 ### Fixed

@@ -7,7 +7,7 @@ doc-type: workflow
 purpose: RubyGems publishing workflow
 update:
   frequency: on-change
-  last-updated: "2026-10-23"
+  last-updated: "2026-12-19"
 ---
 
 # RubyGems Publish Workflow
@@ -51,6 +51,9 @@ and never calls `gem push`. A failure stops before publication and retains all
 artifacts. It also records the resolved queue in
 `.ace-local/rubygems-publish/pending-queue.yml`, so the later live run with no
 gem names publishes exactly the prepared set.
+
+The publisher compares local `migrations/*.md` paths with the contents of each new
+or reused gem. Missing advice produces a warning and publication can continue.
 
 ## OTP HITL Handoff
 
