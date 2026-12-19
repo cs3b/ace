@@ -1,6 +1,6 @@
 direction: horizontal
 panes:
-  - preset: work-on-task-codex
+  - preset: work-on-task-driver
     size: "34%"
   - direction: vertical
     size: "32%"

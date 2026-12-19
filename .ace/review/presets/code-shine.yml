@@ -40,5 +40,7 @@ instructions:
 bundle: "project"
 
 models:
+  # Nested independent review: the reviewer position selects through the
+  # project role policy (Captain 8zhsjs, .ace/llm/config.yml): Pi zai/glm-5.4
+  # with medium requested, single candidate, no fallback to other providers.
   - role:review-default
-  # - role:review-claude

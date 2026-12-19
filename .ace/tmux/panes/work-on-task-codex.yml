@@ -1,4 +1,0 @@
-# Task driving pane preset (Codex)
-commands:
-  - ace-llm codex:gpt@yolo "/as-assign-drive" --interactive
-focus: true

@@ -1,0 +1,48 @@
+# ace-overseer project configuration.
+# Startup model policy (Captain 8zhsjs, 2026-12-18): the overseer start
+# profile runs Pi zai/glm-5.4 with thinking `medium` requested (Pi maps
+# medium to high as the effective level). Only.
+#
+# The project tier carries exactly the portable model policy and nothing
+# else (decision 8zhvql32):
+#
+# - `profiles.overseer-default` is the policy profile. The project tier sits
+#   above the user tier, so a `~/.ace/overseer/config.yml` that edits this
+#   profile cannot change its harness, model or thinking level.
+# - `start.profile` names that profile. Naming it is what keeps the startup
+#   selection under a conflicting user tier (host 8zhwek): without this key
+#   the first-run bootstrap, or a user tier's own `start.profile`, selects
+#   whatever profile it names (a synthetic user profile `user-local`
+#   resolved to another model on 41a8196f6). A user tier's `start.profile`
+#   loses to this value because the project tier wins the cascade.
+# - The start scope, the start instructions, the runtime and the toolchain
+#   are deliberately NOT set here. ace-overseer start applies a configured
+#   toolchain to the whole start, work-on/handoff take the configured
+#   runtime, and the scope selects the coordinator role, so pinning them in
+#   the project cascade would force one host's transport, toolchain and role
+#   on every checkout. They stay a host/lab decision: the host tier
+#   (`~/.ace/overseer/config.yml`) and the host environment (`ACE_TOOLCHAIN`,
+#   `ACE_RUNTIME` / `--runtime`).
+#
+# Installed ace-overseer 0.31.6 treats any `start` key as an explicit start
+# configuration: `start.scope` and `start.instructions` then come from the
+# host tier, `--scope` must agree with that scope or the start refuses
+# explicitly, and a start from a checkout whose host declares no scope
+# refuses with "start section key 'scope' is required" instead of selecting
+# a model. That refusal is the intended safe outcome: nothing starts on a
+# non-policy model, and the host declares its scope at its own tier to
+# proceed.
+#
+# Executor sessions (worker, reviewer, integrator) are launched from the
+# session runtime, not from this file; their nested selections (ace-review,
+# ace-assign fork execution) go through the project roles in
+# .ace/llm/config.yml.
+# Regression coverage: ace-monorepo-e2e/test/fast/project_model_policy_test.rb
+# and ace-monorepo-e2e/test/fast/startup_profile_policy_test.rb.
+start:
+  profile: overseer-default
+profiles:
+  overseer-default:
+    harness: pi
+    model: zai/glm-5.4
+    thinking: medium

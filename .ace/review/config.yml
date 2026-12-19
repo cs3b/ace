@@ -2,6 +2,10 @@
 # This file defines default settings and presets for code reviews
 
 # Default settings applied to all reviews unless overridden
+# Model policy (Captain 8zhsjs, 2026-12-18): the reviewer position and
+# feedback synthesis select through the project roles in .ace/llm/config.yml
+# (Pi zai/glm-5.4, medium requested, single candidate, no fallback).
+# Presets in presets/*.yml list role:review-default only.
 defaults:
   preset: code-valid
   model: role:review-default
