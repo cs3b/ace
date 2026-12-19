@@ -65,6 +65,38 @@ class ContextProposalTest < AceTestCase
     end
   end
 
+  def test_workspace_symlink_cannot_import_a_manifest_from_another_project
+    write("package.json", '{"workspaces":["apps/*"]}')
+    write("apps/inside/package.json", "{}")
+    Dir.mktmpdir("outside-workspace") do |dir|
+      File.write(File.join(dir, "package.json"), '{"name":"unrelated"}')
+      File.symlink(dir, File.join(@root, "apps/linked"))
+      report = proposal
+      assert_includes report["gaps"], 'package.json: workspace outside the project "apps/linked"'
+      assert_equal ["workspace:apps/inside"], report.dig("draft", "bundle", "map", "modules").keys
+      refute_match(/outside-workspace|unrelated/, report.to_json + @proposal.render)
+    end
+  end
+
+  def test_denied_optional_workspace_is_a_gap_but_denied_map_stops_inspection
+    write("package.json", '{"workspaces":["apps/*"]}')
+    write("apps/inside/package.json", "{}")
+    write("apps/denied/package.json", "{}")
+    original = File.method(:lstat)
+    denied = File.join(@root, "apps/denied/package.json")
+    check = lambda do |path|
+      raise Errno::EACCES if path == denied
+      original.call(path)
+    end
+    File.stub(:lstat, check) do
+      report = proposal
+      assert_includes report["gaps"], 'package.json: cannot inspect workspace "apps/denied"'
+      assert_equal ["workspace:apps/inside"], report.dig("draft", "bundle", "map", "modules").keys
+      denied = File.join(@root, Map::MAP)
+      assert_raises(Errno::EACCES) { proposal }
+    end
+  end
+
   def test_missing_and_placeholder_base_do_not_discard_project_rules
     [nil, "TODO: edit me"].each do |placeholder|
       write(Project.sub("project.", "project-base."), "---\nbundle:\n  sections:\n    intro:\n      content: '#{placeholder}'\n---\n") if placeholder
@@ -84,8 +116,9 @@ class ContextProposalTest < AceTestCase
   def test_unsupported_legacy_metadata_is_a_gap_without_enabling_yaml_aliases
     write("AGENTS.md", "Always required")
     write(Project.sub("project.", "project-base."), File.read(File.join(@root, Project)))
-    ["date: 2026-12-19", "base: &base {}\nother: *base"].each do |header|
-      write(Project, "---\n#{header}\nbundle: {}\n---\n")
+    write("legacy.md", "uninventoried")
+    ["mode: :agent", "date: 2026-12-19", "base: &base {}\nother: *base"].each do |header|
+      write(Project, "---\n#{header}\nbundle: {sections: {rules: {files: [legacy.md]}}}\n---\n")
       report = proposal
       assert_includes report["gaps"].join, "#{Project}: review unsupported frontmatter"
       assert_equal %w[AGENTS.md rules.md], report.dig("draft", "bundle", "sections", "core", "files")
@@ -94,6 +127,14 @@ class ContextProposalTest < AceTestCase
   end
 
   def test_invalid_configuration_is_not_absence
+    write(Map::MAP, <<~YAML)
+      bundle:
+        map: {required: [base], modules: {}}
+        sections:
+          base: &base {files: [rules.md]}
+          duplicate: *base
+    YAML
+    assert_match(/Invalid YAML/, assert_raises(Invalid) { proposal }.message)
     write(Map::MAP, "bundle: {}")
     assert_match(/bundle.map/, assert_raises(Invalid) { proposal }.message)
     File.unlink(File.join(@root, Map::MAP))

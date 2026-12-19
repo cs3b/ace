@@ -76,7 +76,7 @@ module Ace
           begin
             document = parse_document(parts[1], path)
           rescue PresetLoadError => e
-            # Legacy metadata can require disabled YAML features. Do not
+            # Inventory only plain data, even if a preset allows symbols. Do not
             # relax loading for active maps or accept ambiguous duplicate keys.
             raise unless e.cause.is_a?(Psych::DisallowedClass) || e.cause.is_a?(Psych::BadAlias)
             @gaps << "#{path}: review unsupported frontmatter (#{e.cause.class}). Account for all sections manually."
@@ -183,6 +183,8 @@ module Ace
             mod = workspace(modules, dir)
             mod["manifest"] = file
             mod["links"] = [file] | mod["links"]
+          rescue Errno::EACCES, Errno::EPERM
+            @gaps << "package.json: cannot inspect workspace #{dir.inspect}"
           end
           @gaps << "package.json: no workspace manifests in #{pattern}" unless matched
         end
