@@ -99,6 +99,12 @@ module Ace
         resolved_timeout = normalize_timeout(timeout_value)
         parser_for_options = Molecules::ProviderModelParser.new(registry: registry)
 
+        # The declared project model policy refuses this selection before any
+        # client is obtained: no provider request, no subprocess.
+        if (model_policy = Molecules::ModelPolicy.load)
+          model_policy.verify_query!(provider_model, parse_result, final_model: final_model, fallback_config: fallback_config)
+        end
+
         response = execute_with_fallback(
           provider: parse_result.provider,
           model: final_model,
