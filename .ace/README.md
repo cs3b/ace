@@ -64,9 +64,9 @@ config = resolver.resolve_namespace("git", filename: "commit")
 ```
 
 Hashes deep-merge down the cascade; arrays are replaced by the nearer tier
-(`merge_strategy: :replace`), and `llm/providers/*.yml` files are replaced
-wholesale by the nearer tier. A project role list therefore overrides the
-gem-default and user lists completely.
+(`merge_strategy: :replace`). A project role list is an array, so it
+overrides the gem-default and user lists completely. Separately,
+`llm/providers/*.yml` files are replaced wholesale by the nearer tier.
 
 ```bash
 # Example: project override for commit generation
@@ -103,13 +103,17 @@ when the calling session was started differently. Role names that other
 packages still reference (`review-codex`, `review-astra`, `review-claude`,
 `review-gemini`, `e2e-executor`, the `_utility`/`_assign-worker` anchors)
 point at the same single target: no role name can select another provider.
-A failing Pi call fails the round; it never downgrades.
+A failing Pi call fails the round (the orchestrator does not retry the same
+model); the failure surfaces to the caller and it never downgrades.
 
 Not covered by these files (host-owned, outside the project cascade): the
 installed session runtime that starts worker/reviewer/integrator Pi sessions
-(`/etc/lab/ace-lab/install.yml` → `session_runtime`), per-invocation CLI
-flags, and the `ACE_LLM_PROVIDERS_ACTIVE` / `ACE_LLM_FALLBACK_ENABLED`
-environment overrides.
+(`/etc/lab/ace-lab/install.yml` → `session_runtime`), the toolchain and
+transport the host selects (`ACE_TOOLCHAIN`, `ACE_RUNTIME` / `--runtime`; the
+overseer start scope is the shipped default — `--scope project` for a
+project overseer), per-invocation CLI flags, and the
+`ACE_LLM_PROVIDERS_ACTIVE` / `ACE_LLM_FALLBACK_ENABLED` environment
+overrides.
 
 ### Readback
 
@@ -122,7 +126,7 @@ GEM_HOME="$ACE_GEMSET" GEM_PATH="$ACE_GEMSET" ruby -e '   # ACE_GEMSET = install
   require "ace/llm"; require "ace/review"
   parser = Ace::LLM::Molecules::ProviderModelParser.new
   cfg = Ace::LLM.configuration
-  cfg.roles.each { |name, _| p = parser.parse("role:#{name}"); puts "#{name}: #{p} fallbacks=#{p.role_fallbacks.inspect}" }
+  cfg.roles.each { |name, _| parsed = parser.parse("role:#{name}"); puts "#{name}: #{parsed} fallbacks=#{Array(parsed.role_fallbacks)}" }
   puts "active=#{cfg.active_provider_names} fallback=#{cfg.get("llm.fallback.enabled")}"
   Ace::Review::Molecules::PresetManager.new(project_root: Dir.pwd).resolve_preset("code-valid")[:models].each { |m| puts "code-valid: #{m} -> #{parser.parse(m)}" }
 '

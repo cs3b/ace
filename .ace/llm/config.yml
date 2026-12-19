@@ -9,8 +9,12 @@
 #   provider or model. Role names that other packages still reference
 #   (review-codex, review-astra, review-claude, review-gemini, e2e-executor,
 #   the _utility/_assign-worker anchors) resolve to the same single target.
-# - Provider fallback is disabled: no chain, no retry-to-another-provider.
-#   A failing Pi call fails the round; it never silently downgrades.
+# - Provider fallback is disabled: no chain, no retry-to-another-provider and
+#   no orchestration-level same-model retry either (ace-llm skips its retry
+#   loop while fallback is disabled; HTTP API providers keep their
+#   transport-level retries, which the Pi CLI provider does not use). A
+#   failing Pi call — including a transient one — fails the round and
+#   surfaces to the caller; it never silently downgrades.
 # - `providers.active` is the Pi provider only, so an explicit non-Pi
 #   selector is refused as inactive instead of resolved.
 # - Nested selections inherit this policy: ace-review presets and feedback
@@ -76,8 +80,9 @@ llm:
     # --- Simulation ---
     sim-primary: *review
     sim-synthesis: *utility
-  # No fallback of any kind: the gem-default chains and retry counts are
-  # irrelevant while disabled and are not repeated here.
+  # No fallback of any kind. The gem-default retry counts are irrelevant
+  # while fallback is disabled; the chain and provider lists are written out
+  # empty so the policy reads without looking up the defaults.
   fallback:
     enabled: false
     chains: {}

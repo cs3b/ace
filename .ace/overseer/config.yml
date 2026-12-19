@@ -1,17 +1,27 @@
 # ace-overseer project configuration.
 # Startup model policy (Captain 8zhsjs, 2026-12-18): the overseer start
 # profile runs Pi zai/glm-5.4 with thinking `medium` requested (Pi maps
-# medium to high as the effective level). Executor sessions (worker,
-# reviewer, integrator) are launched from the installed session runtime, not
-# from this file; their nested selections (ace-review, ace-assign fork
-# execution) go through the project roles in .ace/llm/config.yml.
+# medium to high as the effective level).
+#
+# Only the profile is policy. The start scope, the runtime and the
+# toolchain are deliberately not set here: ace-overseer start applies a
+# configured toolchain to the whole start and work-on/handoff take the
+# configured runtime, so pinning them in the project cascade would force one
+# host's transport and toolchain on every checkout. They keep the shipped
+# ace-overseer defaults and stay a host/lab decision outside this policy: a
+# bare `ace-overseer start` from this checkout follows the shipped default
+# (lab scope; pass --scope project for a project overseer), and the
+# toolchain (ACE_TOOLCHAIN) and transport (ACE_RUNTIME / --runtime) come
+# from the host environment.
+#
+# A file without a start section is first-run setup:
+# Ace::Overseer::Atoms::StartContract.bootstrap selects this profile by name
+# (overseer-default) in place of its packaged bootstrap profile. Executor
+# sessions (worker, reviewer, integrator) are launched from the session
+# runtime, not from this file; their nested selections (ace-review,
+# ace-assign fork execution) go through the project roles in
+# .ace/llm/config.yml.
 # Regression coverage: ace-monorepo-e2e/test/fast/project_model_policy_test.rb.
-runtime: herdr
-toolchain: installed
-start:
-  scope: project
-  profile: overseer-default
-  instructions: wfi://overseer/start
 profiles:
   overseer-default:
     harness: pi
