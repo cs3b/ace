@@ -133,15 +133,45 @@ refusal classes cannot be told apart by a grandfathering rule because each is te
   green on the installed runtime for pre-existing reasons.
 - `ace-lint` is not in the installed gemset.
 
+## Update with canonical main `fe850c21e` (merge, non-forced)
+
+After PR #113 was opened at `45f8087ee` the forge reported merge conflicts: canonical
+main had advanced to `fe850c21e` ("Sync GitHub ACE through #413 while retaining Forgejo
+#109": migration tips, releases ace-llm/ace-task 0.42.1, ace-assign 0.74.2, …). Per the
+commission ("canonical main a78ecbc0c or newer") and the PR #109 precedent the branch was
+updated by a merge (`d1ec91548`, parents `45f8087ee` + `fe850c21e`; the published head
+stays an ancestor, so the fork branch is updated by a non-forced push). Conflicts only in
+the four CHANGELOGs this branch adds `[Unreleased]` entries to — both sides kept, this
+branch's entries above upstream's released sections; `task/work.wf.md` merged cleanly with
+#413's "When changing an ACE gem" section and this branch's Same-Agent Inline Planning both
+present. One follow-up (`62fb5572f`): the command-level positive-path plan test was dropped
+as redundant with `task_plan_policy_test.rb` (it could only run the pre-existing
+hermeticity-class generation path on the installed runtime).
+
+Baseline re-measured at `fe850c21e` in the detached worktree (now `.ace-local/m4v/baseline-*`
+at that commit) and the gates re-run on the merged head:
+
+| Package | Baseline `fe850c21e` | Merged head | Name-set comparison |
+|---|---|---|---|
+| ace-llm `all` | unloadable (simplecov) | atoms 67, molecules 94, models 56, organisms 129 — 346 tests, 0 failures, 0 errors; `commands` unloadable (webmock) | — |
+| ace-task `all` | atoms 58 ✓; molecules 289/4E (guard) | atoms 58 ✓; molecules 295 (+6 new green)/4E (guard) | identical (4 names) |
+| ace-task `commands` | 130: 42F/81E | 133: 42F/81E — the 3 refusal tests green | identical (123 names) |
+| ace-assign `all` / molecules / organisms / commands | 233/1F; 133/15F/1E; 73/1F/2E; 137/0F/2E | 233/1F; 151 (+18 new green)/15F/1E; 73/1F/2E; 140 (+3 new green)/0F/2E | identical (19 names) |
+| ace-overseer `all` / organisms / commands | 361: 6F/7E; 232/0F/3E; 58/1F | 376 (+15 new green): 6F/7E; 232/0F/3E; 58/1F | identical (17 names) |
+| ace-coworker `all` | 248: 5F/17E | 248: 5F/17E | identical (22 names) |
+| ace-monorepo-e2e `all` | 150: 8F/13E/27S | 160 (+10 new green): 8F/13E/27S | identical (21 names) |
+
+Every new test (80: ace-llm 25, ace-task 9, ace-assign 21, ace-overseer 15, ace-monorepo-e2e 10)
+is green under the installed toolchain; no new failure anywhere.
+
 ## Publication head
 
 Fork branch `lab-builder/ace:m4v-captain-policy-process-enforcement-refuse`, pushed
-non-forced (new branch, fast-forward only), **PR #113** on `forgejo-lab` (cs3b/ace):
+non-forced (new branch, fast-forward updates only), **PR #113** on `forgejo-lab` (cs3b/ace):
 https://forgejo.tail6c0887.ts.net/cs3b/ace/pulls/113 — open, non-draft, base `main`
-(canonical `a78ecbc0c` at creation), head `lab-builder/ace`, created by `lab-builder`
-with `ace-git pr create --server forgejo-lab … --no-draft` and re-read from the forge.
+(canonical `a78ecbc0c` at creation, updated to `fe850c21e` by merge), head repository
+`lab-builder/ace`, created by `lab-builder` with `ace-git pr create --server forgejo-lab …
+--no-draft`, re-read from the forge and reconciled to each new head.
 This record is the last commit of the candidate; the policy gates were re-run at that
-exact head (ace-llm 25, ace-assign 76, ace-overseer 61, ace-monorepo-e2e 21 green;
-ace-task policy tests green, 13 pre-existing generation-path failures unchanged) and the
-PR was reconciled to it. The tested HEAD is the head reported in the step reports, the
-worker report and the PR body. No merge, no approval, no other public write.
+exact head and the PR reconciled to it. The tested HEAD is the head reported in the step
+reports, the worker report and the PR body. No merge, no approval, no other public write.
