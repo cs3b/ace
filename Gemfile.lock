@@ -1,9 +1,9 @@
 PATH
   remote: ace-assign
   specs:
-    ace-assign (0.74.2)
+    ace-assign (0.74.3)
       ace-b36ts (~> 0.14)
-      ace-bundle (~> 0.46.0)
+      ace-bundle (~> 0.47.0)
       ace-git (~> 0.30)
       ace-herdr (~> 0.6, >= 0.8.1)
       ace-llm (~> 0.39)
@@ -30,7 +30,7 @@ PATH
 PATH
   remote: ace-bundle
   specs:
-    ace-bundle (0.46.1)
+    ace-bundle (0.47.0)
       ace-compressor (~> 0.25)
       ace-git (~> 0.24)
       ace-git-github (~> 0.2)
@@ -92,7 +92,7 @@ PATH
 PATH
   remote: ace-docs
   specs:
-    ace-docs (0.34.6)
+    ace-docs (0.34.7)
       ace-b36ts (~> 0.14)
       ace-git (~> 0.23)
       ace-llm (~> 0.39)

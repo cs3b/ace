@@ -22,6 +22,9 @@
 
 ## Choose the context before loading it
 
+Start with [a read-only proposal](docs/usage.md#review-a-proposal) using
+`ace-bundle --propose-map`. Review missing rules before opting in.
+
 Run `ace-bundle --onboard` for the project's required sources and module directory.
 Without a [project map](docs/usage.md#project-context-map), this loads the existing
 `project` preset. In mapped projects, `ace-bundle --preview --changed src/app.rb`

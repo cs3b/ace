@@ -62,6 +62,7 @@ module Ace
           option :file, type: :array, aliases: %w[-f], desc: "Load context from file (can be used multiple times)"
 
           # A map is a local, opt-in catalog. Never mix it with task or preset inputs.
+          option :propose_map, type: :boolean, desc: "Propose a map from local presets and workspaces without running commands or writing files"
           option :onboard, type: :boolean, desc: "Load the project map or the legacy project preset"
           option :preview, type: :boolean, desc: "Explain map selection without reading section bodies or running commands"
           option :module, type: :string, repeat: true, desc: "Select a mapped module by ID (repeatable)"
@@ -166,7 +167,7 @@ module Ace
           private
 
           def context_selection?(options)
-            options.values_at(:onboard, :preview, :module, :changed, :view).any?
+            options.values_at(:propose_map, :onboard, :preview, :module, :changed, :view).any?
           end
 
           def execute(input, options)
@@ -218,6 +219,15 @@ module Ace
             root = finder.new(markers: %w[.git .hg .svn]).find || finder.find_or_current
             loader = Organisms::ContextBundle.new(root: root, max_size: options[:max_size],
               timeout: options[:timeout], allow_commands: true)
+            if options[:propose_map]
+              if options.values_at(:onboard, :preview, :module, :changed, :view, :max_size, :timeout).any? ||
+                  (options[:output] && options[:output] != "stdio")
+                raise PresetLoadError, "Use --propose-map alone with optional --format markdown or json"
+              end
+              require_relative "../../organisms/context_proposal"
+              puts Organisms::ContextProposal.new(root: root).render(format: options[:format] || "markdown")
+              return
+            end
             unless loader.configured?
               if options[:onboard] && options.values_at(:preview, :module, :changed, :view).none?
                 legacy = options.except(:onboard)

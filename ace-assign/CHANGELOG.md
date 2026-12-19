@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.74.3] - 2026-12-19
+
+### Changed
+
+- Use `ace-bundle ~> 0.47.0` so projects can review a proposed context map alongside their existing assignments. Named presets and running steps keep their behavior.
+
 ## [0.74.2] - 2026-12-19
 
 ### Technical

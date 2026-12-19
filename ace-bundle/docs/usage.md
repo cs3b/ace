@@ -110,6 +110,35 @@ bundle:
   `--inspect-config`, positional inputs and protected assignment or task loads.
   The Ruby loader requires explicit `allow_commands: true` to execute commands.
 
+### Review a proposal
+
+Run `ace-bundle --propose-map` in the project. Add `--format json` for the
+`rules`, `gaps` and `draft` fields. The command writes only to stdout.
+It checks local `.ace/bundle/presets/project.md` and `project-base.md` as
+data. It never loads a composed preset or runs a section command. An existing
+map gets a validation preview instead of a replacement. Inspect it with
+`--preview`. Invalid maps and unavailable required inputs stop that preview.
+
+1. Compare both presets with the source locations in the report. List positions
+   start at one. Exact readable files and local `AGENTS.md` start in the required
+   core. A missing starter or TODO cannot displace a project-only rule.
+2. Resolve every gap. Review inline and body rules and move applicable ones into
+   required files. Inspect nested presets, inherited defaults, templates, globs
+   and commands separately. Carry over trusted state checks deliberately.
+   If aliases or unsupported YAML types prevent a safe read, review the entire
+   flagged preset manually. Duplicate keys and invalid YAML stop inspection.
+   The Markdown example wraps an incomplete draft under `draft` to prevent
+   accidental activation. Never install the whole report as a map.
+3. Review links to common guides and package.json workspaces (literal directories
+   or a final `/*`) and top-level `name/name.gemspec` packages. Gemspecs are
+   linked without evaluation. Identify actual owners, contracts and consumers. Only move a
+   core file to on-demand navigation after accounting for its required rules.
+4. In a disposable checkout, try the reviewed `bundle` document at
+   `.ace/bundle/context.yml`. Compare `--preview`, `--onboard`, a real
+   `--changed` case and explicit `project`. Remove a required file and check
+   the load fails. Activate only with project approval. Decline by doing nothing.
+   Processing the corresponding modernization tip records review only.
+
 ## Options
 
 ### Input Options
