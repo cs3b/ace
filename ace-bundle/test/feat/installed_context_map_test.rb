@@ -21,6 +21,7 @@ class InstalledContextMapTest < AceTestCase
       write("../.ace/bundle/context.yml", "bundle: {}")
       assert_includes render("--onboard"), "FULL_PROJECT_BODY"
 
+      check_proposal
       write("project", "SHADOW_BODY")
       assert_includes render("--onboard"), "FULL_PROJECT_BODY"
       File.unlink(project_path("project"))
@@ -68,8 +69,33 @@ class InstalledContextMapTest < AceTestCase
 
   private
 
+  def check_proposal
+    map = project_path(".ace/bundle/context.yml")
+    base = ".ace/bundle/presets/project-base.md"
+    [false, true].each do |starter|
+      if starter
+        write(base, File.read(File.join(@consumer.installed_path("ace-bundle"), ".ace-defaults/bundle/presets/project-base.md")))
+      end
+      report = JSON.parse(success("--propose-map", "--format", "json"))
+      assert_equal ["legacy.md"], report.dig("draft", "bundle", "sections", "core", "files")
+      assert_includes report["gaps"].join, "placeholder" if starter
+      refute_path_exists map
+      assert_includes render("--onboard"), "FULL_PROJECT_BODY"
+      File.write(map, YAML.dump(report.fetch("draft")))
+      assert_includes render("--onboard"), "FULL_PROJECT_BODY"
+      File.unlink(map)
+    end
+    write(base, "---\nbundle:\n  sections:\n    bad:\n      commands: [touch base-ran]\n---\n")
+    output = success("--propose-map")
+    assert_includes output, "bad.commands[1]"
+    refute_includes output, "touch base-ran"
+    refute_path_exists project_path("base-ran")
+    File.unlink(project_path(base))
+  end
+
   def check_rejected_inputs
-    [%w[--preview --list-presets], %w[--onboard task://abc], %w[--preview -p project],
+    [%w[--propose-map --mapping protected], %w[--propose-map project], %w[--propose-map --preview],
+      %w[--propose-map --output .ace/bundle/context.yml], %w[--preview --list-presets], %w[--onboard task://abc], %w[--preview -p project],
       %w[--preview --mapping protected], %w[--preview --output cache]].each do |args|
       output, status = @consumer.run("ace-bundle", *args)
       refute status.success?, args.inspect
