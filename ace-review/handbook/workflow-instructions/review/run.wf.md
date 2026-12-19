@@ -1,10 +1,13 @@
 ---
+name: review-run
+description: Run a preset-based review and verify findings
+allowed-tools: Bash, Read, TodoWrite
 doc-type: workflow
 title: Code Review Workflow
 purpose: Review code with preset and plan feedback application
 ace-docs:
-  last-updated: 2026-03-18
-  last-checked: 2026-03-21
+  last-updated: 2026-12-19
+  last-checked: 2026-12-19
 ---
 
 # Code Review Workflow
@@ -97,6 +100,8 @@ ace-review-feedback list --session .ace-local/review/sessions/review-8p2pk3
 ```
 
 ### Step 3: Verify Feedback Items
+
+For ACE gems, mention gaps in useful advice for existing projects (`migrations/<topic>.md`) only as optional suggestions. They never block approval.
 
 **For thorough verification**, use the dedicated verification workflow:
 

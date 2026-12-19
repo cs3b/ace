@@ -69,6 +69,50 @@ class Ace::Handbook::Organisms::ProviderSyncerTest < Minitest::Test
     refute File.exist?(File.join(@tmpdir, ".codex", "skills", "as-test-sync", "SKILL.md"))
   end
 
+  def test_named_sync_adds_only_the_requested_skill_and_preserves_local_files
+    create_provider_manifest("pi", ".pi/skills", prompts_dir: ".pi/prompts", extensions_dir: ".pi/extensions")
+    create_prompt_template("pi", "loop", source: "ace-handbook-integration-pi")
+    create_extension_asset("pi", "index.ts", "test extension")
+    create_skill("as-other", "another skill")
+    local = File.join(@tmpdir, ".pi", "skills", "as-local", "SKILL.md")
+    FileUtils.mkdir_p(File.dirname(local))
+    File.write(local, "local")
+    projected = File.join(@tmpdir, ".pi", "skills", "as-test-sync", "SKILL.md")
+
+    assert_equal 1, syncer.sync(provider: "pi", skill: "as-test-sync").first.fetch(:updated_files)
+    assert_includes File.read(projected), "wfi://test/sync"
+    assert_equal 0, syncer.sync(provider: "pi", skill: "as-test-sync").first.fetch(:updated_files)
+    File.write(projected, "custom")
+    result = syncer.sync(provider: "pi", skill: "as-test-sync").first
+    assert_equal ".pi/skills/as-test-sync/SKILL.md", result.fetch(:preserved)
+    assert_equal "custom", File.read(projected)
+    assert_equal "local", File.read(local)
+    refute File.exist?(File.join(@tmpdir, ".pi", "skills", "as-other"))
+    refute File.exist?(File.join(@tmpdir, ".pi", "prompts"))
+    refute File.exist?(File.join(@tmpdir, ".pi", "extensions"))
+  end
+
+  def test_named_sync_honors_registered_override_before_packaged_skill
+    create_skill("as-ace-modernize", "project-specific")
+    agents_only_syncer.sync(skill: "as-ace-modernize")
+
+    projected = File.join(@tmpdir, ".agents", "skills", "as-ace-modernize", "SKILL.md")
+    assert_includes File.read(projected), "project-specific"
+  end
+
+  def test_named_sync_rejects_an_unknown_skill_or_a_symlink_without_replacing_it
+    assert_raises(ArgumentError) { syncer.sync(skill: "as-no-such-skill") }
+    assert_raises(ArgumentError) { syncer.sync(skill: "../as-test-sync") }
+    refute File.exist?(File.join(@tmpdir, ".agents"))
+    FileUtils.mkdir_p(File.join(@tmpdir, ".shared"))
+    FileUtils.ln_s(".shared", File.join(@tmpdir, ".agents"))
+
+    error = assert_raises(StandardError) { syncer.sync(skill: "as-test-sync") }
+    assert_includes error.message, "symlinked"
+    assert File.symlink?(File.join(@tmpdir, ".agents"))
+    assert_empty Dir.children(File.join(@tmpdir, ".shared"))
+  end
+
   def test_default_agents_sync_includes_legacy_full_provider_targets
     frontmatter = {
       "name" => "as-git-commit",

@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.4] - 2026-12-19
+
 ### Added
 
+- Include [Retain deliberate CLI provider overrides](migrations/baseline.md) in the gem for existing projects.
 - Retain a compact native receipt from Pi's successful, settled final assistant message when all four identity fields are present.
 
 ### Fixed

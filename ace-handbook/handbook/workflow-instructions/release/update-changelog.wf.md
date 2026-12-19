@@ -7,7 +7,7 @@ doc-type: workflow
 purpose: generic changelog-update baseline
 update:
   frequency: on-change
-  last-updated: "2026-08-12"
+  last-updated: "2026-12-19"
 ---
 
 # Update Changelog Workflow
@@ -71,6 +71,8 @@ Use Keep a Changelog categories when applicable:
 - Append under `## [Unreleased]` when that section exists; otherwise follow project layout.
 - Keep bullets user-facing and scoped; mention package/module names in monorepos.
 - Incorporate any explicit change-description argument from the skill invocation.
+- For ACE gems, consider what existing projects could adopt and link any relevant
+  `migrations/<topic>.md` in the entry. Missing advice is only a suggestion for the author.
 
 ### 5. Commit locally
 

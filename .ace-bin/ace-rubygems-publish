@@ -373,11 +373,24 @@ end
 
 # --- build -------------------------------------------------------------------
 
-def validate_artifact!(item)
-  artifact_spec = Gem::Package.new(item[:artifact]).spec
-  return if artifact_spec.name == item[:name] && artifact_spec.version.to_s == item[:version]
+def check_modernization_docs(package, source_dir, name)
+  expected = Dir.glob("migrations/*.md", base: source_dir)
+  return if expected.empty?
 
-  abort!("Existing artifact does not match #{item[:name]} #{item[:version]}: #{item[:artifact]}")
+  missing = expected - package.contents
+  warn "⚠ #{name} artifact omits #{missing.join(", ")}. Check the gemspec or rebuild a stale artifact." unless missing.empty?
+rescue StandardError => e
+  warn "⚠ #{name} modernization advice could not be checked (#{e.class})."
+end
+
+def validate_artifact!(item, source_dir)
+  package = Gem::Package.new(item[:artifact])
+  artifact_spec = package.spec
+  unless artifact_spec.name == item[:name] && artifact_spec.version.to_s == item[:version]
+    abort!("Existing artifact does not match #{item[:name]} #{item[:version]}: #{item[:artifact]}")
+  end
+
+  check_modernization_docs(package, source_dir, item[:name])
 rescue Gem::Exception
   abort!("Existing artifact is invalid for #{item[:name]} #{item[:version]}: #{item[:artifact]}")
 end
@@ -387,7 +400,7 @@ def build_artifacts!(specs, queue)
   queue.each do |item|
     entry = specs.fetch(item[:name])
     if File.exist?(item[:artifact])
-      validate_artifact!(item)
+      validate_artifact!(item, entry[:dir])
       reused += 1
       next
     end
@@ -395,7 +408,7 @@ def build_artifacts!(specs, queue)
     artifact_ok = File.exist?(item[:artifact])
     abort!("Build failed for #{item[:name]} #{item[:version]} — aborted before any push, OTP not consumed.") unless status.success? && artifact_ok
 
-    validate_artifact!(item)
+    validate_artifact!(item, entry[:dir])
   end
   puts "✓ #{queue.size} artifact(s) ready: #{queue.size - reused} newly built, #{reused} reused from disk (no rebuild)"
 end

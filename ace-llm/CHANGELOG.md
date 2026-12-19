@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.42.1] - 2026-12-19
+
 ### Added
 
+- Include [Distinguish provider discovery from execution](migrations/baseline.md) in the gem for existing projects.
 - Expose Pi's observed backend receipt in successful execution metadata, separately from the resolved request identity.
 
 ## [0.42.0] - 2026-09-29

@@ -55,6 +55,43 @@ module Ace
         end
       end
 
+      def test_prepare_warns_when_a_new_artifact_omits_advice_and_continues
+        with_fake_rubygems(credentials: true) do |env, context|
+          directory = File.join(context.root, "ace-support-core", "migrations")
+          FileUtils.mkdir_p(directory)
+          File.write(File.join(directory, "topic.md"), "A useful change")
+
+          stdout, stderr, status = run_script(env, context, "--prepare", "ace-support-core")
+
+          assert status.success?, stderr
+          assert_includes stdout, "1 newly built"
+          assert_includes stderr, "ace-support-core artifact omits migrations/topic.md"
+          refute File.exist?(context.push_log)
+        end
+      end
+
+      def test_prepare_compares_advice_to_the_reused_artifact
+        with_fake_rubygems(credentials: true) do |env, context|
+          directory = File.join(context.root, "ace-support-core")
+          gemspec = File.join(directory, "ace-support-core.gemspec")
+          File.write(gemspec, File.read(gemspec).sub("spec.files = []", 'spec.files = Dir.glob("migrations/*.md")'))
+          FileUtils.mkdir_p(File.join(directory, "migrations"))
+          File.write(File.join(directory, "migrations", "first.md"), "Original advice")
+          _, error, prepared = run_script(env, context, "--prepare", "ace-support-core")
+          assert prepared.success?, error
+          assert_empty error
+
+          File.write(File.join(directory, "migrations", "later.md"), "A second suggestion")
+          stdout, stderr, status = run_script(env, context, "--prepare", "ace-support-core")
+
+          assert status.success?, stderr
+          assert_includes stdout, "1 reused"
+          assert_includes stderr, "ace-support-core artifact omits migrations/later.md"
+          refute_includes stderr, "first.md"
+          refute File.exist?(context.push_log)
+        end
+      end
+
       def test_schedule_is_deterministic_dependency_safe_and_capped_at_five
         gems = (1..7).to_h { |number| ["ace-leaf-#{number}", []] }
         gems["ace-middle"] = ["ace-leaf-1", "ace-leaf-2"]

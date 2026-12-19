@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.4] - 2026-12-19
+
+### Technical
+
+- Include [Make fixture dependencies explicit](migrations/baseline.md) in the gem for existing projects.
+
 ## [0.28.3] - 2026-11-17
 
 ### Changed

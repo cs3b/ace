@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.25.6] - 2026-12-19
+
+### Technical
+
+- Include [Identify consumers of compressed context](migrations/baseline.md) in the gem for existing projects.
 
 ## [0.25.5] - 2026-09-02
 

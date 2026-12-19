@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.38.0] - 2026-12-19
+
+### Added
+
+- Ship `as-ace-modernize` in the gem. Use `ace-handbook sync --provider agents --skill as-ace-modernize` to install just this skill. Release and changelog workflows remind authors about useful advice.
+- Include [Protect local skills when refreshing projections](migrations/baseline.md) in the gem for existing projects.
+
 ## [0.37.0] - 2026-10-30
 
 ### Fixed (review rounds 3/3b)

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.42.1] - 2026-12-19
+
+### Added
+
+- Prompt authors to share useful project advice while working on a change.
+- Include [Disambiguate task references in automation](migrations/baseline.md) in the gem for existing projects.
+
 ## [0.42.0] - 2026-12-18
 
 ### Added

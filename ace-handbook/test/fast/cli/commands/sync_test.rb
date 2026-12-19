@@ -91,11 +91,23 @@ class Ace::Handbook::CLI::Commands::SyncTest < Minitest::Test
     assert_equal "", stdout
   end
 
+  def test_named_sync_reports_a_preserved_override_without_suggesting_full_sync
+    syncer = Object.new
+    def syncer.sync(provider:, skill:)
+      [{preserved: ".#{provider}/skills/#{skill}/SKILL.md"}]
+    end
+    command = Ace::Handbook::CLI::Commands::Sync.new(syncer: syncer)
+
+    stdout, = capture_io { command.call(provider: "agents", skill: "as-ace-modernize") }
+
+    assert_equal "preserved existing .agents/skills/as-ace-modernize/SKILL.md (contents differ)\n", stdout
+  end
+
   private
 
   def stub_syncer(*results)
     Object.new.tap do |syncer|
-      syncer.define_singleton_method(:sync) do |provider: nil|
+      syncer.define_singleton_method(:sync) do |provider: nil, skill: nil|
         return results if provider.nil?
 
         results.select { |entry| entry[:provider] == provider.to_s }
