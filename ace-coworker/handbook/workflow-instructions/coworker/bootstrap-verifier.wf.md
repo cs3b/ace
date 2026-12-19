@@ -22,7 +22,8 @@ lab task and its explicit canonical target path, allowed configuration paths,
 operations, runtime selection and acceptance criteria. Missing or ambiguous
 scope is an error report, never a guessed directory or permission.
 The prepared commission and assignment define this leg. Execute them directly;
-do not start a separate `ace-task plan` turn for the commissioned work.
+plan inline in this session (same-agent planning) and never start a planning
+command or another model or session to plan for you.
 
 The assignment and evidence belong to the prepared lab task worktree. This
 operational role may act on the explicitly commissioned canonical target

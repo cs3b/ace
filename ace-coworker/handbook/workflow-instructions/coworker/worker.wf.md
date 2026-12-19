@@ -42,10 +42,14 @@ false "work done".
 1. **Read the commission.**
    - Run `ace-coworker start` and follow the rendered brief; the assignment is
      driven with the pinned `--assignment <id>` in every ace-assign call.
-   - Read the task spec and, when present, the approved plan
-     (`ace-task plan <ref>`). The goal and the acceptance criteria come from
-     the task; when they conflict with the assignment steps, report the
-     conflict instead of silently choosing.
+   - Read the task spec and, when the task names an approved plan, read that
+     plan file directly. Plan inline in this session - same-agent planning:
+     derive the implementation steps yourself inside the assignment (add or
+     refine them with `ace-assign add`); never invoke a planning command or
+     start another model or session to plan for you. When a plan is genuinely
+     missing, write it into the task folder yourself. The goal and the
+     acceptance criteria come from the task; when they conflict with the
+     assignment steps, report the conflict instead of silently choosing.
 
 2. **Drive the assignment via ace-assign.**
    - Use `ace-assign step` / `start` / `finish` / `fail` (with the pinned

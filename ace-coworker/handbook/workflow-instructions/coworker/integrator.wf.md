@@ -41,6 +41,11 @@ the exact candidate head. Otherwise WITHHOLD the merge and report/escalate.
   `--assignment <id>` in every ace-assign call.
 - Missing or mismatched input (task does not resolve here, assignment id
   mismatch) fails explicitly - never guess or adopt another commission.
+- Read the task spec and, when the task names an approved plan, read that
+  plan file directly. Plan the integration steps inline in this session -
+  same-agent planning: derive them yourself inside the assignment (`ace-assign
+  add`); never invoke a planning command or start another model or session to
+  plan for you.
 - After an interruption, `ace-coworker resume` renders the preserved state;
   for steps with external effects (merge/push) verify the actual state before
   repeating them.

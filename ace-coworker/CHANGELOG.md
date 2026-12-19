@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Shipped role workflow text: worker, reviewer, integrator, bootstrap-worker and bootstrap-verifier instruct same-agent inline planning (derive the steps yourself inside the assignment; never invoke a planning command or start another model or session to plan for you; read the approved plan file the task names). No role workflow names the plan command.
+
 ## [0.10.2] - 2026-12-18
 
 ### Fixed
