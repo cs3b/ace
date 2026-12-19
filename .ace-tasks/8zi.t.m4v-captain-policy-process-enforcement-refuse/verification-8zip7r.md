@@ -135,5 +135,13 @@ refusal classes cannot be told apart by a grandfathering rule because each is te
 
 ## Publication head
 
-Filled in by step 030: the fork branch pushed non-forced, PR against canonical `main`
-(`a78ecbc0c` or newer), source branch, base and the exact tested HEAD.
+Fork branch `lab-builder/ace:m4v-captain-policy-process-enforcement-refuse`, pushed
+non-forced (new branch, fast-forward only), **PR #113** on `forgejo-lab` (cs3b/ace):
+https://forgejo.tail6c0887.ts.net/cs3b/ace/pulls/113 — open, non-draft, base `main`
+(canonical `a78ecbc0c` at creation), head `lab-builder/ace`, created by `lab-builder`
+with `ace-git pr create --server forgejo-lab … --no-draft` and re-read from the forge.
+This record is the last commit of the candidate; the policy gates were re-run at that
+exact head (ace-llm 25, ace-assign 76, ace-overseer 61, ace-monorepo-e2e 21 green;
+ace-task policy tests green, 13 pre-existing generation-path failures unchanged) and the
+PR was reconciled to it. The tested HEAD is the head reported in the step reports, the
+worker report and the PR body. No merge, no approval, no other public write.
