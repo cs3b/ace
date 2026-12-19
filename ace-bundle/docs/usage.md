@@ -125,6 +125,8 @@ map gets a validation preview instead of a replacement. Inspect it with
 2. Resolve every gap. Review inline and body rules and move applicable ones into
    required files. Inspect nested presets, inherited defaults, templates, globs
    and commands separately. Carry over trusted state checks deliberately.
+   If aliases or unsupported YAML types prevent a safe read, review the entire
+   flagged preset manually. Duplicate keys and invalid YAML stop inspection.
    The Markdown example wraps an incomplete draft under `draft` to prevent
    accidental activation. Never install the whole report as a map.
 3. Review links to common guides and package.json workspaces (literal directories

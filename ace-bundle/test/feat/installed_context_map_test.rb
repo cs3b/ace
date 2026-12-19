@@ -81,6 +81,7 @@ class InstalledContextMapTest < AceTestCase
       assert_includes report["gaps"].join, "placeholder" if starter
       refute_path_exists map
       assert_includes render("--onboard"), "FULL_PROJECT_BODY"
+      # Only the disposable consumer simulates approval and writes the reviewed map.
       File.write(map, YAML.dump(report.fetch("draft")))
       assert_includes render("--onboard"), "FULL_PROJECT_BODY"
       File.unlink(map)
