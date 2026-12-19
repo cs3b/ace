@@ -1,0 +1,57 @@
+# Reviewing ACE updates
+
+ACE gems ship short tips for existing projects. For example, a team can [try a module map](../ace-bundle/migrations/module-context.md) or keep its current onboarding preset. Either choice completes the review of that tip.
+
+## Start in a project
+
+Use `$as-ace-modernize` in your agent, or launch the same packaged instructions with an interactive ACE target such as `bundle exec ace-config modernize run codex`. The latter needs `ace-llm` and a configured interactive provider.
+
+For an older project with neither command nor skill, give your agent this prompt.
+
+> Update this project's ACE gems within existing constraints, preserve local choices and unrelated dependencies, then read and follow `bundle exec ace-config modernize skill` here.
+
+The prompt assumes the project's bundle includes `ace-handbook`. If missing, include it in the project's development tools. The first versions with this flow are `ace-handbook` 0.38.0 and `ace-support-config` 0.19.0. With explicit version pins, check with the project owner before relaxing them.
+
+The agent updates the ACE gems together, including indirect dependencies, and reviews the advice. It can apply any useful parts. It checks actual project changes and prepares a PR following the project's own process. Merging stays with the project.
+
+To add only this skill to an existing project, run `bundle exec ace-handbook sync --skill as-ace-modernize`. A full sync can remove skills outside the registered inventory. See [how to register this one skill](../ace-handbook/docs/usage.md) if you regularly run a full sync.
+
+## Review without an agent
+
+Run the CLI in the project's bundle. Listing and reading do not write files.
+
+```sh
+bundle exec ace-config modernize
+bundle exec ace-config modernize show ace-bundle.module-context
+bundle exec ace-config modernize mark ace-bundle.module-context --revision 1
+bundle exec ace-config modernize finish
+bundle exec ace-config modernize status
+```
+
+Use the revision you read. `list --json` returns the short headers. `status --json` lists the selected ACE gems with installed, previous and reviewed versions.
+
+- On first use, all tips shipped by the selected gems are new. No version history is inferred from the lockfile.
+- `mark` records only the last reviewed revision for that ID, even if the project kept its current setup. Only a higher revision resurfaces.
+- The last tip for a gem advances its reviewed version. `finish` also records versions with no new advice. Unread tips stay on the list.
+- Commit `.ace/config/modernization.yml` with the project. Git keeps the history. Changing `Gemfile.lock` alone leaves this file untouched.
+
+## Writing a tip
+
+While implementing a change, consider what another project could do with it. If there is a useful suggestion, put one independent topic in `migrations/<topic>.md` inside the gem. A stable ID starts with the gem name.
+
+```markdown
+---
+id: ace-bundle.module-context
+revision: 1
+introduced_in: "0.46.0"
+published_in: "0.46.1"
+title: Offer module context without changing onboarding defaults
+---
+
+If your project has distinct modules, preview a map before adopting it.
+Explicit presets such as `project-base` keep their meaning.
+```
+
+Keep the ID when renaming the file. Increase the integer revision when the recommendation changes. Leave it alone for wording fixes. `introduced_in` names the first feature version or the baseline snapshot. `published_in` names the first gem version carrying this revision. Quote versions and keep the tip in later gem packages for projects skipping releases.
+
+Link the tip in the package changelog and include `migrations/*.md` in the gemspec. Review and release prompts are advisory. A change with no useful project action needs no file or declaration. The [inventory](modernization-inventory.md) records the first review of existing packages.

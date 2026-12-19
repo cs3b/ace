@@ -16,7 +16,7 @@ Gem::Specification.new do |spec|
   spec.metadata["allowed_push_host"] = "https://rubygems.org"
   spec.metadata["source_code_uri"] = "#{spec.homepage}/tree/main/ace-hitl-contract/"
   spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/ace-hitl-contract/CHANGELOG.md"
-  spec.files = Dir.glob(%w[lib/**/* *.md LICENSE Rakefile]).select { |file| File.file?(file) }
+  spec.files = Dir.glob(%w[migrations/*.md lib/**/* *.md LICENSE Rakefile]).select { |file| File.file?(file) }
   spec.require_paths = ["lib"]
 
   spec.add_development_dependency "ace-support-test-helpers", "~> 0.14"

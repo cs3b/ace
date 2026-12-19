@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.9] - 2026-12-19
+
+### Technical
+
+- Include [Choose a retrospective template for the source](migrations/baseline.md) in the gem for existing projects.
 
 ## [0.18.8] - 2026-09-02
 
