@@ -116,6 +116,57 @@ module Organisms
       end
     end
 
+    def test_ready_never_silently_drops_the_reviewed_base
+      with_recovery do |lifecycle, provider, draft, _input|
+        options = {expected_head: draft.head_sha, base_ref: draft.base_ref}
+        assert_raises(ArgumentError) { lifecycle.ready("25", **options) }
+        options[:expected_base] = "b" * 40
+        assert_raises(Ace::Git::ProviderUnsupportedCapabilityError) { lifecycle.ready("25", **options) }
+        provider.define_singleton_method(:ready_pull_request_at_base) { |**args| args }
+        assert_equal options.merge(number: 25), lifecycle.ready("25", **options)
+      end
+    end
+
+    def test_recovery_retries_only_empty_reads_then_rechecks_the_exact_draft
+      with_recovery do |lifecycle, provider, draft, input|
+        replies = [[], [draft]]
+        provider.stub(:find_open_pull_requests, ->(**) { replies.shift }) do
+          provider.stub(:pull_request, draft) { assert_equal draft, lifecycle.recover_draft(**input) }
+          assert_empty replies
+        end
+      end
+    end
+
+    def test_recovery_never_creates_on_absence_or_ambiguity
+      with_recovery do |lifecycle, provider, draft, input|
+        count = 0
+        provider.stub(:find_open_pull_requests, ->(**) { count += 1; [] }) do
+          assert_raises(Ace::Git::ProviderUnknownOutcomeError) { lifecycle.recover_draft(**input) }
+          assert_equal 3, count
+        end
+        provider.stub(:find_open_pull_requests, [draft, draft.with(number: 26)]) do
+          assert_raises(Ace::Git::ProviderConflictingMatchesError) { lifecycle.recover_draft(**input) }
+        end
+        provider.stub(:find_open_pull_requests, ->(**) { raise Ace::Git::ProviderUnreachableError }) do
+          assert_raises(Ace::Git::ProviderUnreachableError) { lifecycle.recover_draft(**input) }
+        end
+      end
+    end
+
+    def test_recovery_rejects_stale_incomplete_and_changed_identity
+      with_recovery do |lifecycle, provider, draft, input|
+        provider.stub(:find_open_pull_requests, [draft]) do
+          [{state: :closed}, {draft: false}, {draft: nil}, {number: 12}, {url: "#{SERVER.url}/pull/19"},
+           {head_repository_url: nil}, {head_ref: "elsewhere"}, {base_ref: "elsewhere"},
+           {base_repository_url: FORK_SERVER.url}, {head_sha: "b" * 40}].each do |change|
+            provider.stub(:pull_request, draft.with(**change)) do
+              assert_raises(Ace::Git::Error, change.inspect) { lifecycle.recover_draft(**input) }
+            end
+          end
+        end
+      end
+    end
+
     def test_show_with_url_matching_one_server_uses_it_without_selection
       with_test_providers do
         lifecycle = Ace::Git::Organisms::PullRequestLifecycle.new
@@ -313,6 +364,22 @@ module Organisms
     end
 
     private
+
+    def with_recovery
+      with_test_providers do
+        lifecycle = Ace::Git::Organisms::PullRequestLifecycle.new(server_name: SERVER.name)
+        provider = RecordingProvider.new(server: SERVER)
+        draft = provider.pull_request(number: 25).with(head_repository_url: SERVER.url, url: "#{SERVER.url}/pull/25")
+        input = {head_ref: "feature", base_ref: "main", expected_head: draft.head_sha}
+        lifecycle.stub(:provider_for, provider) do
+          lifecycle.stub(:sleep, nil) do
+            provider.stub(:create_pull_request, ->(**) { flunk "recovery wrote to the forge" }) do
+              yield lifecycle, provider, draft, input
+            end
+          end
+        end
+      end
+    end
 
     def in_temp_repo_with_remote
       Dir.mktmpdir do |dir|

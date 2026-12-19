@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest"
 require "yaml"
 require "fileutils"
 
@@ -96,37 +97,44 @@ module Ace
         # @return [String] Updated file path
         # @raise [ArgumentError] if report_content is nil or empty
         def mark_done(file_path, report_content:, reports_dir:)
-          # Validate report content
           raise ArgumentError, "Report content cannot be nil" if report_content.nil?
           raise ArgumentError, "Report content cannot be empty" if report_content.strip.empty?
 
+          parser = Atoms::StepFileParser
           content = File.read(file_path)
-          parsed = Atoms::StepFileParser.parse(content)
+          parsed = parser.parse(content)
+          info = parser.parse_filename(File.basename(file_path))
+          name = parser.generate_report_filename(info[:number], info[:name])
+          report_path = File.join(reports_dir, name)
+          existing = File.exist?(report_path)
+          if !existing && parsed[:frontmatter]["status"] == "done"
+            raise StepErrors::InvalidState, "Missing report for completed step #{info[:number]}."
+          end
+          encoded = if existing
+            File.open(report_path, File::RDONLY | File::NOFOLLOW, &:read)
+          else
+            report_bytes(info[:number], info[:name], report_content,
+              attempt: parser.attempt_digest(file_path, content))
+          end
 
-          # Extract number and name from filename for report file
-          filename_info = Atoms::StepFileParser.parse_filename(File.basename(file_path))
-          encoded_report = report_bytes(filename_info[:number], filename_info[:name], report_content)
-          validate_private_bytes!(encoded_report)
+          report = parser.parse_report(file_path, content, encoded)
+          unless report[:body] == report_content.strip
+            raise StepErrors::InvalidState, "Report differs for step #{info[:number]}. Verify the actual effect before recovery."
+          end
+          return file_path if parsed[:frontmatter]["status"] == "done" && existing
 
-          # Update frontmatter only (status + completed_at)
-          new_frontmatter = parsed[:frontmatter].merge({
-            "status" => "done",
-            "completed_at" => Time.now.utc.iso8601
-          })
+          fields = parsed[:frontmatter].merge("status" => "done",
+            "completed_at" => report[:frontmatter].fetch("completed_at"),
+            "report_sha256" => Digest::SHA256.hexdigest(encoded))
+          completed = build_file_content(fields, parsed[:body])
+          validate_private_bytes!(encoded)
+          validate_private_bytes!(completed)
+          parser.parse_report(file_path, completed, encoded)
 
-          # Write step file with updated frontmatter
-          new_content = build_file_content(new_frontmatter, parsed[:body])
-          atomic_write(file_path, new_content)
-
-          # Write report to separate file
-          report_filename = Atoms::StepFileParser.generate_report_filename(
-            filename_info[:number],
-            filename_info[:name]
-          )
-          report_path = File.join(reports_dir, report_filename)
-
-          write_report(report_path, filename_info[:number], filename_info[:name], report_content, encoded: encoded_report)
-
+          # Renames are individually atomic. A crash between them leaves an
+          # identifiable report, never a new done step without its evidence.
+          atomic_write(report_path, encoded) unless existing
+          atomic_write(file_path, completed)
           file_path
         end
 
@@ -165,6 +173,9 @@ module Ace
         # @param reports_dir [String] Path to reports directory
         # @return [String] Updated file path
         def append_report(file_path, report_content, reports_dir:)
+          fields = Atoms::StepFileParser.parse(File.read(file_path))[:frontmatter]
+          raise StepErrors::InvalidState, "Completed reports are immutable." if fields["status"] == "done"
+
           # Extract number and name from filename for report file
           filename_info = Atoms::StepFileParser.parse_filename(File.basename(file_path))
 
@@ -199,7 +210,7 @@ module Ace
             end
           else
             # Create new report file
-            write_report(report_path, filename_info[:number], filename_info[:name], report_content)
+            atomic_write(report_path, report_bytes(filename_info[:number], filename_info[:name], report_content))
           end
 
           file_path
@@ -238,21 +249,13 @@ module Ace
           "#{yaml}---\n\n#{body}\n"
         end
 
-        # Write report to separate file with YAML frontmatter
-        # @param report_path [String] Path to report file
-        # @param number [String] Step number
-        # @param name [String] Step name
-        # @param content [String] Report content
-        def write_report(report_path, number, name, content, encoded: nil)
-          atomic_write(report_path, encoded || report_bytes(number, name, content))
-        end
-
-        def report_bytes(number, name, content)
+        def report_bytes(number, name, content, attempt: nil)
           frontmatter = {
             "step" => number,
             "name" => name,
             "completed_at" => Time.now.utc.iso8601
           }
+          frontmatter["attempt_sha256"] = attempt if attempt
           yaml = frontmatter.to_yaml
           "#{yaml}---\n\n#{content}\n"
         end

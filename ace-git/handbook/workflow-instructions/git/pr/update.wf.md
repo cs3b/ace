@@ -24,14 +24,16 @@ An assignment with a recorded PR, or an explicit local PR scope. Reuse the origi
    ```
 
    Use the retained default/remote selection instead of `--server NAME` when applicable. In this repository invoke the source `bin/ace-git` entrypoint.
-3. On an interrupted update, do not assume the command reconciles for you: `ace-git pr update` verifies the head and rewrites the title/body, so a retry is a new write. Explicitly read the exact remote title/body (for example `ace-git pr show IDENTIFIER --format json`), compare it with the prepared description; if identical, treat the update as done, otherwise re-run the command. An unreadable or uncertain read stays unresolved. Never blindly resend a mutation.
-4. Mark ready only after tests and independent review pass on the exact head. Record the executed tests and independent review evidence for that head, then run:
+3. After an interrupted update, read the exact remote title and body with `ace-git pr show IDENTIFIER --server NAME --with-body --format json`. Compare both with the prepared content. Identical values confirm the update. A missing field or an unreadable response leaves it unresolved. A retry is a new write and requires a confirmed difference on the same head.
+4. Mark ready only after tests and independent review pass on the exact head and applicable base. Record that evidence. On GitHub, supply the reviewed base branch and commit together.
 
    ```sh
-   ace-git pr ready IDENTIFIER --server NAME --expected-head CANDIDATE-SHA --format json
+   ace-git pr ready IDENTIFIER --server NAME --expected-head CANDIDATE-SHA --base BASE-REF --expected-base BASE-SHA --format json
    ```
 
-   Missing, stale, or self-approved evidence cannot authorize readiness. Red CI alone does not veto valid executed tests and review.
+   On Forgejo, verify the applicable base separately and use `pr ready` with `--expected-head` only. Missing, stale, or self-approved evidence cannot authorize readiness. Red CI alone does not veto valid executed tests and review.
+
+   Require a fresh read of the same open PR, repositories, branches and commit with `draft: false`. GitHub skips a write for an already-ready match and checks the base before and after a transition. A race can be detected but cannot be undone by this read. If confirmation fails, report what was observed and check by number before taking further action. Never claim readiness from a successful write alone.
 5. Merge is a separate authorized operation for the exact candidate. The authorized executor runs:
 
    ```sh

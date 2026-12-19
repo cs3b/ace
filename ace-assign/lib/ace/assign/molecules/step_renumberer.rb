@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest"
 require "fileutils"
 
 module Ace
@@ -51,7 +52,8 @@ module Ace
                 steps_dir,
                 old_number,
                 new_number,
-                new_parent: new_parent
+                new_parent: new_parent,
+                numbers_to_shift: numbers_to_shift
               )
 
               completed_renames << {old: old_number, new: new_number, files: rename_result[:files]}
@@ -144,8 +146,9 @@ module Ace
         # @param new_number [String] New step number
         # @param new_parent [String, nil] New parent number for frontmatter update
         # @return [Hash] Result with :files (renamed file paths)
-        def rename_step_files(steps_dir, old_number, new_number, new_parent: nil)
+        def rename_step_files(steps_dir, old_number, new_number, numbers_to_shift:, new_parent: nil)
           renamed_files = []
+          reports_dir = File.join(File.dirname(steps_dir), "reports")
 
           # Find step file with this number
           pattern = File.join(steps_dir, "#{old_number}-*.st.md")
@@ -156,21 +159,32 @@ module Ace
             new_filename = filename.sub(/^#{Regexp.escape(old_number)}/, new_number)
             new_path = File.join(steps_dir, new_filename)
 
-            FileUtils.mv(old_path, new_path)
-            renamed_files << {old_path: old_path, new_path: new_path, type: :step}
-
             # Add audit trail metadata to track renumbering history
             metadata = {
               "renumbered_from" => old_number,
               "renumbered_at" => Time.now.utc.iso8601
             }
             metadata["parent"] = new_parent if new_parent
+            content = File.read(old_path)
+            fields = Atoms::StepFileParser.parse(content)[:frontmatter]
+            if fields["status"] == "done" && !fields.key?("report_sha256")
+              # Bind a verified legacy pair before the next rename replaces
+              # its only record of the report's original publication number.
+              report_path = File.join(reports_dir, filename.delete_suffix(".st.md") + ".r.md")
+              bytes = File.open(report_path, File::RDONLY | File::NOFOLLOW, &:read)
+              Atoms::StepFileParser.parse_report(old_path, content, bytes)
+              metadata["report_sha256"] = Digest::SHA256.hexdigest(bytes)
+            end
+            link = fields["added_by"]
+            if link&.start_with?("retry_of:")
+              metadata["added_by"] = "retry_of:#{calculate_new_number(link.delete_prefix("retry_of:"), numbers_to_shift)}"
+            end
+            FileUtils.mv(old_path, new_path)
+            renamed_files << {old_path: old_path, new_path: new_path, type: :step}
             step_writer.update_frontmatter(new_path, metadata)
           end
 
           # Also rename any report files
-          cache_dir = File.dirname(steps_dir)
-          reports_dir = File.join(cache_dir, "reports")
           if File.directory?(reports_dir)
             report_pattern = File.join(reports_dir, "#{old_number}-*.r.md")
             report_files = Dir.glob(report_pattern)

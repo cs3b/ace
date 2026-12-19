@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.9] - 2026-12-18
+
+### Fixed
+
+- Install the `task://` protocol with Nav. Both direct lookup and captured paths use the selected task executable and reject ambiguous references.
+
+### Changed
+
+- Require `ace-support-cli` 0.6.11 or later for RubyGems launcher selection. To use `task://`, install `ace-task` 0.42.0 or later for `show --require-unique`.
+
 ## [0.28.8] - 2026-10-20
 
 ### Fixed

@@ -305,9 +305,14 @@ module Ace
           deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout.to_i
 
           loop do
-            state = scanner.scan(assignment.steps_dir, assignment: assignment)
-            return state if state.subtree_complete?(fork_root)
-            raise Error, "Fork session execution failed in the #{fork_root} subtree." if state.subtree_failed?(fork_root)
+            # Wait out an in-flight finish before diagnosing a stranded report.
+            File.open(assignment.steps_dir, File::RDONLY) do |directory|
+              directory.flock(File::LOCK_SH)
+              state = scanner.scan(assignment.steps_dir, assignment: assignment)
+              state.check_recovery!(scope_root: fork_root)
+              raise Error, "Fork session execution failed in the #{fork_root} subtree." if state.subtree_failed?(fork_root)
+              return state if state.subtree_complete?(fork_root)
+            end
 
             if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
               raise Error, "Timed out waiting for the fork subtree #{fork_root} to reach a terminal state."

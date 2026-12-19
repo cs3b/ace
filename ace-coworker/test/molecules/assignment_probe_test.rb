@@ -79,6 +79,44 @@ module Ace
           assert_equal false, snapshot.to_h.fetch("recovery")
         end
 
+        def test_completed_retry_chain_recovers_only_its_failed_predecessors
+          chain = [
+            {number: "010.01", name: "check", status: "failed"},
+            {number: "010.02", name: "check", status: "failed", added_by: "retry_of:010.01"},
+            {number: "010.03", name: "check", status: "done", added_by: "retry_of:010.02"}
+          ]
+          snapshot = probe_with(CoworkerFixture.status_json(state: "completed", steps: chain.reverse)).snapshot("x")
+          assert_equal :complete, snapshot.completion_verdict
+          assert_empty snapshot.incomplete_reasons
+          assert_equal "010.03", Atoms::OutcomePlanner.plan(snapshot).step.number
+
+          failed = probe_with(CoworkerFixture.status_json(state: "failed", steps: chain)).snapshot("x")
+          assert_equal :incomplete, failed.completion_verdict
+          chain << {number: "020", name: "other", status: "failed"}
+          partial = probe_with(CoworkerFixture.status_json(state: "completed", steps: chain)).snapshot("x")
+          assert_equal :incomplete, partial.completion_verdict
+          assert_includes partial.incomplete_reasons, "1 failed step(s)"
+        end
+
+        def test_completed_aggregate_cannot_override_missing_cyclic_or_nonfailed_retry_targets
+          failed = {number: "010", name: "check", status: "failed"}
+          done = {number: "011", name: "check", status: "done", added_by: "retry_of:010"}
+          [
+            [done],
+            [failed.merge(added_by: "retry_of:009"), done],
+            [failed.merge(added_by: "retry_of:010"), done],
+            [failed.merge(added_by: "retry_of:009"), failed.merge(number: "009", added_by: "retry_of:010"), done],
+            [failed, failed.dup, done],
+            [failed.merge(status: "active"), done],
+            [failed.merge(status: "pending"), done]
+          ].each do |steps|
+            snapshot = probe_with(CoworkerFixture.status_json(state: "completed", steps: steps)).snapshot("x")
+            assert_equal :incomplete, snapshot.completion_verdict, steps.inspect
+            refute_empty snapshot.incomplete_reasons
+            assert_raises(Error) { Atoms::OutcomePlanner.plan(snapshot, explicit_result: "success") }
+          end
+        end
+
         def test_snapshot_completion_verdict_honors_recovered_failures
           # Review fix (8yf.t.3ew, 8yf6u7i1): a recovered aggregate — the
           # owner reports completed and every failed step has a done

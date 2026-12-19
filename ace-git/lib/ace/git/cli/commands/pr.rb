@@ -104,16 +104,8 @@ module Ace
                 merge_commit: pr.merge_commit_sha
               )
             end
-          end
 
-          # `ace-git pr show ID`
-          class Show < BaseCommand
-            desc "Show normalized pull request evidence"
-
-            argument :identifier, required: true, desc: "PR number, owner/repo#number, or URL"
-
-            def call(identifier:, **options)
-              pr = lifecycle(options).show(identifier)
+            def emit_pr(options, pr)
               render_evidence(
                 options,
                 header: "PR ##{pr.number} on #{pr.server_name}",
@@ -129,8 +121,41 @@ module Ace
                 head_repository: pr.head_repository_url,
                 base_ref: pr.base_ref,
                 base_repository: pr.base_repository_url,
-                merge_commit: pr.merge_commit_sha
+                merge_commit: pr.merge_commit_sha,
+                **(options[:with_body] ? {body: pr.body} : {})
               )
+            end
+          end
+
+          # `ace-git pr show ID`
+          class Show < BaseCommand
+            desc "Show normalized pull request evidence"
+
+            argument :identifier, required: true, desc: "PR number, owner/repo#number, or URL"
+            option :with_body, type: :boolean, desc: "Include the remote description in the output"
+
+            def call(identifier:, **options)
+              emit_pr(options, lifecycle(options).show(identifier))
+            rescue Ace::Git::Error, ArgumentError => e
+              render_failure(options, e)
+              raise Ace::Support::Cli::Error.new(e.message)
+            end
+          end
+
+          class BranchCommand < BaseCommand
+            option :head, type: :string, required: true, desc: "Source branch/ref"
+            option :head_repo, type: :string, desc: "Source repository URL (fork); defaults to the base repository"
+            option :base, type: :string, required: true, desc: "Base branch/ref"
+            option :expected_head, type: :string, required: true, desc: "Exact SHA the pushed source ref must resolve to"
+          end
+
+          class Reconcile < BranchCommand
+            desc "Read an exact open draft after an uncertain create, without sending a mutation"
+
+            def call(head:, base:, expected_head:, **options)
+              pr = lifecycle(options).recover_draft(head_ref: head, base_ref: base,
+                head_repository_url: options[:head_repo], expected_head: expected_head)
+              emit_pr(options, pr)
             rescue Ace::Git::Error, ArgumentError => e
               render_failure(options, e)
               raise Ace::Support::Cli::Error.new(e.message)
@@ -138,13 +163,9 @@ module Ace
           end
 
           # `ace-git pr create --head REF --head-repo URL --base REF --expected-head SHA --title TEXT [--body-file PATH] [--draft]`
-          class Create < BaseCommand
-            desc "Create (or reconcile to) a pull request; drafts are the default"
+          class Create < BranchCommand
+            desc "Create a pull request once (default draft). Recover with pr reconcile"
 
-            option :head, type: :string, required: true, desc: "Source branch/ref"
-            option :head_repo, type: :string, desc: "Source repository URL (fork); defaults to the base repository"
-            option :base, type: :string, required: true, desc: "Base branch/ref"
-            option :expected_head, type: :string, required: true, desc: "Exact SHA the pushed source ref must resolve to"
             option :title, type: :string, required: true, desc: "Pull request title"
             option :body_file, type: :string, desc: "Path to the pull request body text"
             option :draft, type: :boolean, default: true, desc: "Create as draft when the provider supports it"
@@ -195,9 +216,12 @@ module Ace
 
             argument :identifier, required: true, desc: "PR number, owner/repo#number, or URL"
             option :expected_head, type: :string, required: true, desc: "Exact SHA the PR head must still be"
+            option :base, type: :string, desc: "Reviewed target branch (requires --expected-base)"
+            option :expected_base, type: :string, desc: "Reviewed base SHA (requires --base)"
 
             def call(identifier:, expected_head:, **options)
-              receipt = lifecycle(options).ready(identifier, expected_head: expected_head)
+              receipt = lifecycle(options).ready(identifier, expected_head: expected_head,
+                base_ref: options[:base], expected_base: options[:expected_base])
               emit_receipt(options, "readied", receipt)
             rescue Ace::Git::Error, ArgumentError => e
               render_failure(options, e)

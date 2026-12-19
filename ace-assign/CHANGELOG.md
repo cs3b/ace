@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.74.1] - 2026-12-18
+
+### Changed
+
+- Require `ace-bundle ~> 0.46.0` so assignments can use the project map through the updated onboarding workflow. Existing named presets remain available.
+
+## [0.74.0] - 2026-12-18
+
+### Fixed
+
+- Publish the report before completing a step. Repeating a verified finish for the same assignment, step and report body preserves its evidence and completes only eligible ancestors.
+- Block redispatch on interrupted or unverifiable evidence. Keep unreadable assignments visible as stalled during discovery without blocking healthy assignments.
+- Retry the most recent failed attempt within the same parent. A verified final report resolves the chain in status and fork completion while preserving each failure.
+- Keep unnumbered pending scratch files visible in status and exclude them from dispatch. Interrupted finishes block managed recovery.
+
+### Added
+
+- Status JSON exposes `interrupted_steps`, `unresolved_failures` and per-step `retry_of`. List JSON identifies unreadable assignments with `read_error`.
+
 ## [0.73.5] - 2026-11-17
 
 ### Fixed

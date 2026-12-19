@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-18
+
+### Added
+
+- Recover an uncertain draft without resending the create request via `pr reconcile`. Use `pr show --with-body` to compare a known PR's description.
+- Supply `--base` and `--expected-base` together to require the reviewed target during `pr ready` on supporting providers. GitHub requires `ace-git-github` 0.6.0 or later. Use 40 lowercase hexadecimal digits for commit IDs.
+
 ## [0.33.0] - 2026-11-10
 
 ### Added

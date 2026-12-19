@@ -1158,4 +1158,44 @@ class ForkRunCommandTest < AceAssignTestCase
       Ace::Assign.reset_config!
     end
   end
+
+  def test_terminal_failure_does_not_skip_to_success_or_launch_another_worker
+    with_temp_cache do |cache|
+      executor = build_fast_executor(cache_base: cache)
+      steps = [{"name" => "worker", "context" => "fork", "instructions" => "Do work"}]
+      assignment = executor.start(create_test_config(cache, steps: steps))[:assignment]
+      executor.start_step(step_number: "010")
+      executor.fail("timeout")
+      launcher = SpyLauncher.new
+      error = assert_raises(Ace::Assign::Error) do
+        run_fork_run_command(cache_base: cache, root: "010", launcher: launcher, assignment: assignment.id)
+      end
+      assert_includes error.message, "010(worker)"
+      assert_empty launcher.calls
+    end
+  end
+
+  def test_successful_linked_retry_is_accepted_after_launch_and_on_restart
+    with_temp_cache do |cache|
+      executor = build_fast_executor(cache_base: cache)
+      steps = [{"name" => "worker", "context" => "fork", "instructions" => "Do work",
+                "sub_steps" => %w[onboard plan-task]}]
+      assignment = executor.start(create_test_config(cache, steps: steps))[:assignment]
+      order = []
+      launcher = Object.new
+      launcher.define_singleton_method(:launch) do |**_args|
+        executor.start_step(step_number: "010.01", fork_root: "010")
+        executor.fail("first attempt", fork_root: "010")
+        executor.retry_step("010.01", fork_root: "010")
+        2.times do
+          order << executor.start_step(fork_root: "010")[:started].number
+          executor.finish_step(report_content: "Verified", fork_root: "010")
+        end
+      end
+      options = {cache_base: cache, root: "010", launcher: launcher, assignment: assignment.id}
+      assert_includes capture_fork_run_command(**options).first, "completed successfully"
+      assert_includes capture_fork_run_command(**options).first, "already complete"
+      assert_equal %w[010.03 010.02], order
+    end
+  end
 end

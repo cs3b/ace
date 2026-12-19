@@ -2,6 +2,6 @@
 
 module Ace
   module Assign
-    VERSION = "0.73.5"
+    VERSION = "0.74.1"
   end
 end

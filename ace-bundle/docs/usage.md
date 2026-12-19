@@ -3,7 +3,7 @@ doc-type: user
 title: ace-bundle CLI Reference
 purpose: Documentation for ace-bundle/docs/usage.md
 ace-docs:
-  last-updated: 2026-03-21
+  last-updated: 2026-12-18
   last-checked: 2026-03-21
 ---
 
@@ -27,6 +27,88 @@ INPUT can be a preset name, file path, or protocol URL:
 - Preset: `project`, `base`, `code-review`
 - File: `./config.yml`, `/path/to/context.md`
 - Protocol: `wfi://task/plan`, `guide://workflow-context-embedding`
+
+## Project context map
+
+Use a map to keep required project rules and state visible while fetching module
+material only when relevant. Only enable it in a trusted checkout. Review the
+commands and required sources in `.ace/bundle/context.yml` before committing it.
+ACE never installs this file from defaults. Removing it restores the existing
+`project` preset for `--onboard`. A malformed map stops the load.
+
+```sh
+ace-bundle --onboard
+ace-bundle --preview --changed packages/core/src/index.ts --format json
+ace-bundle --module menu --view ui
+ace-bundle --changed apps/menu/page.ts --changed packages/core/src/impl.ts
+ace-bundle project
+```
+
+The example below uses the file and command subset of bundle sections. Replace
+the example paths with exact project-relative paths. Only ownership and contract
+patterns support globs. Mapped sections do not interpret templates, protocols,
+nested presets or inline content.
+
+```yaml
+bundle:
+  map:
+    required: [base]
+    modules:
+      menu:
+        description: Customer menu
+        paths: ["apps/menu/**"]
+        required: [menu-guide]
+        links: [docs/decisions.md]
+        manifest: apps/menu/package.json
+        publication: [core]
+        views:
+          ui: [screens]
+          architecture: [interfaces]
+          implementation: [interfaces, screens, checks]
+          tests: [checks, screens]
+      core:
+        description: Shared types and entry points
+        paths: ["packages/core/**"]
+        contracts: [packages/core/src/index.ts]
+        manifest: packages/core/package.json
+        required: [interfaces]
+  sections:
+    base:
+      files: [AGENTS.md]
+      commands: ["git status --short --branch"]
+    menu-guide:
+      files: [apps/menu/README.md]
+    interfaces:
+      files: [packages/core/src/index.ts]
+    screens:
+      files: [apps/menu/page.ts]
+    checks:
+      files: [apps/menu/page.test.ts]
+```
+
+- `--onboard` loads the base and the directory. Explicit ordinary presets such
+  as `project` retain their full behavior even when a map exists.
+- Repeat `--module` or `--changed` to take the union. Unowned paths remain
+  visible. Ambiguous paths select every matching owner. Only a change matching
+  both the owner's paths and contracts adds direct consumers. ACE reads the
+  declared package manifests for that check. It matches package names against
+  dependencies, devDependencies, optionalDependencies and peerDependencies,
+  and also follows consumer-side `runtime` and `publication` module IDs one hop.
+- `--view` adds sections to the required ones. Use UI for screens, architecture
+  for interfaces without tests, implementation for code with tests and tests
+  for checks with the code they exercise. A view alone selects all modules
+  declaring it. With an explicit scope, modules missing that view keep only
+  their requirements and appear under `unavailable_view`.
+- `--preview` prints only metadata. File sizes come from the filesystem.
+  Command sizes are unknown until execution. Check missing links, overlaps,
+  duplicates and omitted modules before expanding. Links never load bodies.
+  A selected missing file, failed command or truncated result stops expansion.
+  Exact byte counts after expansion measure source and command output, excluding
+  formatting. Matching resolved files and identical commands appear once.
+- Mapped output defaults to Markdown on stdout. Use `--format json` for structured
+  data. Preview is stdout-only. Keep selection separate from compression,
+  `--inspect-config`, positional inputs and protected assignment or task loads.
+  The Ruby loader requires explicit `allow_commands: true` to execute commands.
 
 ## Options
 
@@ -77,6 +159,12 @@ INPUT can be a preset name, file path, or protocol URL:
 | `-v`, `--verbose` | Show verbose output |
 | `-d`, `--debug` | Show debug output |
 | `--help` | Show help |
+
+## Load a task for an assignment
+
+Run `ace-bundle task://8pp.t.q7w --output stdio` with `ace-support-nav` 0.28.9 or later and `ace-task` 0.42.0 or later. Install `ace-task` alongside `ace-bundle` for this protocol. A direct task load retains the specification, including its frontmatter, and expands its declared presets, files, sections and commands. The specification stays uncompressed. JSON, YAML and XML output group nested inputs under files and commands. Only load trusted ordinary tasks because their commands run locally. A missing input, unsuccessful command or ambiguous reference fails the load. Correct the named input before continuing.
+
+A protected worker receives its prepared text verbatim. It cannot fall back to the ordinary resolver. Review-safe loads forbid command protocols. The assignment handles prerequisite tasks and prior reports separately.
 
 ## Examples
 

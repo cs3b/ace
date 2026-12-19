@@ -252,20 +252,6 @@ module Ace
                   "default_dir" => "samples"
                 }
               }
-            when "task"
-              {
-                "tasks" => {
-                  "search_paths" => [
-                    "dev-taskflow/current/*/tasks",
-                    "dev-taskflow/backlog"
-                  ],
-                  "extensions" => [".md"],
-                  "autocorrect" => {
-                    "enabled" => true,
-                    "pad_zeros" => true
-                  }
-                }
-              }
             else
               {}
             end

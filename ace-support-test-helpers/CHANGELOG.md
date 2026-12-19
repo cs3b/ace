@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.8] - 2026-12-18
+
+### Technical
+
+- Require a ready receipt for the same open pull request, source and base branches, repositories and head commit with an explicit non-draft result.
+- Check that supported providers reject malformed ready head SHAs before any remote access.
+
 ## [0.14.7] - 2026-10-04
 
 ### Technical

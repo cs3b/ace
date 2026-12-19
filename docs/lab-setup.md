@@ -14,16 +14,26 @@ nie bundle'a rozwijanego projektu. Nie resetuje VM, Forgejo, zadań ani sesji.
 
 | Pakiet | RubyGems (sprawdzone API) | Lokalny kandydat użyty w UTM |
 |---|---|---|
-| ace-lab | 0.16.1 | 0.16.2 |
-| ace-runtime | 0.4.2 | 0.4.3 |
-| ace-overseer | 0.31.1 | 0.31.2 |
+| ace-lab | 0.16.3 | 0.16.3 (identyczna paczka) |
+| ace-runtime | 0.4.3 | 0.4.3 |
+| ace-overseer | 0.31.2 | 0.31.2 |
 | ace-herdr | 0.11.3 | ten sam |
 
-**Nie aktualizuj starego laba według samych numerów kandydatów.** Trzy
-poprawki nie są jeszcze opublikowane. `ace-lab 0.16.2` naprawia źródło Gemfile
-oraz prawa odczytu zainstalowanych gemów; runtime/overseer naprawiają odzyskanie
-przydziału po odmowie startu. Przebieg UTM korzystał z tych lokalnych artefaktów.
-Przed wydaniem sprawdź publikację i sumy artefaktów; sam merge nie publikuje gemów.
+Publikację potwierdzono przez API konkretnych wersji RubyGems.
+**`ace-lab 0.16.3` jest opublikowany i ma identyczną sumę SHA256 jak paczka
+sprawdzona na UTM:**
+`f7fc76858c393d184ada9b33bc73a75db45d855fe47436a670ea29dfe8f8e482`.
+Wcześniejsze lokalne buildy runtime/overseer mają inne sumy niż ich wydania;
+nie przedstawiamy całego przebiegu jako testu identycznego zestawu z RubyGems.
+
+**Upgrade na zachowanej UTM sprawdzony:** `ace-lab verify` uruchomione przez
+zwykłe SSH zwraca `ready: true`, 69 pass, 0 fail i 1 unknown (zdalny Git,
+którego verifier nie odpytuje). Osobny odczyt Git z poświadczeniami
+skonfigurowanej roli potwierdził dostęp do Forgejo.
+Do upgrade'u starego laba użyj `ace-lab 0.16.3`; naprawia kontekst Ruby/Gem
+oraz duplikaty rejestru rozszerzeń obecne w 0.16.2.
+Nie jest to nowy pełny przebieg autonomii ani odbiór Omarchy. Istniejące procesy
+Pi zachowano; mogą nadal mieć instrukcje wczytane przed aktualizacją.
 
 Źródła kontraktu: [ace-lab](../ace-lab/docs/usage.md),
 [runtime bundle](../ace-lab/docs/runtime-bundle.md),
@@ -115,8 +125,8 @@ gemset:
   gem_home: /opt/ace/runtime/bundle/ruby/3.4.0
   bin_dir: /opt/ace/runtime/bin
   gems:
-    - { name: ace-lab, version: 0.16.1 }
-    - { name: ace-overseer, version: 0.31.1 }
+    - { name: ace-lab, version: 0.16.3 }
+    - { name: ace-overseer, version: 0.31.2 }
     - { name: ace-coworker, version: 0.10.0 }
     - { name: ace-hitl, version: 0.27.0 }
     - { name: ace-wake, version: 0.4.0 }

@@ -20,6 +20,13 @@
 
 `ace-bundle` assembles multiple sources — files, shell commands, and git diffs — into a single bundled file. Configure inputs through [presets](.ace-defaults/bundle/presets/project.md) or [frontmatter in any markdown file](../ace-task/handbook/workflow-instructions/task/finder.wf.md), with built-in support for protocol URLs (`wfi://`, `guide://`, `tmpl://`, `prompt://`, `task://`) resolved by [ace-support-nav](../ace-support-nav). Output goes to stdout or a cache file under `.ace-local/bundle/`, with optional compression through [ace-compressor](../ace-compressor).
 
+## Choose the context before loading it
+
+Run `ace-bundle --onboard` for the project's required sources and module directory.
+Without a [project map](docs/usage.md#project-context-map), this loads the existing
+`project` preset. In mapped projects, `ace-bundle --preview --changed src/app.rb`
+explains the selection before opening any section files or running commands.
+
 ## How It Works
 
 1. Specify inputs as preset names (`project`, `code-review`), file paths, protocol URLs (`wfi://`, `guide://`, `task://`), or markdown files with [frontmatter configuration](.ace-defaults/bundle/presets/code-review.md).

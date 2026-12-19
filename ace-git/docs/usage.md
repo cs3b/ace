@@ -170,10 +170,10 @@ part of every result; failures are classified and exit nonzero.
 ```bash
 # Show normalized PR evidence (number, owner/repo#number, or URL)
 ace-git pr show 25
-ace-git pr show cs3b/ace#25 --format json
+ace-git pr show cs3b/ace#25 --with-body --format json
 ace-git pr show https://forge.example.com/cs3b/ace/pull/25 --server forgejo-lab
 
-# Create (or reconcile to) a draft PR for a pushed branch.
+# First attempt only. Create a draft PR for a pushed branch.
 # The pushed head SHA is proven against the PR; draft is the default.
 ace-git pr create --head feature --base main \
   --expected-head "$(git rev-parse HEAD)" \
@@ -184,11 +184,19 @@ ace-git pr create --head feature --base main \
 ace-git pr create --head feature --head-repo https://forge.example.com/fork/ace \
   --base main --expected-head SHA --title "Fork PR" --draft
 
+# Recover an uncertain create without sending another mutation.
+# Use pr show instead if the PR number is known.
+ace-git pr reconcile --head feature --head-repo https://forge.example.com/fork/ace \
+  --base main --expected-head SHA --format json
+
 # Update title/body after head verification
 ace-git pr update 25 --expected-head SHA --title "New title" --body-file /tmp/body.md
 
 # Mark a draft ready (provider capability; unsupported providers fail classified)
 ace-git pr ready 25 --expected-head SHA
+
+# GitHub can additionally require the reviewed base branch and commit.
+ace-git pr ready 25 --expected-head SHA --base main --expected-base BASE-SHA
 
 # Merge with provider-side expected-head enforcement; no default method
 ace-git pr merge 25 --expected-head SHA --method squash
@@ -196,9 +204,19 @@ ace-git pr merge 25 --expected-head SHA --method squash
 
 **Behavior guarantees:**
 
-- Create is idempotent: one exact open base/head match returns the existing
-
-  PR (`idempotency: existing`); multiple matches are a conflict.
+- An initial create checks for an existing match first. A single matching open
+  draft returns `idempotency: existing`. Multiple matches conflict. An empty
+  lookup can trigger a write, so never repeat create after an uncertain response.
+- `pr reconcile` makes up to three reads one second apart when the result is
+  empty, then reports `unknown_outcome`. It rechecks one exact draft by number.
+  Stale or incomplete evidence fails closed. On GitHub, a filtered list reaching
+  the 200-result limit is inconclusive. Use `pr show NUMBER --with-body` to
+  compare remote content, which recovery never updates.
+- GitHub ready checks an open PR and the expected head. Use both base options
+  to require the reviewed target. A matching ready PR needs no second write.
+  The read after a write must show the same open PR, repositories, refs, head
+  and base commits, and an explicit non-draft result. This detects a race
+  without undoing a write. Unverified results require inspection by number.
 
 - `merge` requires the provider to enforce `--expected-head` atomically;
 

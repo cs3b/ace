@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
+### Added
+
+- Verify the reviewed base branch and commit via `ready_pull_request_at_base` with `ace-git` 0.34.0 or later.
+
+### Changed
+
+- Reject malformed ready head or base SHAs with `ArgumentError` before contacting GitHub. Supply 40 lowercase hexadecimal digits for each commit.
+- Require complete repository, branch, revision and draft evidence for draft creation. Reject capped lookups and existing PRs with a different draft state.
+- Verify the head and base on both sides of a ready transition. Skip the write for an already-ready match and report an unconfirmed outcome when the result changes or remains a draft.
+
 ## [0.5.0] - 2026-10-23
 
 ### Added

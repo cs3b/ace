@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "yaml"
+require "digest"
 
 module Ace
   module Assign
@@ -22,6 +23,9 @@ module Ace
         # @param content [String] File content with frontmatter + body
         # @return [Hash] Parsed data with :frontmatter and :body keys
         def self.parse(content)
+          content = content.dup.force_encoding(Encoding::UTF_8)
+          raise ArgumentError, "invalid UTF-8" unless content.valid_encoding?
+
           match = content.match(FRONTMATTER_REGEX)
 
           if match
@@ -29,10 +33,57 @@ module Ace
             body = content[match.end(0)..]
 
             frontmatter = YAML.safe_load(frontmatter_yaml, permitted_classes: [Time, Date]) || {}
+            raise ArgumentError, "invalid frontmatter" unless frontmatter.is_a?(Hash)
+
             {frontmatter: frontmatter, body: body.strip}
           else
             {frontmatter: {}, body: content.strip}
           end
+        end
+
+        # Bind an interrupted report to the exact input, including its
+        # assignment, attempt, instructions and any retry link.
+        def self.attempt_digest(file_path, content)
+          assignment = File.basename(File.dirname(File.dirname(file_path)))
+          Digest::SHA256.hexdigest([assignment, File.basename(file_path), content].join("\0"))
+        end
+
+        def self.parse_report(file_path, step_content, report_content)
+          step = parse(step_content).fetch(:frontmatter)
+          info = parse_filename(File.basename(file_path))
+          report = parse(report_content)
+          metadata = report.fetch(:frontmatter)
+          timestamp = parse_time(metadata["completed_at"])
+          number = info.fetch(:number)
+          # A renumber can occur before and again after publication. Only
+          # byte-matched reports can span more than one recorded rename.
+          matching_number = metadata["step"] == number ||
+            (step["renumbered_from"] && (metadata["step"] == step["renumbered_from"] || step.key?("report_sha256")))
+          unless matching_number && metadata["name"] == info[:name] &&
+              generate_filename(number, step["name"]) == File.basename(file_path) &&
+              timestamp && !report[:body].empty?
+            raise ArgumentError, "missing or mismatched completion evidence"
+          end
+
+          if step["status"] == "done"
+            # Older reports used a separate clock read immediately before
+            # stamping the step. Only those reports can span a one-second tick.
+            completed = parse_time(step["completed_at"])
+            unless completed == timestamp || (!metadata.key?("attempt_sha256") && completed == timestamp + 1)
+              raise ArgumentError, "completion time mismatch"
+            end
+            # A report includes its assignment-bound attempt. Keep the entire
+            # byte sequence paired with the done step through renumbering.
+            if metadata.key?("attempt_sha256") || step.key?("report_sha256")
+              unless step["report_sha256"] == Digest::SHA256.hexdigest(report_content)
+                raise ArgumentError, "report does not match the completed attempt"
+              end
+            end
+          elsif !%w[active pending].include?(step["status"]) ||
+              metadata["attempt_sha256"] != attempt_digest(file_path, step_content)
+            raise ArgumentError, "report belongs to a different attempt"
+          end
+          report
         end
 
         # Extract specific fields from parsed content
@@ -42,6 +93,8 @@ module Ace
         def self.extract_fields(parsed)
           fm = parsed[:frontmatter]
           body = parsed[:body]
+
+          raise ArgumentError, "invalid status" if fm["status"] && !fm["status"].is_a?(String)
 
           context = fm["context"]
           validate_context!(context)

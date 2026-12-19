@@ -138,14 +138,15 @@ module Ace
         # Show (load) a single task by reference, including subtasks.
         # @param ref [String] Full ID, shortcut, or subtask reference
         # @return [Models::Task, nil] Loaded task or nil if not found
-        def show(ref)
-          scan_result = resolve_scan_result(ref)
+        def show(ref, &on_ambiguity)
+          scan_result = resolve_scan_result(ref, &on_ambiguity)
           return nil unless scan_result
 
           loader = Molecules::TaskLoader.new
           loader.load(scan_result.dir_path,
             id: scan_result.id,
-            special_folder: scan_result.special_folder)
+            special_folder: scan_result.special_folder,
+            require_unique: !on_ambiguity.nil?)
         end
 
         # Paths a --git-commit guard must validate for an update: every spec of
@@ -875,11 +876,11 @@ module Ace
           FileUtils.mkdir_p(@root_dir) unless Dir.exist?(@root_dir)
         end
 
-        def resolve_scan_result(ref)
+        def resolve_scan_result(ref, &on_ambiguity)
           scanner = Molecules::TaskScanner.new(@root_dir)
           scan_results = scanner.scan(accessible_only: true)
           resolver = Molecules::TaskResolver.new(scan_results)
-          resolver.resolve(ref)
+          resolver.resolve(ref, on_ambiguity: on_ambiguity)
         end
 
         def apply_sort(tasks, sort_mode)

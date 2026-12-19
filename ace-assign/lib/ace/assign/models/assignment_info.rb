@@ -35,6 +35,8 @@ module Ace
         #
         # @return [String] Progress display (e.g., "2/5")
         def progress
+          return "unknown" if queue_state.read_error
+
           s = queue_state.summary
           "#{s[:done]}/#{s[:total]}"
         end
@@ -66,6 +68,8 @@ module Ace
         #
         # @return [String] Active step names or next-step hint
         def step_focus
+          return queue_state.read_error if queue_state.read_error
+
           if active_steps.any?
             active_steps.map(&:name).join(", ")
           elsif next_step

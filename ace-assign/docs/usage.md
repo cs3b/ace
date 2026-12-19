@@ -143,8 +143,10 @@ ace-assign add --yaml add-task.yml --after 010 --child
 ### `ace-assign retry STEP_REF`
 
 Retry a failed step by creating a new linked step (a pending sibling linked by
-`added_by: retry_of:NNN`; the failed original is preserved). Retrying a retry is
-refused — retry the original step named in the error.
+`added_by: retry_of:NNN`; the failed original is preserved). If that attempt
+also fails, retry its number. Each failed step can have only one direct retry.
+The final report resolves the whole chain only when every link matches its
+parent scope, name, instructions and chronological order.
 
 ```bash
 ace-assign retry 040
@@ -189,22 +191,56 @@ ace-assign status --assignment abc123
 ace-assign finish 020 --message report.md --assignment abc123
 ```
 
-### Recovery from failure
+### Recover an interrupted finish
 
-Keep the failed step intact; add a retry or a fix step, then continue. Do not
-delete steps to hide a failure.
+Use the original assignment ID and exact step number. Check worker ownership,
+the step, its report and any linked attempts. Verify the last effect at its
+source, such as a remote object and revision. A timeout, report or stale PID
+alone cannot tell you whether an external action succeeded. If another worker
+may be running or the outcome is uncertain, stop before taking over. A live
+fork supervisor also blocks recovery until its session ends.
 
-Aggregate states and managed recovery: a terminal aggregate containing failed
-steps reports `failed`, never `completed` (so it also stays visible in `list`
-and fail-closed non-prunable). Once a failed step has a pending linked retry
+- A report is published before its step becomes done. If interrupted between
+  writes, status identifies the unfinished step and withholds new instructions.
+  After verification, repeat only the local completion with the original report
+  body, for example `ace-assign finish 020 --assignment abc123 --message report.md`.
+  Use the original message or body file without generated YAML. The command
+  checks the exact attempt and preserves the report. Never repeat the external
+  action to reconstruct a lost reply.
+- If the step is done and its parent still awaits automatic completion, repeat
+  that same child finish. Only ancestors whose children are resolved can close.
+  A second identical finish leaves completed records unchanged.
+- Missing, unreadable or mismatched evidence stops the scan. Inspect the
+  original files and recover trustworthy evidence before proceeding. A new
+  assignment or a retry would conceal the ambiguity. A damaged assignment stays
+  visible as stalled with unknown progress and a `read_error` in list JSON.
+  Healthy assignments remain accessible. Programmatic `scan_captured` callers
+  must supply the matching step and report bytes from the same assignment.
+  Captured reads perform the same checks without reopening the queue files.
+- Older completed pairs have neither digest. The scanner checks their
+  number, name and completion times. The old writer could stamp the step one
+  second after its report. Renumbering binds a verified pair to the original
+  report bytes before moving it. If older moves already lost the publication
+  number and the pair cannot be verified, inspect the original records.
+- A completed queue can contain failures. In `status --format json`, check
+  `interrupted_steps` and `unresolved_failures` alongside the assignment state.
+  A successful linked retry clears the unresolved failure and preserves the
+  failed attempt. Verify the actual result separately. If a retry already
+  exists, inspect it instead of creating a second attempt for the same failure.
+
+A terminal assignment with unresolved failures reports `failed` and remains
+visible in `list`. An interrupted finish reports `stalled` until its evidence
+has been verified. A duplicate retry target or missing failed predecessor
+blocks the scan. A retry runs in the original failed step's position, after earlier prerequisites.
+Once a failed step has a pending linked retry
 and every other pending step sorts strictly after the first pending linked
 retry in step-sequence order (canonical `StepSorter` order), the assignment
 is recovery-eligible (`status --format json` exposes `assignment.recovery`)
 and the overseer may re-enter it as an explicit managed recovery on the SAME
 assignment — downstream steps (e.g. a publish-approval gate) gated behind the
 retried work do not defeat eligibility, while pending work that is not a
-linked retry sorting at or before the retry point still does. When every
-failed step holds a done linked retry, the aggregate reports `completed`
+linked retry sorting at or before the retry point still does. When all steps are
+terminal and every failed step has a verified retry chain, the aggregate reports `completed`
 again (recovered success — the failed rows stay `failed` for history) and
 `status --format json` steps carry `added_by` for linkage verification. Under
 `--scope`, `state` and `recovery` reflect the scoped subtree, matching the

@@ -53,7 +53,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "ace-llm", "~> 0.39"
   spec.add_dependency "ace-review", "~> 0.62.0"
   spec.add_dependency "ace-task", "~> 0.40"
-  spec.add_dependency "ace-bundle", "~> 0.45.1"
+  spec.add_dependency "ace-bundle", "~> 0.46.0"
   # ace-runtime resolves terminal adapters through its lazy
   # `ace/runtime/adapters/<name>` entrypoints, so the fork launcher still needs
   # the tmux and Herdr adapter gems even though this package never references

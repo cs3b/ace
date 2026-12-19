@@ -13,11 +13,12 @@ module Ace
       #   state.current  # => Deepest active step
       #   state.pending  # => Array of pending steps
       class QueueState
-        attr_reader :steps, :assignment
+        attr_reader :steps, :assignment, :read_error
 
         # @param steps [Array<Step>] All steps in queue order
         # @param assignment [Assignment] Assignment metadata
-        def initialize(steps:, assignment:)
+        def initialize(steps:, assignment:, read_error: nil)
+          @read_error = read_error
           @steps = steps.freeze
           @assignment = assignment
           @children_index = build_children_index(steps)
@@ -58,22 +59,54 @@ module Ace
           steps.select { |s| s.status == :failed }
         end
 
+        # A failed attempt remains in history. Only a matching, reported
+        # retry can resolve it, including earlier failures in the same chain.
+        def unresolved_failures
+          return @unresolved_failures if @unresolved_failures
+
+          by_number = failed.to_h { |step| [step.number, step] }
+          resolved = Set.new
+          done.each do |attempt|
+            next unless attempt.retry? && !attempt.report.to_s.strip.empty?
+
+            resolved.merge(verified_chain(attempt, by_number))
+          end
+          @unresolved_failures = failed.reject { |step| resolved.include?(step.number) }.freeze
+        end
+
+        # A crash can also leave a parent waiting for its automatic report
+        # after the final child has already been published.
+        def recovery_steps
+          steps.select do |step|
+            step.workable? && (step.report || (children_of(step.number).any? && !has_incomplete_children?(step.number)))
+          end
+        end
+
+        def check_recovery!(scope_root: nil)
+          interrupted = recovery_steps.select { |step| !scope_root || in_subtree?(scope_root, step.number) }
+          return if interrupted.empty?
+
+          numbers = interrupted.map(&:number).join(", ")
+          raise StepErrors::InvalidState,
+            "Interrupted completion at #{numbers}. Verify worker and actual effect before repeating the exact finish."
+        end
+
         # Get next pending step
         # @return [Step, nil] Next step to work on
         def next_pending
-          pending.first
+          pending.find(&:number)
         end
 
         # Check if queue is empty
         # @return [Boolean]
         def empty?
-          steps.empty?
+          !read_error && steps.empty?
         end
 
         # Check if all steps are complete (no pending or active)
         # @return [Boolean]
         def complete?
-          steps.all?(&:complete?)
+          !read_error && steps.all?(&:complete?)
         end
 
         # Get step by number
@@ -110,56 +143,40 @@ module Ace
         #
         # States (checked in priority order):
         # - :empty     - No steps in queue
-        # - :completed - Successful completion (all steps done), or a
-        #                recovered success: every step terminal and every
-        #                failed step has a done linked retry (the failed
-        #                rows themselves stay failed for history)
-        # - :failed    - Has failed step(s) not recovered by a done linked
-        #                retry; failures are never summarized away, not
-        #                even when every step has already reached a
-        #                terminal status (an unsuccessful terminal state)
+        # - :failed    - At least one failure lacks a verified retry chain
+        # - :completed - Every step is terminal and all failures are resolved
         # - :running   - Has active step(s) with recent activity (< 1 hour)
         # - :stalled   - Has active step(s) but all are stale (> 1 hour)
         # - :paused    - Has pending but no active step (interrupted)
         #
         # @return [Symbol] Assignment state
         def assignment_state
+          # Neither a fresh launch (paused) nor a resume (running) may
+          # redispatch work while its completion evidence needs inspection.
+          return :stalled if read_error || recovery_steps.any?
           return :empty if empty?
-          return :completed if complete? && (failed.empty? || recovered?)
-          return :failed if failed.any?
+          return :failed if unresolved_failures.any?
+          return :completed if complete?
           return :running if active_steps.any? && recently_active?
           return :stalled if active_steps.any?
 
           :paused
         end
 
-        # Truthful recovered-success verdict (aggregate level only): every
-        # step is terminal and every failed step has a done linked retry.
-        # The failed step rows keep their failed status — history is
-        # preserved; the aggregate reports that the failed work has a
-        # done outcome, so a recovered leg can leave the failed state
-        # through the normal lifecycle (handoff, outcome, discovery).
-        #
-        # @return [Boolean]
+        # Keep the historical failed rows and use the same evidence as status.
         def recovered?
-          return false unless complete?
-
-          failed.all? { |step| recovered_failure?(step) }
+          complete? && unresolved_failures.empty?
         end
 
-        # Whether the failed step has at least one done linked retry.
-        #
-        # @param step [Step] failed step
-        # @return [Boolean]
         def recovered_failure?(step)
-          steps.any? { |other| other.retry? && other.status == :done && other.retry_of == step.number }
+          failed.include?(step) && !unresolved_failures.include?(step)
         end
 
         # Pending steps that are linked retries of failed steps.
         #
         # @return [Array<Step>] Pending linked retries in queue order
         def pending_linked_retries
-          failed_numbers = failed.map(&:number)
+          failed_numbers = unresolved_failures.map(&:number)
           pending.select { |step| step.retry? && failed_numbers.include?(step.retry_of) }
         end
 
@@ -187,8 +204,8 @@ module Ace
         #
         # @return [Boolean]
         def recovery_eligible?
-          return false if failed.empty?
-          return false if active_steps.any?
+          return false if read_error || unresolved_failures.empty?
+          return false if active_steps.any? || recovery_steps.any?
 
           linked = pending_linked_retries
           return false if linked.empty?
@@ -214,6 +231,8 @@ module Ace
         # Summary for display
         # @return [Hash] Summary statistics
         def summary
+          return {read_error: read_error} if read_error
+
           {
             total: size,
             done: done.size,
@@ -272,12 +291,12 @@ module Ace
           scoped.all?(&:complete?)
         end
 
-        # Check whether a subtree has at least one failed step.
+        # Check whether a subtree has an unresolved failed attempt.
         #
         # @param root_number [String] Subtree root step number
         # @return [Boolean] True when any subtree step failed
         def subtree_failed?(root_number)
-          subtree_steps(root_number).any? { |s| s.status == :failed }
+          unresolved_failures.any? { |step| in_subtree?(root_number, step.number) }
         end
 
         # Get the deterministic active target within a subtree.
@@ -349,7 +368,7 @@ module Ace
         # @param parent_number [String] Parent step number
         # @return [Boolean] True if any child is not done
         def has_incomplete_children?(parent_number)
-          children_of(parent_number).any? { |s| s.status != :done }
+          children_of(parent_number).any? { |s| s.workable? || unresolved_failures.include?(s) }
         end
 
         # Get next workable pending step considering hierarchy and active fork ownership.
@@ -361,12 +380,25 @@ module Ace
         # @param scope_root [String, nil] Optional subtree scope
         # @return [Step, nil] Next step to work on
         def next_workable(scope_root: nil)
+          return nil if read_error || recovery_steps.any?
+
           candidate_steps = scope_root ? subtree_steps(scope_root) : steps
-          candidate_steps
-            .select { |s| s.status == :pending }
+          workable = candidate_steps
+            .select { |s| s.number && s.status == :pending }
             .reject { |s| has_incomplete_children?(s.number) && !runnable_delegation_parent?(s, scope_root: scope_root) }
             .reject { |s| hidden_by_active_fork_root?(s.number, scope_root: scope_root) }
-            .first
+          # A retry occupies the original failure's place in the work order.
+          # Earlier prerequisites stay ahead of it, later dependants wait.
+          return workable.first unless workable.any?(&:retry?)
+
+          predecessors = unresolved_failures.to_h { |step| [step.number, step] }
+          workable.min_by do |step|
+            visited = Set.new
+            while (earlier = predecessors[step.retry_of]) && visited.add?(earlier.number)
+              step = earlier
+            end
+            Atoms::StepSorter.number_key(step.number)
+          end
         end
 
         # Get active fork roots in queue order.
@@ -408,6 +440,22 @@ module Ace
         end
 
         private
+
+        # Only commit a chain after reaching its original failed step.
+        # A partial walk through a cycle or dangling link proves nothing.
+        def verified_chain(attempt, by_number)
+          chain = Set.new
+          while attempt.retry?
+            original = by_number[attempt.retry_of]
+            return [] unless original && chain.add?(original.number)
+            return [] unless original.name == attempt.name && original.instructions == attempt.instructions
+            return [] unless Atoms::StepNumbering.parent_of(original.number) == Atoms::StepNumbering.parent_of(attempt.number)
+            return [] unless original.completed_at && attempt.started_at && attempt.started_at >= original.completed_at
+
+            attempt = original
+          end
+          chain
+        end
 
         def runnable_delegation_parent?(step, scope_root:)
           return false unless scope_root.nil? || scope_root.to_s.strip.empty?

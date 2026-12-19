@@ -13,8 +13,8 @@ module Ace
         # Pattern to exclude idea spec files
         IDEA_PATTERN = "*.idea.s.md"
 
-        # Subtask ID pattern: parent ID + dot + single char (e.g., "8pp.t.q7w.a")
-        SUBTASK_ID_REGEX = /^([0-9a-z]{3}\.[a-z]\.[0-9a-z]{3})\.([a-z0-9])$/
+        # Subtask ID pattern: one or more single-character segments after the root ID
+        SUBTASK_ID_REGEX = /^[0-9a-z]{3}\.[a-z]\.[0-9a-z]{3}(?:\.[a-z0-9])+$/
 
         # Check if a spec file is the primary file for its containing folder.
         # The primary file's ID prefix matches the folder's ID prefix exactly.
@@ -59,7 +59,7 @@ module Ace
           return nil if base == filename # No .s.md extension
 
           # Match task ID at start: "8pp.t.q7w" or "8pp.t.q7w.a"
-          match = base.match(/^([0-9a-z]{3}\.[a-z]\.[0-9a-z]{3}(?:\.[a-z0-9])?)/)
+          match = base.match(/^([0-9a-z]{3}\.[a-z]\.[0-9a-z]{3}(?:\.[a-z0-9])*)/)
           match&.[](1)
         end
       end

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "command_delegator"
 require_relative "../molecules/protocol_scanner"
 require_relative "../molecules/resource_resolver"
 require_relative "../atoms/path_normalizer"
@@ -126,25 +127,9 @@ module Ace
           # @param uri_string [String] e.g., "task://8c0.t.05p"
           # @return [String, nil] captured stdout (path), or nil on failure
           def resolve_cmd_to_path(uri_string)
-            protocol, reference = uri_string.split("://", 2)
-            return nil unless cmd_protocol?(protocol)
+            return nil unless cmd_protocol?(uri_string.split("://", 2).first)
 
-            protocol_config = config_loader.load_protocol_config(protocol)
-            command_template = protocol_config["command_template"]
-            return nil unless command_template
-
-            require "open3"
-            require "shellwords"
-            require "timeout"
-            args = Shellwords.split(command_template.gsub("%{ref}", Shellwords.escape(reference)))
-            stdout, status = Timeout.timeout(10) { Open3.capture2(*args) }
-            return nil unless status.success?
-
-            result = stdout.strip
-            result.empty? ? nil : result
-          rescue Timeout::Error
-            warn "Warning: cmd protocol timed out for '#{uri_string}'"
-            nil
+            CommandDelegator.new(config_loader: config_loader).capture_path(uri_string)
           end
 
           private

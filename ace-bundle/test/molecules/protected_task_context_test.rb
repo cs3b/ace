@@ -205,6 +205,26 @@ class ProtectedTaskContextTest < AceTestCase
     end
   end
 
+  def test_protected_failure_never_falls_back_to_command_or_path
+    fixture(discovery: false) do |bridge, _, _, _, _, selector, _, root|
+      loader = Ace::Bundle::Organisms::BundleLoader.new(selector.merge(base_dir: root))
+      loader.instance_variable_set(:@protected_task_context, bridge)
+      loader.stub(:resolve_protocol, ->(*) { flunk "ordinary navigation was attempted" }) do
+        error = assert_raises(Ace::Bundle::Error) { loader.load_auto("task://task") }
+        assert_includes error.message, "prepared_input_unavailable"
+      end
+    end
+  end
+
+  def test_safe_review_forbids_packaged_task_commands
+    fixture(discovery: false) do |bridge, _, _, _, _, _, _, root|
+      loader = Ace::Bundle::Organisms::BundleLoader.new(allow_commands: false, base_dir: root)
+      loader.instance_variable_set(:@protected_task_context, bridge)
+      error = assert_raises(Ace::Bundle::Error) { loader.load_auto("task://task") }
+      assert_includes error.message, "Command protocol sources are forbidden"
+    end
+  end
+
   def test_bundle_direct_load_keeps_captured_frontmatter_and_tokens_as_raw_text
     fixture do |bridge, _, _, _, _, selector, text, root|
       loader = Ace::Bundle::Organisms::BundleLoader.new(selector.merge(base_dir: root))

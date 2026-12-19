@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **ace-bundle 0.46.0 and ace-assign 0.74.1** support opt-in module maps, selection previews and targeted onboarding (#324, stage 1). Existing projects retain the full preset until they adopt a map.
+
 ### Fixed
 - **ace-overseer v0.31.6**: prove eyes readiness during an active turn for binding-only (ace-wake 0.6.0) sessions — work-on/process-reports no longer refuse delegation from inside the coordinator's own turn (8yp.t.isu, PR #97).
 - **ace-assign v0.73.5**: allow downstream pending work in recovery eligibility — a failed assignment with a pending linked retry stays recovery-eligible when every other pending step sorts strictly after the first pending linked retry in canonical Atoms::StepSorter order (PR91, merged via bbc175f1b); nil-numbered pending step strays excluded from retry-boundary comparison.
@@ -11,6 +14,7 @@ All notable changes to this project will be documented in this file.
 - **ace-test-runner v0.28.3**: restore selected installed runtime surface (ACE_TOOLCHAIN, GEM_HOME, GEM_PATH, tool PATH) as explicit fixture overrides for hermetic subprocess test children, avoiding bundler activation death on installed runtimes (PR92, merged via 5ba82a966); raised ace-support-cli runtime dependency floor to `~> 0.6, >= 0.6.10`.
 - **ace-hitl v0.28.0**: privacy fix — create fresh HITL event roots PRIVATE 0700 at creation time: `HitlManager.ensure_root_dir` builds the root with a umask-proof `mkdir_p mode: 0o700` + explicit `chmod 0700` instead of the umask-derived default (`0777 & ~umask`, 0755 under umask 022), so new-worktree event roots are never world-traversable; existing roots stay untouched (no recursion, no mode flips). Merged to main 2026-11-16 via PR87; gem publication pending.
 - **ace-overseer v0.31.3 / ace-assign v0.73.4 / ace-coworker v0.10.1**: managed recovery re-entry for an honestly-failed delegation leg whose blocker was resolved — the failed aggregate is no longer summarized as completed, a leg with a pending linked retry is selected as an explicit recovery routed through the launcher's recovery mode on the SAME assignment (failed history, manager binding and linked-retry semantics preserved), with the full seeded session environment and no duplicate executor; a recovered aggregate (every failed step holding a done linked retry) truthfully reports completed again so the role sequence continues through the ordinary lifecycle, and cross-gem dependency floors pin the recovery-capable pairing. Merged to main 2026-11-16 via PR86 (exact approved head 5edb45118); release train 8yf.t.9n4 publishes exactly these three gems (ace-assign 0.73.4, ace-coworker 0.10.1, ace-overseer 0.31.3) from accepted source 542f925fe — gem publication pending. ace-lab stays out of this publication set: the published/installed ace-lab 0.16.3 gem is ahead of the 0.16.2 source on the accepted main line, and the ace-lab source line is reconciled at the final source freeze (no downgrade).
+- **ace-lab v0.16.3**: verify the declared runtime from sparse SSH environments and keep extension receipts stable across upgrades.
 - **ace-overseer v0.31.2 / ace-runtime v0.4.3**: recover refused executor launches on their existing assignments after verifying orphan terminal and OS-session retirement.
 - **ace-lab v0.16.2**: use the RubyGems source URI when generating the runtime Gemfile; fresh installs no longer fail with an invalid source address. Normalize shared runtime permissions for unprivileged executors.
 - **ace-overseer v0.31.1 / ace-herdr v0.11.3**: keep long-lived Pi sessions ready without loading their complete history into memory; use configured native Herdr paths and session environments for readiness checks.
@@ -19,6 +23,9 @@ All notable changes to this project will be documented in this file.
 - **ace-herdr v0.11.1**: preserve child CLI arguments in the native explicit-environment launcher, including Pi session resumption.
 - **ace-assign v0.73.3**: target explicit steps and assignment IDs consistently when starting and finishing work.
 - **ace-coworker v0.9.1**: keep executor instructions bound to the commissioned task, assignment and installed toolchain.
+- **ace-git-forgejo v0.9.1**: reject malformed head SHAs before contacting Forgejo to mark a draft ready.
+- **ace-bundle v0.45.2** now loads the complete task specification and declared inputs or reports the missing input or failed command. Protected contexts retain their existing restrictions.
+- **ace-support-nav v0.28.9** ships the `task://` protocol. Install `ace-task` 0.42.0 or later alongside it to resolve a unique task without a local override.
 
 
 ### Changed
@@ -79,6 +86,9 @@ All notable changes to this project will be documented in this file.
 - **ace-git-forgejo v0.1.0**: New Forgejo provider package implementing the same provider contract with `fj` CLI invocation, minimal-style output parsing, per-host authentication verification, and classified failures; ad-hoc curl fallbacks are strictly excluded.
 - **ace-herdr v0.1.0**: New Herdr runtime wrapper gem (spec 8wm.t.vs0 + 8wq.t.k84 + 8wq.t.1w0): push delivery + agent bootstrap implementing the ace-hitl provider contract (idempotent write-ahead records, per-event locks, resume), one-command dispatch, the ace-tmux terminal-control intent surface (`list`/`send`/`capture`/output waits/preset-driven workspace+tab creation), and dry-run-first `tidy` cleanup of finished panes and delivery records (positive-evidence-only closure with revalidation; retention-based archival that preserves delivery idempotency).
 - **ace-task v0.38.0**: Dependency-aware `--sort=smart` for `ace-task list`: ready tasks list first under the existing priority/position ordering, blocked tasks follow in a topological tail by fewest hops to readiness, and dependency cycles render last with a `↺cycle` marker instead of hiding.
+- **ace-git v0.34.0 / ace-git-github v0.6.0**: recover drafts with `pr reconcile` without replaying creation, read descriptions with `pr show --with-body` and verify the reviewed base and head when marking a GitHub PR ready.
+- **ace-task v0.42.0** adds `show --require-unique` to reject ambiguous references and conflicting specification IDs.
+- **ace-assign v0.74.0 / ace-coworker v0.10.2**: recover interrupted completion from verified reports, follow failed attempts through a verified retry chain and keep stalled or unreadable assignments visible without redispatch.
 
 ### Changed
 - **Documentation and handbook surfaces (ace-lab, ace-overseer, ace-hitl, ace-assign, ace-herdr, ace-runtime, ace-hitl-hermes, ace-hitl-contract, ace-review, ace-git, ace-task, ace-git-worktree)**: Unify active READMEs, usage guides, workflow instructions and presets around one file-based flow and the state owners in `docs/lab-flow.md`; mark L2-L10 features as planned/not available yet and remove old journal/authority/queue requirements. Packages whose only changes are documentation or handbook surfaces release in the coordinated L10 wave; packages with runtime changes carry their own version bump in this release.
@@ -221,6 +231,7 @@ All notable changes to this project will be documented in this file.
 - Dependency-following patch release after ace-assign 0.60: `ace-overseer v0.18.1`.
 
 - **ace-review v0.54.2**: Updated Codex alias tests for Terra and unknown native limits, retaining explicit legacy-model limit coverage.
+- **ace-support-test-helpers v0.14.8**: verify PR identity and draft status in ready receipts and check that providers reject malformed head SHAs before remote access.
 
 ## [0.9.944] - 2026-09-03
 

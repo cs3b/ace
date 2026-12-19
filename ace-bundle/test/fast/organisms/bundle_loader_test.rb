@@ -1910,7 +1910,7 @@ class BundleLoaderTest < AceTestCase
     end
   end
 
-  def test_resolve_protocol_handles_cmd_type_protocol_via_fallback
+  def test_resolve_protocol_uses_authoritative_command_instead_of_file_lookup
     require "ace/support/nav"
     with_temp_dir do |dir|
       # Create a temp file representing the resolved task file
@@ -1919,7 +1919,6 @@ class BundleLoaderTest < AceTestCase
 
       # Mock the NavigationEngine to simulate cmd-type protocol resolution
       mock_engine = Minitest::Mock.new
-      mock_engine.expect(:resolve, nil, [String])
       mock_engine.expect(:cmd_protocol?, true, [String])
       mock_engine.expect(:resolve_cmd_to_path, task_file, [String])
 
@@ -1938,7 +1937,6 @@ class BundleLoaderTest < AceTestCase
     with_temp_dir do |dir|
       # Mock the NavigationEngine where cmd protocol returns no valid path
       mock_engine = Minitest::Mock.new
-      mock_engine.expect(:resolve, nil, [String])
       mock_engine.expect(:cmd_protocol?, true, [String])
       mock_engine.expect(:resolve_cmd_to_path, nil, [String])
 

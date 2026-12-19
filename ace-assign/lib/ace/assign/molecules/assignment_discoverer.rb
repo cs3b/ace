@@ -55,6 +55,11 @@ module Ace
         def enrich_assignment(assignment)
           state = @queue_scanner.scan(assignment.steps_dir, assignment: assignment)
           Models::AssignmentInfo.new(assignment: assignment, queue_state: state)
+        rescue StepErrors::InvalidState => e
+          # Isolate damaged siblings only during inventory. Direct status and
+          # mutations still go through the strict scanner.
+          state = Models::QueueState.new(steps: [], assignment: assignment, read_error: e.message)
+          Models::AssignmentInfo.new(assignment: assignment, queue_state: state)
         end
       end
     end

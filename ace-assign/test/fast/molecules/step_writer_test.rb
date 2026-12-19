@@ -154,6 +154,10 @@ class StepWriterTest < AceAssignTestCase
       assert_includes report_content, "step: '010'"
       assert_includes report_content, "name: init"
       assert_includes report_content, "All done!"
+      assert_raises(Ace::Assign::StepErrors::InvalidState) do
+        writer.append_report(file_path, "Replacement", reports_dir: reports_dir)
+      end
+      assert_equal report_content, File.read(report_path)
     end
   end
 
@@ -305,6 +309,20 @@ class StepWriterTest < AceAssignTestCase
         writer.mark_done(file_path, report_content: nil, reports_dir: reports_dir)
       end
       assert_includes error.message, "cannot be nil"
+    end
+  end
+
+  def test_validates_both_outputs_before_either_write
+    with_temp_cache do |dir|
+      writer = Ace::Assign::Molecules::StepWriter.new(private_files: true)
+      path = File.join(dir, "010-init.st.md")
+      bytes = "---\nname: init\nstatus: active\n---\n".ljust(writer.class::PRIVATE_MAX_BYTES, "x")
+      File.write(path, bytes)
+      ["verified", "\xff".b].each do |report|
+        assert_raises(ArgumentError) { writer.mark_done(path, report_content: report, reports_dir: dir) }
+        assert_equal bytes, File.read(path)
+        assert_empty Dir.glob(File.join(dir, "*.r.md"))
+      end
     end
   end
 end

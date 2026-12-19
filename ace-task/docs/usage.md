@@ -175,6 +175,7 @@ Display task details by reference (full ID, short ref, or suffix).
 | Option | Description |
 |--------|-------------|
 | `--path` | Print file path only |
+| `--require-unique` | Fail on an ambiguous task, parent or child reference or a conflicting spec ID. Use with `--path` in automation. |
 | `--content` | Print raw markdown content |
 | `--tree` | Show parent + subtask tree view |
 

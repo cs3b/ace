@@ -33,7 +33,7 @@ module Ace
             result = run_command([BINARY, subcommand] + args, timeout_seconds, runner, stdin: stdin)
             if result == :timeout
               raise Ace::Git::ProviderUnreachableError,
-                "gh command timed out after #{timeout_seconds} seconds: #{([subcommand] + args).join(" ")[0, 200]}"
+                "gh #{subcommand} command timed out after #{timeout_seconds} seconds"
             end
 
             result

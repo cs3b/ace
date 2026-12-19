@@ -1,9 +1,9 @@
 PATH
   remote: ace-assign
   specs:
-    ace-assign (0.73.5)
+    ace-assign (0.74.1)
       ace-b36ts (~> 0.14)
-      ace-bundle (~> 0.45.1)
+      ace-bundle (~> 0.46.0)
       ace-git (~> 0.30)
       ace-herdr (~> 0.6, >= 0.8.1)
       ace-llm (~> 0.39)
@@ -30,7 +30,7 @@ PATH
 PATH
   remote: ace-bundle
   specs:
-    ace-bundle (0.45.1)
+    ace-bundle (0.46.0)
       ace-compressor (~> 0.25)
       ace-git (~> 0.24)
       ace-git-github (~> 0.2)
@@ -40,7 +40,7 @@ PATH
       ace-support-config (~> 0.18)
       ace-support-core (~> 0.32)
       ace-support-fs (~> 0.3)
-      ace-support-nav (~> 0.28)
+      ace-support-nav (~> 0.28, >= 0.28.9)
 
 PATH
   remote: ace-compressor
@@ -53,8 +53,8 @@ PATH
 PATH
   remote: ace-coworker
   specs:
-    ace-coworker (0.10.1)
-      ace-assign (~> 0.72, >= 0.73.4)
+    ace-coworker (0.10.2)
+      ace-assign (~> 0.72, >= 0.74.0)
       ace-git-worktree (~> 0.27, >= 0.27.4)
       ace-hitl (~> 0.22, >= 0.25.1)
       ace-review (~> 0.62.2, >= 0.62.3)
@@ -118,7 +118,7 @@ PATH
 PATH
   remote: ace-git-forgejo
   specs:
-    ace-git-forgejo (0.9.0)
+    ace-git-forgejo (0.9.1)
       ace-git (~> 0.31, >= 0.33.0)
       faraday (~> 2.14)
       faraday-retry (~> 2.4)
@@ -126,8 +126,8 @@ PATH
 PATH
   remote: ace-git-github
   specs:
-    ace-git-github (0.5.0)
-      ace-git (~> 0.31)
+    ace-git-github (0.6.0)
+      ace-git (~> 0.34)
 
 PATH
   remote: ace-git-secrets
@@ -156,7 +156,7 @@ PATH
 PATH
   remote: ace-git
   specs:
-    ace-git (0.33.0)
+    ace-git (0.34.0)
       ace-support-cli (~> 0.6)
       ace-support-config (~> 0.18)
       ace-support-core (~> 0.31)
@@ -255,7 +255,7 @@ PATH
 PATH
   remote: ace-lab
   specs:
-    ace-lab (0.16.2)
+    ace-lab (0.16.3)
       ace-git-forgejo (~> 0.7, >= 0.9.0)
       ace-support-cli (~> 0.6)
       ace-support-config (~> 0.18)
@@ -440,8 +440,8 @@ PATH
 PATH
   remote: ace-support-nav
   specs:
-    ace-support-nav (0.28.8)
-      ace-support-cli (~> 0.6, >= 0.6.10)
+    ace-support-nav (0.28.9)
+      ace-support-cli (~> 0.6, >= 0.6.11)
       ace-support-config (~> 0.18)
       ace-support-core (~> 0.31)
       ace-support-fs (~> 0.3)
@@ -449,14 +449,14 @@ PATH
 PATH
   remote: ace-support-test-helpers
   specs:
-    ace-support-test-helpers (0.14.7)
+    ace-support-test-helpers (0.14.8)
       minitest (~> 5.20)
       minitest-reporters (~> 1.8)
 
 PATH
   remote: ace-task
   specs:
-    ace-task (0.41.1)
+    ace-task (0.42.0)
       ace-b36ts (~> 0.14)
       ace-git (~> 0.27)
       ace-git-forgejo (~> 0.5)

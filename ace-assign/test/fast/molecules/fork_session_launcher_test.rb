@@ -144,11 +144,15 @@ class ForkSessionLauncherTest < AceAssignTestCase
     File.write(File.join(steps_dir, "#{fork_root}-demo-root.st.md"), <<~STEP)
       ---
       name: demo-root
-      status: done
+      status: active
       context: fork
       ---
       done
     STEP
+    reports = File.join(tmp_dir, "reports")
+    FileUtils.mkdir_p(reports)
+    Ace::Assign::Molecules::StepWriter.new.mark_done(File.join(steps_dir, "#{fork_root}-demo-root.st.md"),
+      report_content: "done", reports_dir: reports)
   end
 
   def test_launch_refuses_after_prune_recorded_removal
@@ -696,5 +700,38 @@ class ForkSessionLauncherTest < AceAssignTestCase
     assert_nil runner.last_prepare
     assert_equal [], interactive.calls
     assert_equal [], fake.calls
+  end
+
+  def test_wait_surfaces_a_stranded_report_only_inside_the_polled_subtree
+    with_temp_cache do |cache|
+      executor = build_fast_executor(cache_base: cache)
+      assignment = executor.start(create_test_config(cache))[:assignment]
+      step = executor.start_step(step_number: "010")[:started]
+      active = File.read(step.file_path)
+      executor.finish_step(report_content: "Verified")
+      File.write(step.file_path, active)
+      launcher = Ace::Assign::Molecules::ForkSessionLauncher.new
+      poll = lambda do |root|
+        launcher.send(:wait_for_subtree_terminal, assignment_id: assignment.id,
+          fork_root: root, cache_dir: assignment.cache_dir, timeout: 0)
+      end
+      scanner = executor.queue_scanner
+      state = scanner.scan(assignment.steps_dir, assignment: assignment)
+      check = state.method(:check_recovery!)
+      verify_locked = lambda do |scope_root:|
+        File.open(assignment.steps_dir, File::RDONLY) do |directory|
+          refute directory.flock(File::LOCK_EX | File::LOCK_NB), "finish must wait through diagnosis"
+        end
+        check.call(scope_root: scope_root)
+      end
+      error = assert_raises(Ace::Assign::StepErrors::InvalidState) do
+        Ace::Assign::Molecules::QueueScanner.stub(:new, scanner) do
+          scanner.stub(:scan, state) { state.stub(:check_recovery!, verify_locked) { poll.call("010") } }
+        end
+      end
+      assert_includes error.message, "Interrupted completion"
+      other = assert_raises(Ace::Assign::Error) { poll.call("020") }
+      assert_includes other.message, "Timed out"
+    end
   end
 end
