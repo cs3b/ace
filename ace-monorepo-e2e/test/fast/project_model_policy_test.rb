@@ -26,15 +26,6 @@ class ProjectModelPolicyTest < AceMonorepoE2eTestCase
 
   TARGET = {"provider" => "pi", "model" => "zai/glm-5.4", "thinking_level" => "medium"}.freeze
 
-  # Roles other shipped package defaults reference; the project policy must
-  # define each of them (and every gem-default role) so no consumer falls back
-  # to the gem defaults' codex/claude/gemini chains.
-  REFERENCED_ROLES = %w[
-    commit compressor docs-analysis doctor e2e-reporter e2e-runner e2e-verifier
-    idea-enhance planner prompt-enhance assign-engineer assign-executor
-    review-default review-synthesizer sim-primary sim-synthesis
-  ].freeze
-
   # Stale lower-tier configuration that would select other providers or
   # models if the project tier did not replace it.
   CONFLICTING_USER_LLM_CONFIG = <<~YAML
@@ -94,7 +85,11 @@ class ProjectModelPolicyTest < AceMonorepoE2eTestCase
 
   def test_every_shipped_role_name_is_covered_by_the_project_policy
     project_roles = llm_config.get("llm", "roles").keys
-    missing = (gem_default_llm_roles + REFERENCED_ROLES) - project_roles
+    referenced = referenced_role_names
+    refute_empty referenced, "role references must be discovered in shipped defaults and project config"
+    assert_includes referenced, "review-default"
+    assert_includes referenced, "assign-executor"
+    missing = (gem_default_llm_roles + referenced) - project_roles
     assert_empty missing, "project .ace/llm/config.yml must define every shipped role: #{missing.join(', ')}"
   end
 
@@ -222,7 +217,10 @@ class ProjectModelPolicyTest < AceMonorepoE2eTestCase
       Array(preset["commands"]).each do |command|
         next unless command.start_with?("ace-llm ")
 
-        selector = command.split(" ").fetch(1)
+        # The first selector-shaped token (role:… or provider:…) is the model
+        # argument wherever it sits in the command.
+        selector = command.split(" ").find { |token| token.match?(/\A[a-z][a-z0-9_-]*:/) }
+        refute_nil selector, "#{name}: ace-llm command has no model selector: #{command}"
         assert_match(/\Arole:/, selector, "#{name} must select through a role, not a provider: #{command}")
         assert_target(Ace::LLM::Molecules::ProviderModelParser.new.parse(selector), "#{name}: #{command}")
       end
@@ -259,14 +257,18 @@ class ProjectModelPolicyTest < AceMonorepoE2eTestCase
   # Scan every parsed project YAML value for a hard-coded provider:model pin
   # that would bypass the role policy. Only .ace/llm/ names concrete models;
   # everything else selects through a role (bare provider names such as the
-  # Pi harness or the e2e CLI provider list are not model pins).
+  # Pi harness or the e2e CLI provider list are not model pins). The provider
+  # set is the one the installed cascade knows (gem defaults, project and
+  # user tiers), so a new provider cannot slip past a stale hand-written list.
   def test_no_project_config_pins_a_model_outside_the_role_policy
-    pin = /\A(?:pi|zai|codex|claude|agy|gemini|opencode|openai|google):/
+    providers = Ace::LLM.configuration.configured_provider_names
+    refute_empty providers, "the installed cascade must know at least one provider"
+    pin = /\A(?:#{providers.map { |name| Regexp.escape(name) }.join("|")}):/
     pins = Dir.glob(File.join(POLICY_DIR, "**/*.yml")).sort.flat_map do |path|
       next [] if path.include?("/nav/") || path.start_with?(File.join(POLICY_DIR, "llm/"))
 
       relative = path.sub("#{REPO_ROOT}/", "")
-      string_values(YAML.safe_load_file(path, aliases: true, permitted_classes: [Date])).map do |value|
+      string_values(load_yaml(path)).map do |value|
         [relative, value] if value.match?(pin)
       end.compact
     end
@@ -301,12 +303,12 @@ class ProjectModelPolicyTest < AceMonorepoE2eTestCase
     Ace::LLM.reset_configuration!
     Ace::Overseer.reset_config!
     Ace::Assign.reset_config!
-    Ace::Review.instance_variable_set(:@config, nil)
+    Ace::Review.reset_config!
     Ace::Support::Config.reset_config!
   end
 
   def project_yaml(relative)
-    YAML.safe_load_file(File.join(POLICY_DIR, relative), aliases: true, permitted_classes: [Date]) || {}
+    load_yaml(File.join(POLICY_DIR, relative)) || {}
   end
 
   def gem_root(name)
@@ -322,9 +324,35 @@ class ProjectModelPolicyTest < AceMonorepoE2eTestCase
   end
 
   def gem_default_llm_roles
-    defaults = YAML.safe_load_file(
-      File.join(gem_root("ace-llm"), ".ace-defaults", "llm", "config.yml"), aliases: true
-    )
-    defaults.fetch("llm").fetch("roles").keys
+    load_yaml(File.join(gem_root("ace-llm"), ".ace-defaults", "llm", "config.yml"))
+          .fetch("llm").fetch("roles").keys
+  end
+
+  # Role names referenced by shipped defaults (this checkout's ace-* packages
+  # and the installed ace-* gems), by role string literals in their Ruby
+  # code, and by project configuration outside the role policy itself.
+  # Derived from the files so the coverage assertion cannot drift from what
+  # consumers actually select.
+  def referenced_role_names
+    yaml_files = Dir.glob(File.join(REPO_ROOT, "ace-*", ".ace-defaults", "**", "*.yml")) +
+                 installed_ace_gems.flat_map { |gem| Dir.glob(File.join(gem.full_gem_path, ".ace-defaults", "**", "*.yml")) } +
+                 Dir.glob(File.join(POLICY_DIR, "**", "*.yml")).reject { |path| path.start_with?(File.join(POLICY_DIR, "llm/")) }
+    ruby_files = Dir.glob(File.join(REPO_ROOT, "ace-*", "lib", "**", "*.rb"))
+    from_yaml = yaml_files.flat_map do |path|
+      string_values(load_yaml(path)).flat_map { |value| value.scan(/\brole:([a-z0-9_-]+)/).flatten }
+    end
+    from_ruby = ruby_files.flat_map { |path| File.read(path).scan(/"role:([a-z0-9_-]+)/).flatten }
+    (from_yaml + from_ruby).uniq
+  end
+
+  def installed_ace_gems
+    Gem::Specification.select { |spec| spec.name.start_with?("ace-") }
+  end
+
+  # A parse problem in a shipped or project default must name the file.
+  def load_yaml(path)
+    YAML.safe_load_file(path, aliases: true, permitted_classes: [Date])
+  rescue Psych::Exception => e
+    raise Psych::Exception, "#{path}: #{e.message}"
   end
 end
