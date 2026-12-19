@@ -25,7 +25,9 @@ module Ace
 
         def test_mark_from_a_subdirectory_persists_only_review_and_repeated_runs_do_not_write
           project do
+            FileUtils.mkdir_p("src/.ace")
             Dir.chdir("src") { assert_includes mark, "Reviewed" }
+            refute_path_exists File.join("src", STATE)
             cli("finish")
             row = YAML.safe_load_file(STATE).fetch("packages").fetch("ace-example")
             assert_equal({"previous" => nil, "modernized" => "0.5.0", "reviewed" => {"ace-example.map" => 1}}, row)
@@ -105,6 +107,8 @@ module Ace
         def test_run_passes_the_packaged_skill_to_the_selected_interactive_target
           project do
             assert_equal "Agent instructions\n", cli("skill")
+            assert_includes failure("run", "codex"), "Install ace-llm"
+            Models::ModernizationCatalog.specs << Spec.new("ace-llm", Gem::Version.new("0.4.0"), File.expand_path("llm"))
             runner = Organisms::Modernize.new
             Gem.stub(:bin_path, "/bin/ace-llm") do
               runner.stub(:exec, ->(*args) { args }) do
