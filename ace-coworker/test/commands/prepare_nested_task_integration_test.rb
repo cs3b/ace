@@ -16,7 +16,7 @@ module Ace
         # zero-write reuse, and dry-run agrees with the real execution.
         class PrepareNestedTaskIntegrationTest < AceCoworkerTestCase
           REPO_ROOT = File.expand_path("../../..", __dir__)
-          COWORKER_BIN = File.join(REPO_ROOT, "bin", "ace-coworker")
+          COWORKER_BIN = AutoToolchain.cli("ace-coworker")
 
           def setup
             super
@@ -51,7 +51,7 @@ module Ace
             task_file = Dir.glob(File.join(@dir, ".ace-tasks", "**", "*.s.md")).first
             bytes_before = File.read(task_file)
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", leaf, "--roles", "worker", "--to", "overseer", "--format", "json")
             assert status.success?, "re-prepare failed: #{out}#{err}"
             payload = JSON.parse(out)
@@ -76,7 +76,7 @@ module Ace
           def test_dry_run_agrees_with_execution_for_deep_leaves
             leaf = "8xh.t.eee.0.0"
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", leaf, "--roles", "worker", "--dry-run", "--format", "json")
             assert status.success?, "dry-run failed: #{out}#{err}"
             assert_equal "would_create", JSON.parse(out)["worktree"]["disposition"]
@@ -85,7 +85,7 @@ module Ace
             worktree = prepare_leaf(leaf)
             assert_equal File.join(@root, ".ace-wt", "t.eee.0.0"), worktree
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", leaf, "--roles", "worker", "--to", "overseer", "--dry-run", "--format", "json")
             assert status.success?, "second dry-run failed: #{out}#{err}"
             payload = JSON.parse(out)
@@ -97,7 +97,7 @@ module Ace
           private
 
           def prepare_leaf(task_ref)
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", task_ref, "--roles", "worker", "--to", "overseer", "--format", "json")
             assert status.success?, "prepare of #{task_ref} failed: #{out}#{err}"
             payload = JSON.parse(out)
@@ -169,20 +169,11 @@ module Ace
             YAML
           end
 
-          # The executor probe prefers a project-root binstub; provide a
-          # wrapper delegating to the repo's pinned binstub so subprocesses
-          # never resolve stale installed gems through mise shims.
+          # The executor probe prefers a project-root binstub; the wrapper
+          # runs this checkout's ace-assign from source (see
+          # AutoToolchain.write_project_binstub).
           def copy_binstubs
-            bin_dir = File.join(@dir, "bin")
-            FileUtils.mkdir_p(bin_dir)
-            %w[ace-assign].each do |name|
-              wrapper = File.join(bin_dir, name)
-              File.write(wrapper, <<~SH)
-                #!/bin/sh
-                exec "#{File.join(REPO_ROOT, 'bin', name)}" "$@"
-              SH
-              FileUtils.chmod(0o755, wrapper)
-            end
+            AutoToolchain.write_project_binstub(File.join(@dir, "bin"), "ace-assign")
           end
 
           def commit_all(message)
@@ -191,12 +182,10 @@ module Ace
               "commit", "-q", "-m", message)
           end
 
+          # The package under test runs as a real process from this checkout's
+          # exe/ entry (see AutoToolchain.child_environment).
           def run_cli(*argv, chdir: @dir)
-            previous = ENV["BUNDLE_GEMFILE"]
-            ENV["BUNDLE_GEMFILE"] = File.join(REPO_ROOT, "Gemfile")
-            Open3.capture3(*argv, chdir: chdir)
-          ensure
-            ENV["BUNDLE_GEMFILE"] = previous
+            Open3.capture3(AutoToolchain.child_environment, *argv, chdir: chdir)
           end
 
           def run_git(*argv)

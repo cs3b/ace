@@ -17,7 +17,7 @@ module Ace
         # outcome/delivery separation, error cause, refusal of false success.
         class ReportIntegrationTest < AceCoworkerTestCase
           REPO_ROOT = File.expand_path("../../..", __dir__)
-          COWORKER_BIN = File.join(REPO_ROOT, "bin", "ace-coworker")
+          COWORKER_BIN = AutoToolchain.cli("ace-coworker")
 
           def setup
             super
@@ -46,10 +46,20 @@ module Ace
 
             CoworkerFixture.build_config(@dir, assignment: @assignment_id, task: @task_ref, overseer: "overseer")
             write_hitl_config
+            copy_binstubs
           end
 
           def teardown
             FileUtils.remove_entry(@dir)
+          end
+
+          # The assignment and HITL probes prefer a project-root binstub; the
+          # wrappers run this checkout's sibling CLIs from source, the same
+          # versions the in-process choreography drives the fixture with,
+          # never installed gems whose rules may differ.
+          def copy_binstubs
+            bin_dir = File.join(@dir, "bin")
+            %w[ace-assign ace-hitl].each { |name| AutoToolchain.write_project_binstub(bin_dir, name) }
           end
 
           def write_hitl_config(routes: nil)
@@ -69,7 +79,7 @@ module Ace
             run_assign("start", "--assignment", @assignment_id)
             run_assign("finish", "--assignment", @assignment_id, "--message", "step done")
 
-            out, err, status = run_cli(COWORKER_BIN, "report", "--no-send")
+            out, err, status = run_cli(*COWORKER_BIN, "report", "--no-send")
             assert status.success?, "success with --no-send exits 0: #{out}#{err}"
             assert_includes out, "outcome recorded: success"
             assert_includes out, "delivery not attempted"
@@ -87,7 +97,7 @@ module Ace
           end
 
           def test_pending_assignment_with_forced_success_is_refused
-            out, err, status = run_cli(COWORKER_BIN, "report", "--result", "success")
+            out, err, status = run_cli(*COWORKER_BIN, "report", "--result", "success")
             refute status.success?
             assert_includes err, "refusing to record work done"
             assert_empty hitl_events
@@ -97,7 +107,7 @@ module Ace
             run_assign("start", "--assignment", @assignment_id)
             run_assign("fail", "--assignment", @assignment_id, "--message", "verifier crashed with exit 1")
 
-            out, err, status = run_cli(COWORKER_BIN, "report", "--no-send", "--format", "json")
+            out, err, status = run_cli(*COWORKER_BIN, "report", "--no-send", "--format", "json")
             refute status.success?, "error outcome never exits success"
             receipt = JSON.parse(out)
             assert_equal "error", receipt["result"]
@@ -120,13 +130,13 @@ module Ace
             run_assign("start", "--assignment", @assignment_id)
             run_assign("finish", "--assignment", @assignment_id, "--message", "step done")
 
-            run_cli(COWORKER_BIN, "report")
+            run_cli(*COWORKER_BIN, "report")
             assert_equal 1, hitl_events.size
             event_path = hitl_events.first
 
             # Rerun (still no routes): no duplicate event; the outcome record
             # keeps the success.
-            out, err, status = run_cli(COWORKER_BIN, "report")
+            out, err, status = run_cli(*COWORKER_BIN, "report")
             refute status.success?
             assert_includes err, "outcome recorded: success"
             assert_includes err, "delivery failed"
@@ -142,12 +152,10 @@ module Ace
             SiblingCli.run_assign(*argv, chdir: @dir)
           end
 
+          # The package under test runs as a real process from this checkout's
+          # exe/ entry (see AutoToolchain.child_environment).
           def run_cli(*argv)
-            previous = ENV["BUNDLE_GEMFILE"]
-            ENV["BUNDLE_GEMFILE"] = File.join(REPO_ROOT, "Gemfile")
-            Open3.capture3(*argv, chdir: @dir)
-          ensure
-            ENV["BUNDLE_GEMFILE"] = previous
+            Open3.capture3(AutoToolchain.child_environment, *argv, chdir: @dir)
           end
 
           def run_git(*argv)

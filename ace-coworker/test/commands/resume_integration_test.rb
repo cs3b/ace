@@ -18,7 +18,7 @@ module Ace
         # complete-but-undelivered resends the same HITL event ID.
         class ResumeIntegrationTest < AceCoworkerTestCase
           REPO_ROOT = File.expand_path("../../..", __dir__)
-          COWORKER_BIN = File.join(REPO_ROOT, "bin", "ace-coworker")
+          COWORKER_BIN = AutoToolchain.cli("ace-coworker")
 
           def setup
             super
@@ -53,10 +53,20 @@ module Ace
 
             CoworkerFixture.build_config(@dir, assignment: @assignment_id, task: @task_ref, overseer: "overseer")
             write_hitl_config
+            copy_binstubs
           end
 
           def teardown
             FileUtils.remove_entry(@dir)
+          end
+
+          # The assignment and HITL probes prefer a project-root binstub; the
+          # wrappers run this checkout's sibling CLIs from source, the same
+          # versions the in-process choreography drives the fixture with,
+          # never installed gems whose rules may differ.
+          def copy_binstubs
+            bin_dir = File.join(@dir, "bin")
+            %w[ace-assign ace-hitl].each { |name| AutoToolchain.write_project_binstub(bin_dir, name) }
           end
 
           def write_hitl_config
@@ -81,7 +91,7 @@ module Ace
             task_dirs_before = Dir.children(File.join(@dir, ".ace-tasks")).size
             assign_entries_before = Dir.children(File.join(@dir, ".ace-local", "assign")).size
 
-            out, err, status = run_cli(COWORKER_BIN, "resume")
+            out, err, status = run_cli(*COWORKER_BIN, "resume")
             assert status.success?, "resume failed: #{err}#{out}"
 
             assert_includes out, "preserved steps:"
@@ -106,7 +116,7 @@ module Ace
             run_assign("start", "--assignment", @assignment_id)
             File.write(File.join(@dir, "local-notes.md"), "x")
 
-            out, _err, status = run_cli(COWORKER_BIN, "resume")
+            out, _err, status = run_cli(*COWORKER_BIN, "resume")
             assert status.success?
 
             assert_includes out, "effect caution"
@@ -120,7 +130,7 @@ module Ace
             run_assign("start", "--assignment", @assignment_id)
             run_assign("fail", "--assignment", @assignment_id, "--message", "merge conflict in lib/a.rb")
 
-            out, _err, status = run_cli(COWORKER_BIN, "resume")
+            out, _err, status = run_cli(*COWORKER_BIN, "resume")
             assert status.success?
             assert_includes out, "in-flight step:"
             assert_includes out, "recorded cause:"
@@ -136,12 +146,12 @@ module Ace
             run_assign("finish", "--assignment", @assignment_id, "--message", "docs done")
 
             # First resume: complete + no routes -> create + failed delivery.
-            out, err, status = run_cli(COWORKER_BIN, "resume")
+            out, err, status = run_cli(*COWORKER_BIN, "resume")
             refute status.success?, "undelivered report keeps exit 1: #{out}#{err}"
             assert_equal 1, hitl_events.size
 
             # Second resume: same event resent, no duplicate.
-            out, err, status = run_cli(COWORKER_BIN, "resume")
+            out, err, status = run_cli(*COWORKER_BIN, "resume")
             refute status.success?
             assert_equal 1, hitl_events.size, "rerun must resend the same event, not duplicate it"
             assert_includes out, "resend event"
@@ -158,32 +168,30 @@ module Ace
             # Deliver once by faking the delivered state through report+send
             # with a terminal route that always fails is not possible; use
             # the report state the same way report would write it.
-            run_cli(COWORKER_BIN, "report")
+            run_cli(*COWORKER_BIN, "report")
             state_path = File.join(@dir, ".ace-local", "coworker", "reports", "#{@assignment_id}.json")
             state = JSON.parse(File.read(state_path))
             state["delivery"] = "delivered (event #{state["event_id"]})"
             File.write(state_path, JSON.generate(state))
 
-            out, _err, status = run_cli(COWORKER_BIN, "resume")
+            out, _err, status = run_cli(*COWORKER_BIN, "resume")
             assert status.success?, out
             assert_includes out, "nothing to resume"
           end
 
           def test_missing_config_reuses_start_error
             File.delete(File.join(@dir, ".ace-local", "coworker", "config.yml"))
-            _out, err, status = run_cli(COWORKER_BIN, "resume")
+            _out, err, status = run_cli(*COWORKER_BIN, "resume")
             refute status.success?
             assert_equal "not ready: .ace-local/coworker/config.yml not found", err.strip
           end
 
           private
 
+          # The package under test runs as a real process from this checkout's
+          # exe/ entry (see AutoToolchain.child_environment).
           def run_cli(*argv)
-            previous = ENV["BUNDLE_GEMFILE"]
-            ENV["BUNDLE_GEMFILE"] = File.join(REPO_ROOT, "Gemfile")
-            Open3.capture3(*argv, chdir: @dir)
-          ensure
-            ENV["BUNDLE_GEMFILE"] = previous
+            Open3.capture3(AutoToolchain.child_environment, *argv, chdir: @dir)
           end
 
           # ace-assign choreography in-process (see SiblingCli): fixture
