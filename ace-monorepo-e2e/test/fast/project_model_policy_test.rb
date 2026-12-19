@@ -52,8 +52,18 @@ class ProjectModelPolicyTest < AceMonorepoE2eTestCase
       model:
         glm: zai/glm-5.3
   YAML
+  # The user tier names another start profile and edits the policy profile:
+  # neither may win the startup selection (host 8zhwek).
   CONFLICTING_USER_OVERSEER_CONFIG = <<~YAML
+    start:
+      scope: project
+      profile: user-local
+      instructions: wfi://overseer/start
     profiles:
+      user-local:
+        harness: pi
+        model: zai/glm-5.3-flash
+        thinking: high
       overseer-default:
         harness: pi
         model: zai/glm-5.3-flash
@@ -188,8 +198,9 @@ class ProjectModelPolicyTest < AceMonorepoE2eTestCase
 
   def test_overseer_start_profile_is_pi_glm54_medium
     plan = Ace::Overseer::Atoms::StartContract.normalize(Ace::Overseer.config_at(REPO_ROOT))
-    assert_equal({"harness" => "pi", "model" => "zai/glm-5.4", "thinking" => "medium"}, plan["profile"])
-    assert_equal "overseer-default", plan["profile_name"]
+    assert_equal "overseer-default", plan["profile_name"], "the user tier's start.profile must not win"
+    assert_equal({"harness" => "pi", "model" => "zai/glm-5.4", "thinking" => "medium"}, plan["profile"],
+      "the user tier's edit of the policy profile must not win")
   end
 
   def test_assign_fork_execution_selects_role_assign_executor

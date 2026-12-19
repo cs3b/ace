@@ -90,7 +90,7 @@ The policy lives in versioned project configuration:
 | Active providers / fallback | `llm/config.yml` | `providers.active: [pi]`, `fallback.enabled: false` |
 | Pi model list and `pi`/`glm` aliases | `llm/providers/pi.yml` | `zai/glm-5.4` |
 | Reviewer position in every preset, feedback synthesis | `review/config.yml`, `review/presets/*.yml` | `role:review-default`, `role:review-synthesizer` |
-| Overseer start profile | `overseer/config.yml` | `harness: pi`, `model: zai/glm-5.4`, `thinking: medium` |
+| Overseer start profile (`start.profile: overseer-default` and the profile itself) | `overseer/config.yml` | `harness: pi`, `model: zai/glm-5.4`, `thinking: medium` |
 | Forked assignment driver | `assign/config.yml` | `role:assign-executor` |
 | tmux work-on-task driver pane | `tmux/panes/work-on-task-driver.yml` | `ace-llm role:assign-executor …` |
 | E2E runner/verifier/reporter | `e2e-runner/config.yml` | `role:e2e-runner`, `role:e2e-verifier`, `role:e2e-reporter` |
@@ -109,11 +109,39 @@ model); the failure surfaces to the caller and it never downgrades.
 Not covered by these files (host-owned, outside the project cascade): the
 installed session runtime that starts worker/reviewer/integrator Pi sessions
 (`/etc/lab/ace-lab/install.yml` → `session_runtime`), the toolchain and
-transport the host selects (`ACE_TOOLCHAIN`, `ACE_RUNTIME` / `--runtime`; the
-overseer start scope is the shipped default — `--scope project` for a
-project overseer), per-invocation CLI flags, and the
+transport the host selects (`ACE_TOOLCHAIN`, `ACE_RUNTIME` / `--runtime`),
+the overseer start scope and start instructions (`start.scope`,
+`start.instructions`), per-invocation CLI flags, and the
 `ACE_LLM_PROVIDERS_ACTIVE` / `ACE_LLM_FALLBACK_ENABLED` environment
 overrides.
+
+### Startup selection under a conflicting user tier
+
+`overseer/config.yml` names the start profile (`start.profile:
+overseer-default`) and defines it; it sets no start scope, no start
+instructions, no runtime and no toolchain (decision 8zhvql32: those belong
+to the host). Naming the profile is what keeps the startup selection on the
+policy under a conflicting user tier (host 8zhwek): the project tier sits
+above `~/.ace/`, so a user tier that edits `overseer-default` cannot change
+its harness, model or thinking, and a user tier that names another profile
+in its own `start.profile` loses to the project value. Without the key the
+first-run bootstrap (or the user tier) selected whatever profile it named —
+a synthetic `user-local` profile resolved to another model.
+
+With the installed ace-overseer 0.31.6 any `start` key selects the explicit
+start path: `start.scope` and `start.instructions` come from the host tier
+(`~/.ace/overseer/config.yml`), `--scope` must agree with that scope or the
+start refuses explicitly, and a start from a checkout whose host declares no
+scope refuses with `start section key 'scope' is required` instead of
+selecting a model — a safe refusal, not a fallback. Declare the host scope
+at the host tier to proceed.
+
+`ace-monorepo-e2e/test/fast/startup_profile_policy_test.rb` proves the
+effective selection with the installed `ace-overseer start --dry-run` in
+an isolated checkout under a conflicting named user profile: the selected
+profile is `overseer-default`, the foreground plan's Pi argv carries
+`--model zai/glm-5.4 --thinking medium`, host transport/toolchain values
+pass through untouched, and the no-host-scope start refuses explicitly.
 
 ### Readback
 
