@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
-- Include [Bind readiness to the reviewed GitHub base](migrations/baseline.md) in the gem for existing projects.
+- Include [Bind readiness to the reviewed GitHub base](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.6.0] - 2026-12-18
 

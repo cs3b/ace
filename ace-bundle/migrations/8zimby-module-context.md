@@ -1,6 +1,7 @@
 ---
 id: ace-bundle.module-context
 revision: 2
+after: [ace-bundle.baseline]
 introduced_in: "0.46.0"
 published_in: "0.47.0"
 title: Offer module context without changing onboarding defaults

@@ -36,7 +36,7 @@ Round N+1 does not need to re-review unchanged code. `--delta` scopes the round 
 
 First-round review looks for concrete defects against the agreed requirements. Subsequent rounds check fixes, regressions, unresolved issues and the integration affected by changes. They may report newly evidenced defects, but should not redesign the solution or reopen a closed finding without new evidence.
 
-For an ACE gem change, consider what existing projects could usefully adopt. If a concrete tip is missing from the gem's `migrations/<topic>.md`, suggest it in the review. This advice is optional and never affects approval.
+For an ACE gem change, consider what existing projects could usefully adopt. If a concrete tip is missing from the gem's `migrations/<b36ts>-<topic>.md`, suggest it in the review. This advice is optional and never affects approval.
 
 Verify reports against code and requirements. Use `ace-review-feedback list --session <path>`, `show`, `verify` and `resolve` to preserve findings and dispositions. Distinguish defects, architectural decisions and optional improvements. A single reviewer's valid finding matters; do not discard it for lack of consensus. Severity is verified by the agent, not accepted just because the model assigned it.
 

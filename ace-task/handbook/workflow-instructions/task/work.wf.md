@@ -54,7 +54,7 @@ Work through the plan checklist, step by step:
 ### When changing an ACE gem
 
 Could an existing project benefit from doing something after the update?
-If so, include a short `migrations/<topic>.md` in the gem in this PR.
+If so, include a short `migrations/<b36ts>-<topic>.md` (draft with `ace-config modernize new GEM TOPIC`) in the gem in this PR.
 Follow an existing tip for the YAML header (`id`, `revision`, `introduced_in`,
 `published_in`, `title`). Describe when the suggestion helps and what the
 project could change, leaving adoption to the project. Give independent tips

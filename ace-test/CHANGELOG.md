@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
-- Include [Keep test skills and executables aligned](migrations/baseline.md) in the gem for existing projects.
+- Include [Keep test skills and executables aligned](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.7.4] - 2026-09-28
 

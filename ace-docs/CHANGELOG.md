@@ -11,13 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Use `as-docs-update-tools` to maintain [a short index and focused procedures](migrations/tools-index.md). Check incoming links, recovery and review scope when moving a procedure.
+- Use `as-docs-update-tools` to maintain [a short index and focused procedures](migrations/8zitz7-tools-index.md). Check incoming links, recovery and review scope when moving a procedure.
 
 ## [0.34.6] - 2026-12-19
 
 ### Technical
 
-- Include [Make documentation maintenance selective](migrations/baseline.md) in the gem for existing projects.
+- Include [Make documentation maintenance selective](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.34.5] - 2026-10-01
 

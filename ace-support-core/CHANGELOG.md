@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
-- Include [Keep project rules in starter guidance](migrations/baseline.md) in the gem for existing projects.
+- Include [Keep project rules in starter guidance](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.32.0] - 2026-09-24
 

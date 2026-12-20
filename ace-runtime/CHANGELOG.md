@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Technical
 
-- Include [Distinguish unknown process state from a stopped worker](migrations/baseline.md) in the gem for existing projects.
+- Include [Distinguish unknown process state from a stopped worker](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.4.3] - 2026-11-15
 

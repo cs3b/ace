@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
-- Include [Keep shared layouts portable](migrations/baseline.md) in the gem for existing projects.
+- Include [Keep shared layouts portable](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.19.0] - 2026-10-05
 

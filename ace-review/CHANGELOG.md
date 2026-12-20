@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Invite reviewers to flag missing or stale project advice without blocking delivery.
-- Include [Keep review evidence tied to the candidate](migrations/baseline.md) in the gem for existing projects.
+- Include [Keep review evidence tied to the candidate](migrations/8zimby-baseline.md) in the gem for existing projects.
 - Preserve Pi native execution receipts in review metadata and in the cleaned feedback synthesis artifact when supplied by the adapter.
 
 ## [0.62.3] - 2026-11-10

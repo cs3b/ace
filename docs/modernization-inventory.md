@@ -10,43 +10,43 @@ Thirty gems have project-facing advice. Each link points to a baseline for the v
 
 | Gem | Snapshot | Topic |
 | --- | --- | --- |
-| `ace-bundle` | 0.46.0 | [Keep project context proportional to the task](../ace-bundle/migrations/baseline.md) |
-| `ace-compressor` | 0.25.5 | [Identify consumers of compressed context](../ace-compressor/migrations/baseline.md) |
-| `ace-docs` | 0.34.5 | [Make documentation maintenance selective](../ace-docs/migrations/baseline.md) |
-| `ace-git` | 0.34.0 | [Recover an interrupted draft creation](../ace-git/migrations/baseline.md) |
-| `ace-git-forgejo` | 0.9.1 | [Use full commit IDs for Forgejo readiness](../ace-git-forgejo/migrations/baseline.md) |
-| `ace-git-github` | 0.6.0 | [Bind readiness to the reviewed GitHub base](../ace-git-github/migrations/baseline.md) |
-| `ace-handbook` | 0.37.0 | [Protect local skills when refreshing projections](../ace-handbook/migrations/baseline.md) |
-| `ace-herdr` | 0.11.3 | [Distinguish agent readiness from task progress](../ace-herdr/migrations/baseline.md) |
-| `ace-hitl` | 0.28.0 | [Keep unanswered decisions resumable](../ace-hitl/migrations/baseline.md) |
-| `ace-hitl-contract` | 0.3.0 | [Keep delivery addresses paired](../ace-hitl-contract/migrations/baseline.md) |
-| `ace-idea` | 0.21.6 | [Preserve the boundary between ideas and tasks](../ace-idea/migrations/baseline.md) |
-| `ace-llm` | 0.42.0 | [Distinguish provider discovery from execution](../ace-llm/migrations/baseline.md) |
-| `ace-llm-providers-cli` | 0.36.3 | [Retain deliberate CLI provider overrides](../ace-llm-providers-cli/migrations/baseline.md) |
-| `ace-retro` | 0.18.8 | [Choose a retrospective template for the source](../ace-retro/migrations/baseline.md) |
-| `ace-runtime` | 0.4.3 | [Distinguish unknown process state from a stopped worker](../ace-runtime/migrations/baseline.md) |
-| `ace-search` | 0.26.6 | [Make the search scope match the change](../ace-search/migrations/baseline.md) |
-| `ace-support-cli` | 0.6.11 | [Keep the selected ACE toolchain across launches](../ace-support-cli/migrations/baseline.md) |
-| `ace-support-config` | 0.18.4 | [Separate local intent from default drift](../ace-support-config/migrations/baseline.md) |
-| `ace-support-core` | 0.32.0 | [Keep project rules in starter guidance](../ace-support-core/migrations/baseline.md) |
-| `ace-support-items` | 0.15.17 | [Account for incomplete item inventories](../ace-support-items/migrations/baseline.md) |
-| `ace-support-models` | 0.12.4 | [Keep local model choices during catalog refresh](../ace-support-models/migrations/baseline.md) |
-| `ace-support-nav` | 0.28.9 | [Check local task protocol registrations](../ace-support-nav/migrations/baseline.md) |
-| `ace-task` | 0.42.0 | [Disambiguate task references in automation](../ace-task/migrations/baseline.md) |
-| `ace-test` | 0.7.4 | [Keep test skills and executables aligned](../ace-test/migrations/baseline.md) |
-| `ace-test-runner` | 0.28.3 | [Make fixture dependencies explicit](../ace-test-runner/migrations/baseline.md) |
+| `ace-bundle` | 0.46.0 | [Keep project context proportional to the task](../ace-bundle/migrations/8zimby-baseline.md) |
+| `ace-compressor` | 0.25.5 | [Identify consumers of compressed context](../ace-compressor/migrations/8zimby-baseline.md) |
+| `ace-docs` | 0.34.5 | [Make documentation maintenance selective](../ace-docs/migrations/8zimby-baseline.md) |
+| `ace-git` | 0.34.0 | [Recover an interrupted draft creation](../ace-git/migrations/8zimby-baseline.md) |
+| `ace-git-forgejo` | 0.9.1 | [Use full commit IDs for Forgejo readiness](../ace-git-forgejo/migrations/8zimby-baseline.md) |
+| `ace-git-github` | 0.6.0 | [Bind readiness to the reviewed GitHub base](../ace-git-github/migrations/8zimby-baseline.md) |
+| `ace-handbook` | 0.37.0 | [Protect local skills when refreshing projections](../ace-handbook/migrations/8zimby-baseline.md) |
+| `ace-herdr` | 0.11.3 | [Distinguish agent readiness from task progress](../ace-herdr/migrations/8zimby-baseline.md) |
+| `ace-hitl` | 0.28.0 | [Keep unanswered decisions resumable](../ace-hitl/migrations/8zimby-baseline.md) |
+| `ace-hitl-contract` | 0.3.0 | [Keep delivery addresses paired](../ace-hitl-contract/migrations/8zimby-baseline.md) |
+| `ace-idea` | 0.21.6 | [Preserve the boundary between ideas and tasks](../ace-idea/migrations/8zimby-baseline.md) |
+| `ace-llm` | 0.42.0 | [Distinguish provider discovery from execution](../ace-llm/migrations/8zimby-baseline.md) |
+| `ace-llm-providers-cli` | 0.36.3 | [Retain deliberate CLI provider overrides](../ace-llm-providers-cli/migrations/8zimby-baseline.md) |
+| `ace-retro` | 0.18.8 | [Choose a retrospective template for the source](../ace-retro/migrations/8zimby-baseline.md) |
+| `ace-runtime` | 0.4.3 | [Distinguish unknown process state from a stopped worker](../ace-runtime/migrations/8zimby-baseline.md) |
+| `ace-search` | 0.26.6 | [Make the search scope match the change](../ace-search/migrations/8zimby-baseline.md) |
+| `ace-support-cli` | 0.6.11 | [Keep the selected ACE toolchain across launches](../ace-support-cli/migrations/8zimby-baseline.md) |
+| `ace-support-config` | 0.18.4 | [Separate local intent from default drift](../ace-support-config/migrations/8zimby-baseline.md) |
+| `ace-support-core` | 0.32.0 | [Keep project rules in starter guidance](../ace-support-core/migrations/8zimby-baseline.md) |
+| `ace-support-items` | 0.15.17 | [Account for incomplete item inventories](../ace-support-items/migrations/8zimby-baseline.md) |
+| `ace-support-models` | 0.12.4 | [Keep local model choices during catalog refresh](../ace-support-models/migrations/8zimby-baseline.md) |
+| `ace-support-nav` | 0.28.9 | [Check local task protocol registrations](../ace-support-nav/migrations/8zimby-baseline.md) |
+| `ace-task` | 0.42.0 | [Disambiguate task references in automation](../ace-task/migrations/8zimby-baseline.md) |
+| `ace-test` | 0.7.4 | [Keep test skills and executables aligned](../ace-test/migrations/8zimby-baseline.md) |
+| `ace-test-runner` | 0.28.3 | [Make fixture dependencies explicit](../ace-test-runner/migrations/8zimby-baseline.md) |
 
 The existing application also uses these five gems.
 
 | Gem | Snapshot | Topic |
 | --- | --- | --- |
-| `ace-assign` | 0.74.1 | [Recover interrupted assignment steps](../ace-assign/migrations/baseline.md) |
-| `ace-git-commit` | 0.26.7 | [Separate ordinary commits from Git recovery](../ace-git-commit/migrations/baseline.md) |
-| `ace-git-worktree` | 0.27.4 | [Separate checkout creation from worker setup](../ace-git-worktree/migrations/baseline.md) |
-| `ace-review` | 0.62.3 | [Keep review evidence tied to the candidate](../ace-review/migrations/baseline.md) |
-| `ace-tmux` | 0.19.0 | [Keep shared layouts portable](../ace-tmux/migrations/baseline.md) |
+| `ace-assign` | 0.74.1 | [Recover interrupted assignment steps](../ace-assign/migrations/8zimby-baseline.md) |
+| `ace-git-commit` | 0.26.7 | [Separate ordinary commits from Git recovery](../ace-git-commit/migrations/8zimby-baseline.md) |
+| `ace-git-worktree` | 0.27.4 | [Separate checkout creation from worker setup](../ace-git-worktree/migrations/8zimby-baseline.md) |
+| `ace-review` | 0.62.3 | [Keep review evidence tied to the candidate](../ace-review/migrations/8zimby-baseline.md) |
+| `ace-tmux` | 0.19.0 | [Keep shared layouts portable](../ace-tmux/migrations/8zimby-baseline.md) |
 
-[Module context](../ace-bundle/migrations/module-context.md) is a separate choice. A project can refresh onboarding and keep its existing presets without activating a map.
+[Module context](../ace-bundle/migrations/8zimby-module-context.md) is a separate choice. A project can refresh onboarding and keep its existing presets without activating a map.
 
 ## Reviewed with no baseline action
 
