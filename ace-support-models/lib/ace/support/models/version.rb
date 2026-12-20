@@ -3,7 +3,7 @@
 module Ace
   module Support
     module Models
-      VERSION = "0.12.5"
+      VERSION = "0.12.6"
     end
   end
 end

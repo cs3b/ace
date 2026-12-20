@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-20
+
+### Added
+
+- Follow the CLI review order and keep adoption optional when sharing timestamped tips.
+
 ## [0.38.0] - 2026-12-19
 
 ### Added

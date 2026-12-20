@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog][1], and this project adheres to [Seman
 
 ## [Unreleased]
 
+## [0.47.1] - 2026-12-20
+
+### Changed
+
+- Review baseline context before the map tip. Distinguish denied workspace discovery from mandatory map access and report unsupported legacy metadata.
+
 ## [0.47.0] - 2026-12-19
 
 ### Added

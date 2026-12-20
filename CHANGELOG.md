@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **ace-support-config v0.20.0 and ace-handbook v0.39.0** order [unread suggestions](docs/modernization.md#review-order) across gems and draft timestamped tips without resetting project history.
 - **ace-bundle v0.47.0** offers a [read-only project map proposal](ace-bundle/docs/usage.md#review-a-proposal). **ace-assign v0.74.3** selects the compatible bundle version. **ace-docs v0.34.7** helps projects keep [tools guidance](ace-docs/migrations/8zitz7-tools-index.md) easy to find. Both suggestions are available through `ace-config modernize`.
 - **ace-support-config v0.19.0 and ace-handbook v0.38.0** bring [optional project tips](docs/modernization.md) to `ace-config modernize` and `$as-ace-modernize`. Each project decides what helps and records only which revisions it considered.
   - **Start in an older project** by asking your agent "Update this project's ACE gems within existing constraints, preserve local choices and unrelated dependencies, then read and follow `bundle exec ace-config modernize skill` here."
@@ -225,6 +226,14 @@ All notable changes to this project will be documented in this file.
 - **ace-support-models v0.12.4**: Preserved Codex local selections, removals, aliases, limits and default order during provider sync, used the bundled native catalog instead of treating models.dev absence as retirement, discovered provider defaults from their owning gems, and persisted catalog and selection history atomically.
 
 ### Technical
+- Timestamped tips retain their IDs and revisions in these packages.
+  - ace-assign v0.74.4, ace-bundle v0.47.1, ace-compressor v0.25.7, ace-docs v0.34.8.
+  - ace-git v0.34.2, ace-git-commit v0.26.9, ace-git-forgejo v0.9.3, ace-git-github v0.6.2.
+  - ace-git-worktree v0.27.6, ace-herdr v0.11.5, ace-hitl v0.28.2, ace-hitl-contract v0.3.2.
+  - ace-idea v0.21.8, ace-llm v0.42.2, ace-llm-providers-cli v0.36.5, ace-retro v0.18.10.
+  - ace-review v0.62.5, ace-runtime v0.4.5, ace-search v0.26.8, ace-support-cli v0.6.13.
+  - ace-support-core v0.32.2, ace-support-items v0.15.19, ace-support-models v0.12.6, ace-support-nav v0.28.11.
+  - ace-task v0.42.2, ace-test v0.7.6, ace-test-runner v0.28.5, ace-tmux v0.19.2.
 - Dependency-following release: **ace-lab v0.5.2** consumes the coordinated `ace-hitl` 0.14 line.
 
 - Dependency-following release: **ace-demo v0.26.2** consumes the coordinated Herdr 0.4 line. The release also declares required direct dependencies and raises verified API/workflow minimums in the owning consumers.
