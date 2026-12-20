@@ -2,6 +2,6 @@
 
 module Ace
   module Idea
-    VERSION = "0.21.7"
+    VERSION = "0.21.8"
   end
 end

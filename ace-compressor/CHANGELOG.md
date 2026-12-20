@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.25.7] - 2026-12-20
+
+### Changed
+
+- Ship timestamped advice while preserving existing review history.
+
 ## [0.25.6] - 2026-12-19
 
 ### Technical

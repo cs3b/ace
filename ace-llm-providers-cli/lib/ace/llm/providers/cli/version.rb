@@ -4,7 +4,7 @@ module Ace
   module LLM
     module Providers
       module CLI
-        VERSION = "0.36.4"
+        VERSION = "0.36.5"
       end
     end
   end
