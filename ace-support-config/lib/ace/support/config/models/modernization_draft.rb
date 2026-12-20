@@ -23,6 +23,8 @@ module Ace
               data = YAML.safe_load(header) if header
               raise Error, "#{id} already exists in #{file}" if data.is_a?(Hash) && data["id"] == id
             end
+
+            # The encoder initializes its alphabet with to_set when loaded directly.
             require "set"
             require "ace/b36ts/atoms/compact_id_encoder"
             stamp = Ace::B36ts::Atoms::CompactIdEncoder.encode(Time.now.utc)

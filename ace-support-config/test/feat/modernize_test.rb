@@ -181,7 +181,6 @@ module Ace
           File.write("#{gem}/migrations/#{stamp}-#{topic}.md", text.sub("revision:", "after: #{after.to_json}\nrevision:"))
         end
 
-
         def project
           with_temp_config("Gemfile" => "", "src" => {}, "ace-example/migrations" => {},
             "ace-handbook/handbook/skills/as-ace-modernize/SKILL.md" => "Agent instructions") do
