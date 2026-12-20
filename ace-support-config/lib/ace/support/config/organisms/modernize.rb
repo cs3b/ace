@@ -11,6 +11,7 @@ module Ace
         class Modernize
           HELP = <<~TEXT
             Usage: ace-config modernize [COMMAND]
+              new GEM TOPIC           Draft a timestamped tip in a local gem
               list [--json]           New suggestions in this bundle (default)
               show ID                 Read one document
               mark ID --revision N    Remember a reviewed revision, with or without edits
@@ -27,9 +28,15 @@ module Ace
 
             raise Error, HELP if json && !%w[list status].include?(command)
 
-            catalog = Models::ModernizationCatalog.new
             finder = Fs::Molecules::ProjectRootFinder
             root = finder.find(markers: %w[Gemfile .git]) || finder.find_or_current(markers: %w[.ace])
+            if command == "new"
+              raise Error, HELP unless argv.size == 2
+
+              require_relative "../models/modernization_draft"
+              return puts Models::ModernizationDraft.create(root, *argv)
+            end
+            catalog = Models::ModernizationCatalog.new
             state = Models::ModernizationState.new(catalog, root)
 
             case [command, *argv]
