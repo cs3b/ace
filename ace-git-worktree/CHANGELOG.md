@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
-- Include [Separate checkout creation from worker setup](migrations/baseline.md) in the gem for existing projects.
+- Include [Separate checkout creation from worker setup](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.27.4] - 2026-11-10
 

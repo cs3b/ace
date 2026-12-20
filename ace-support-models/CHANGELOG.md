@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
-- Include [Keep local model choices during catalog refresh](migrations/baseline.md) in the gem for existing projects.
+- Include [Keep local model choices during catalog refresh](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.12.4] - 2026-09-13
 

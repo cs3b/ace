@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
-- Include [Separate ordinary commits from Git recovery](migrations/baseline.md) in the gem for existing projects.
+- Include [Separate ordinary commits from Git recovery](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.26.7] - 2026-10-06
 

@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
-- Include [Distinguish agent readiness from task progress](migrations/baseline.md) in the gem for existing projects.
+- Include [Distinguish agent readiness from task progress](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.11.3] - 2026-11-15
 

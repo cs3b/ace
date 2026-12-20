@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
-- Include [Use full commit IDs for Forgejo readiness](migrations/baseline.md) in the gem for existing projects.
+- Include [Use full commit IDs for Forgejo readiness](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.9.1] - 2026-12-18
 

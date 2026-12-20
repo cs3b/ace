@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- **ace-bundle v0.47.0** offers a [read-only project map proposal](ace-bundle/docs/usage.md#review-a-proposal). **ace-assign v0.74.3** selects the compatible bundle version. **ace-docs v0.34.7** helps projects keep [tools guidance](ace-docs/migrations/tools-index.md) easy to find. Both suggestions are available through `ace-config modernize`.
+- **ace-bundle v0.47.0** offers a [read-only project map proposal](ace-bundle/docs/usage.md#review-a-proposal). **ace-assign v0.74.3** selects the compatible bundle version. **ace-docs v0.34.7** helps projects keep [tools guidance](ace-docs/migrations/8zitz7-tools-index.md) easy to find. Both suggestions are available through `ace-config modernize`.
 - **ace-support-config v0.19.0 and ace-handbook v0.38.0** bring [optional project tips](docs/modernization.md) to `ace-config modernize` and `$as-ace-modernize`. Each project decides what helps and records only which revisions it considered.
   - **Start in an older project** by asking your agent "Update this project's ACE gems within existing constraints, preserve local choices and unrelated dependencies, then read and follow `bundle exec ace-config modernize skill` here."
 - **ace-task v0.42.1 and ace-review v0.62.4** remind authors and reviewers to share useful advice. Changelog and release checks are advisory.

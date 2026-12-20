@@ -83,7 +83,7 @@ For each target:
 4. Do **not** push tags, create GitHub Releases, or publish packages in this workflow.
 
 For ACE gems shipping new or revised advice, check that `migrations/*.md` is packaged
-and `published_in` names the first release carrying that revision. This check is advisory.
+and `published_in` names the first release carrying that revision. Verify the built gem retains older tips and timestamps. Review any ordering warnings from `ace-config modernize list`. These checks are advisory.
 
 Placeholder checklist (fill with project-specific commands):
 
