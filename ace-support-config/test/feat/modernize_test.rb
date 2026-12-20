@@ -83,9 +83,10 @@ module Ace
             output, warnings = capture_io { CLI.start(%w[modernize list]) }
             assert_includes warnings, "duplicate ID"
             assert_includes warnings, "empty.md"
-            assert_equal 1, output.lines.size
+            assert_includes warnings, "map.md"
+            assert_includes output, "No new"
             capture_io do
-              mark
+              assert_includes failure("mark", "ace-example.map", "--revision", "1"), "Unknown"
               cli("finish")
               assert_nil status["ace-example"]["modernized"]
             end
@@ -123,7 +124,63 @@ module Ace
           end
         end
 
+        def test_order_mixed_gems_partial_review_and_rename
+          project do
+            tip("module-context")
+            dated("b", "8zi001")
+            dated("a", "8zi001", ["ace-handbook.last"])
+            dated("last", "8zi002", [], "ace-handbook")
+            assert_equal %w[ace-example.map ace-example.module-context ace-example.b ace-handbook.last ace-example.a], ids
+            mark
+            File.rename("ace-example/migrations/map.md", "ace-example/migrations/8zi003-map.md")
+            cli("mark", "ace-handbook.last", "--revision", "1")
+            assert_equal %w[ace-example.module-context ace-example.a ace-example.b], ids
+            rows = JSON.parse(cli("--json"))
+            refute rows.first.key?("b36ts")
+            assert_equal "8zi001", rows[1]["b36ts"]
+            assert_equal ["ace-handbook.last"], rows[1]["after"]
+          end
+        end
+
+        def test_cycle_preserves_downstream_order_and_missing_refs_are_advisory
+          project do
+            dated("first", "8zi001", ["ace-example.z"])
+            dated("z", "8zi002", ["ace-example.y"])
+            dated("y", "8zi003", ["ace-example.z", "ace-other.x"])
+            out, err = capture_io { CLI.start(%w[modernize list --json]) }
+            assert_includes err, "cycle"
+            assert_includes err, "missing predecessor ace-other.x"
+            assert_equal %w[ace-example.map ace-example.z ace-example.y ace-example.first],
+              JSON.parse(out).map { |row| row["id"] }
+          end
+        end
+
+        def test_authoring_never_overwrites_or_writes_outside_a_local_gem
+          project do
+            File.write("ace-example/ace-example.gemspec", "")
+            assert_includes failure("new", "ace-example", "../bad"), "Expected"
+            assert_includes failure("new", "ace-example", "map"), "already exists"
+            assert_includes failure("new", "ace-missing", "one"), "No local"
+            path = cli("new", "ace-example", "sample").strip
+            assert_match %r{/migrations/[a-z0-9]{6}-sample.md$}, path
+            assert_includes File.read(path), "id: ace-example.sample"
+            assert_includes failure("new", "ace-example", "sample"), "already exists"
+            refute_path_exists STATE
+          end
+        end
+
         private
+
+        def ids
+          JSON.parse(cli("--json")).map { |row| row.fetch("id") }
+        end
+
+        def dated(topic, stamp, after = [], gem = "ace-example")
+          FileUtils.mkdir_p("#{gem}/migrations")
+          text = File.read("ace-example/migrations/map.md").sub("ace-example.map", "#{gem}.#{topic}")
+          File.write("#{gem}/migrations/#{stamp}-#{topic}.md", text.sub("revision:", "after: #{after.to_json}\nrevision:"))
+        end
+
 
         def project
           with_temp_config("Gemfile" => "", "src" => {}, "ace-example/migrations" => {},

@@ -3,6 +3,7 @@
 require "fileutils"
 require "tempfile"
 require "yaml"
+require_relative "modernization_order"
 
 module Ace
   module Support
@@ -17,7 +18,8 @@ module Ace
 
           def pending
             packages = read
-            @catalog.documents.values.reject { |doc| seen?(packages, doc) }
+            rows = @catalog.documents.values.reject { |doc| seen?(packages, doc) }
+            ModernizationOrder.sort(rows, @catalog.documents)
           end
 
           def status
