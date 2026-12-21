@@ -124,3 +124,28 @@ changes and foreground timers. The JS suite retains domain/watch regression
 coverage and checks the shared command core and optional adapter. The real Pi
 SDK acceptance uses a scripted offline provider, explicitly configured through
 the runner fixture environment. It is separate from live installed Lab evidence.
+
+## HITL delivery to Pi managers
+
+Set `eyes: true` only on a terminal route whose panel runs Pi with the
+matching Wake extension, ace-watch CLI and manager relay. Leave it off
+for other consumers. Roll out the receiving side before enabling the
+sender. Keep the panel address and the HITL event path consistent
+between sender and observer. Other adapters keep the original message.
+
+For a non-secret report or question the terminal envelope binds the
+canonical HITL key and semantic revision. Pi removes the envelope before
+sending the message to the model. After consuming that exact text and
+finishing the turn successfully, Pi returns a digest with its existing
+delivery settlement. The actor owner compares this with the observer's
+digest of the current identity and rendered text. It can match a row
+already observed while busy or a later observation. Each target retains
+up to 32 unmatched receipts for one hour. Unmatched, expired or missing
+evidence permits a normal wake.
+
+The matched revision stays pending for the owner. This delivery consumes
+no Eyes wake allowance, grants no authority to acknowledge by reference
+and does not accept a report. A changed revision or a new target can
+still wake. Input delivered before a failed or aborted turn stays
+eligible. This handles terminal-first delivery. It cannot retract a
+model request already started by Eyes.

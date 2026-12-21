@@ -58,6 +58,12 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
     onObservationUnavailable: () => { state.observerEvidence = { observedAt: null, sources: {} }; },
     canDeliver: () => !acquiring && target.ready && !target.suspended && target.status === "accepted",
     deliveryStatus: () => target.status,
+    consumeTerminal: receipt => {
+      if (target.status !== "accepted" || !Object.hasOwn(target.terminal ?? {}, receipt)) return false;
+      const expires = target.terminal[receipt];
+      delete target.terminal[receipt];
+      return expires > now();
+    },
     deliver: async (batch) => {
       const omitted = Math.max(0, Object.keys(eyes.s.pending).length - batch.length);
       const id = randomUUID();
@@ -318,7 +324,17 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
           arity(3); if (target.attempt?.id !== args[2]) throw new Error("Rejection does not match the outstanding attempt");
           releaseAttempt(); persist(); break;
         case "settle":
-          arity(2); target.ready = true; target.queueReady = true; target.suspended = false;
+          if (args.length > 2) {
+            const receipts = args.slice(2);
+            if (!o.target.startsWith("pi:") || receipts.length > 32 ||
+                !receipts.every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)))
+              throw new Error("Invalid terminal settlement");
+            // Direct delivery can finish before the first observation. Keep
+            // bounded receipts with this target until an exact match arrives.
+            target.terminal = Object.fromEntries([...pairs(target.terminal).filter(([, expires]) => expires > now()),
+              ...receipts.map(receipt => [receipt, now() + 3600000])].slice(-32));
+          }
+          target.ready = true; target.queueReady = true; target.suspended = false;
           // No settlement can turn an unconfirmed submission into acceptance.
           if (target.status === "accepted") {
             for (const [key, revision] of pairs(target.notifications)) {

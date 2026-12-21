@@ -50,6 +50,36 @@ module Ace
           assert_equal({pane: "p5", text: "shared text"}, @calls.first)
         end
 
+        def test_opted_in_route_binds_exact_rendering_to_semantic_revision
+          with_hitl_dir do |root|
+            config = {"hitl" => {"root_dir" => root, "machine" => "lab01",
+              "recipients" => {"owner" => {"machine" => "lab01", "panel" => "p5"}},
+              "adapters" => {"routes" => [{"route" => "owner", "adapter" => "terminal", "eyes" => true,
+                "runtime" => "fake", "pane" => "p5", "recipients" => ["owner"]}]}}}
+            Ace::Runtime.register(:fake, -> { FakeRuntime.new(@calls, nil) })
+            manager = Organisms::HitlManager.new(root_dir: root, config: config)
+            event = manager.create("Result", to: "owner", type: "report", result: "success", body: ["Done ✓"])
+            observer = Molecules::EventObservation.new(manager: manager)
+            before = observer.call(owner: "owner").fetch("events").first
+            sender = Organisms::HitlSender.new(manager: manager)
+            assert sender.send(event.id).all_delivered?
+            row = observer.call(owner: "owner").fetch("events").first
+            assert_equal before, row
+            refute observer.project(manager.show(event.id)[:event]).key?("terminal_receipt"),
+              "report consumers must not carry notification receipts"
+            header, text = @calls.fetch(0).fetch(:text).split("\n", 2)
+            token = Digest::SHA256.hexdigest("#{row.fetch("key")}:#{row.fetch("revision")}")
+            assert_equal "[ace-hitl:v1:#{token}]", header
+            assert_equal Atoms::HitlEventText.call(manager.show(event.id)[:event]), text
+            assert_equal Digest::SHA256.hexdigest("#{token}:#{text}"), row.fetch("terminal_receipt")
+            refute_includes row.to_s, "Done"
+            manager.update(event.id, set: {"role" => "reviewer"})
+            changed = observer.call(owner: "owner").fetch("events").first
+            assert_equal text, Atoms::HitlEventText.call(manager.show(event.id)[:event])
+            refute_equal row.fetch("terminal_receipt"), changed.fetch("terminal_receipt")
+          end
+        end
+
         def test_runtime_unavailable_maps_to_unavailable
           result = deliver_event(route(outcome: Ace::Runtime::RuntimeUnavailableError.new("no session")))
           assert_equal :unavailable, result.status

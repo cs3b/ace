@@ -134,3 +134,104 @@ it("explicit tool observation presents status without creating an undeliverable 
   await tool.execute("tool", {action: "ack", id: "t1"}, null, null, h.ctx);
   assert.equal(Object.keys(h.f.state.eyes.pending).length, 0);
 });
+
+import { createHash } from "node:crypto";
+const sha = text => createHash("sha256").update(text).digest("hex");
+function report(revision = "b", key = "a") {
+  const text = "[HITL report success] Done (case event1)\n- ✓";
+  const token = sha(key.repeat(64) + ":" + revision.repeat(64));
+  const row = { ...event(revision), key: key.repeat(64), type: "report", terminal_receipt: sha(token + ":" + text) };
+  return { text, wire: `[ace-hitl:v1:${token}]\n${text}`, row };
+}
+
+async function terminalTurn(h, wire, stopReason = "stop", aborted = false) {
+  const transformed = await h.emit("input", {source:"interactive", text:wire});
+  await h.emit("agent_start");
+  const content = transformed?.text ?? wire;
+  await h.emit("message_start", {message:{role:"user", content:[{type:"text", text:content}]}});
+  await h.emit("message_end", {message:{role:"assistant", stopReason}});
+  await h.emit("agent_settled",{aborted});
+  return content;
+}
+
+it("one successful terminal turn suppresses only the same Eyes delivery, even before first observation", async t => {
+  const h = await host(t); await h.f.start({maxWakesPerHour:1});
+  const direct = report();
+  const content = await terminalTurn(h, direct.wire);
+  h.f.events = [direct.row];
+  const observe = async () => h.frame(await h.f.call(["eyes","observe"],h.target));
+  await observe(); await observe();
+  assert.equal(h.sends.length, 0);
+  assert.equal(content, direct.text);
+  assert.equal(h.f.state.eyes.window.wakes, 0);
+  assert.equal(Object.keys(h.f.state.eyes.pending).length, 1);
+  assert.deepEqual(h.f.state.eyes.acknowledged, {});
+  await assert.rejects(h.f.call(["eyes","ack","event1"],h.target), /presented/);
+  h.f.events = [report("c").row];
+  await observe();
+  assert.equal(h.sends.length, 1);
+  assert.equal(h.f.state.eyes.window.wakes, 1);
+});
+
+it("an already observed terminal revision stays pending and cannot hide other owners, sources or sessions",async t=>{
+  const h = await host(t); await h.f.start();
+  const direct = report(), other = report("b","d");
+  h.f.events = [direct.row, other.row];
+  await h.emit("agent_start");
+  await h.f.call(["eyes","observe"],h.target);
+  await terminalTurn(h,direct.wire);
+  const next = await h.f.call(["eyes","observe"],h.target);
+  assert.equal(next.events.length,1);
+  assert.deepEqual(h.f.state.targets[h.target.target].attempt.revisions,[[other.row.key,other.row.revision]]);
+  assert.equal(next.summary.pending,2);
+  const second = {target:"pi:second"};
+  await h.f.call(["delivery","ready"],second);
+  assert.equal((await h.f.call(["eyes","observe"],second)).events.length,1);
+  assert.equal(h.f.state.targets[second.target].attempt.revisions.length,2);
+});
+
+it("abort, failed inference, changed message or untagged HITL never suppress a wake",async t=>{
+  const direct = report();
+  for (const [wire,reason,aborted] of [[direct.wire,"error"],[direct.wire,"length"],[direct.wire,"stop",true],
+    [direct.text,"stop"],[direct.wire + " edited","stop"]]) {
+    const h = await host(t); await h.f.start(); h.f.events = [direct.row];
+    await terminalTurn(h,wire,reason,aborted);
+    assert.equal((await h.f.call(["eyes","observe"],h.target)).events.length,1);
+  }
+});
+
+it("a failed observation retains a receipt until recovery, including reload and a mixed backlog",async t=>{
+  const h = await host(t); await h.f.start();
+  const direct = report();
+  await terminalTurn(h,direct.wire);
+  h.f.unavailable = true;
+  await assert.rejects(h.f.call(["eyes","observe"],h.target), /unavailable/);
+  h.f.unavailable = false;
+  await h.emit("session_tree");
+  const task = {...event(), key:"e".repeat(64), terminal_receipt:direct.row.terminal_receipt};
+  h.f.events = [task,direct.row];
+  const result = await h.f.call(["eyes","observe"],h.target);
+  assert.equal(result.events.length,1);
+  assert.deepEqual(h.f.state.targets[h.target.target].attempt.revisions,[[task.key,task.revision]]);
+  assert.equal(result.summary.pending,2);
+  assert.equal(result.summary.wakes,1);
+});
+
+it("unconsumed input, forged body, invalid or expired settlement leaves notification available",async t=>{
+  for (const mode of ["unconsumed","forged","invalid","expired"]) {
+    const h = await host(t); await h.f.start();
+    const direct = report();
+    if (mode === "unconsumed") {
+      await h.emit("input",{source:"interactive",text:direct.wire});
+      await terminalTurn(h,"unrelated user");
+    } else if (mode === "invalid") {
+      await assert.rejects(h.f.call(["delivery","settle","oops"],h.target),/Invalid terminal/);
+      await assert.rejects(h.f.call(["delivery","settle",direct.row.terminal_receipt]),/Invalid terminal/);
+    } else {
+      await terminalTurn(h,mode === "forged" ? direct.wire.replace("Done","Changed") : direct.wire);
+      h.f.clock += 3600001;
+    }
+    h.f.events = [direct.row];
+    assert.equal((await h.f.call(["eyes","observe"],h.target)).events.length,1);
+  }
+});

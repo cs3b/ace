@@ -29,6 +29,8 @@ export function wakeCommand(argv, actor, eyes, session) {
       return {argv:[...prefix,'delivery','ready','--pid',String(process.pid)]}
     }
     if (args.length === 2 && ['ready','active','busy','settle','suspend','uncertain'].includes(action)) return {argv:[...prefix,...args]}
+    if (action === 'settle' && args.length <= 34 && !prefix.includes('--present') &&
+        args.slice(2).every(receipt => /^[0-9a-f]{64}$/.test(receipt))) return {argv:[...prefix,...args]}
     if (args.length === 3 && ['confirm','reject'].includes(action) && id(value)) return {argv:[...prefix,...args]}
     if (args.length === 4 && action === 'quota' && value === '--message') {
       return {argv:[...prefix,'delivery','quota','--message','provider request failed']}

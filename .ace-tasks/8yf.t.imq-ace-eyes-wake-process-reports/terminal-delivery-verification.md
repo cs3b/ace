@@ -1,0 +1,59 @@
+# Terminal delivery and Eyes, 21 December 2026
+
+A direct HITL prompt could finish before the first Eyes observation.
+The Pi target only remembered messages sent by Eyes. Observing the
+unchanged report then consumed a wake and another model request.
+
+The HITL sender and observation owner now agree on the event key,
+semantic revision and exact rendered terminal text. After a successful
+Pi turn the receiver supplies a digest with its normal settlement.
+The existing target records the matching notification as delivered.
+The pending event stays available for an explicit business decision.
+The [route setup](../../ace-wake/README.md#hitl-delivery-to-pi-managers)
+describes the paired rollout and its limits.
+
+## Offline verification
+
+The base was b02eeac8b4b9ef66a5078e007fd55faa55771253. The regression
+first failed against the unmodified Pi adapter. Replaying a direct
+report, repeated unchanged observations and a changed revision on the
+real Pi SDK with an offline scripted provider produced these counts.
+
+| Version | Direct call | Redundant calls | Changed revision | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Base with ordinary terminal text | 1 | 1 | 1 | 3 |
+| Opted-in receiver | 1 | 0 | 1 | 2 |
+
+The acceptance fixture counts calls at the provider boundary. It makes
+zero external model requests. These counts do not estimate billing.
+The fixture uses synthetic observation rows. A separate Ruby test
+creates, sends through a recording runtime and re-reads a real HITL
+file, including a revision whose rendered text is unchanged.
+
+Run from the checkout with Pi 1.6.0 and set PI_PKG_ROOT to its package
+directory. Use the explicit Wake test paths because the package's
+default discovery found zero files.
+
+```sh
+bin/ace-test ace-hitl all
+bin/ace-test ace-hitl/test/fast/adapters/terminal_adapter_test.rb ace-hitl/test/fast/organisms/event_observation_test.rb
+bin/ace-test ace-overseer/test/fast/molecules/session_environment_test.rb
+bin/ace-test ace-overseer all
+bin/ace-test ace-wake/test/cli_test.rb ace-wake/test/extension_imports_test.rb ace-wake/test/wake_js_suite_test.rb
+EXT_PATH="$PWD/ace-wake/handbook/extensions/ace-wake/index.js" \
+ACE_WATCH_EXECUTABLE="$PWD/ace-wake/exe/ace-watch" RUBYLIB="$PWD/ace-runtime/lib" \
+node --test ace-wake/test/acceptance/pi-sdk-acceptance.test.mjs
+```
+
+HITL ran 418 tests, with six ownership and multi-user cases skipped.
+The explicit HITL selection passed 18 tests. The session environment
+selection passed 14. All 713 Overseer tests passed after restricting
+receipt projection to observation so report consumers never render it.
+Wake passed 24 Ruby tests, including the 169-case
+JavaScript suite. All six SDK tests passed. Earlier Wake CLI runs had
+eight failures because Bundler prepended its own executables ahead of
+the synthetic observer in child processes. The fixture now clears
+inherited bundle setup and selects its runtime dependency explicitly.
+
+This is source evidence. Independent review, installation, real terminal
+routing, and an unattended mixed-backlog replay remain outstanding.

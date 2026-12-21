@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { describe, it } from "node:test";
 
@@ -250,6 +251,39 @@ describe("ace-watch Pi adapter on real SDK with offline provider",{timeout:60000
       const before=wakeTexts(h.session).length;await new Promise(r=>setTimeout(r,800));
       assert.equal(wakeTexts(h.session).length,before);
     }finally{await h.cleanup();}
+  });
+  it("settles a direct HITL prompt once and wakes only for a later semantic revision",async()=>{
+    const h = await startWakeSession();
+    try {
+      const hash = value => createHash("sha256").update(value).digest("hex");
+      const key = "a".repeat(64), revision = "b".repeat(64);
+      const text = "[HITL report success] Done (case event1)\n- ✓";
+      const token = hash(key + ":" + revision);
+      const row = {key,revision,id:"event1",type:"report",status:"recorded",result:"success",
+        terminal_receipt:hash(token + ":" + text)};
+      const state = path.join(h.cwd, ".ace-local/wake", "pi-" + h.session.sessionManager.getSessionId(), "state.json");
+      const eyes = () => JSON.parse(fs.readFileSync(state, "utf8")).eyes;
+      const observe = event => fs.writeFileSync(path.join(h.cwd,"observation.json"),JSON.stringify({
+        schema:"ace.hitl.observation/v1",events:[event],sources:{hitl:{status:"ok"}}}));
+      await h.session.prompt("/eyes start eyes.json");
+      await h.session.prompt(`[ace-hitl:v1:${token}]\n${text}`);
+      assert.deepEqual(userTextsOf(h.session), [text]);
+      assert.equal(h.calls.count,1);
+      const before = eyes().window.count;
+      observe(row);
+      assert.ok(await waitFor(()=>eyes().window.count >= before + 3 && eyes().pending[key]));
+      assert.equal(h.calls.count,1);
+      assert.equal(eyes().window.wakes,0);
+      assert.equal(eyes().acknowledged[key],undefined);
+      const next = "c".repeat(64);
+      observe({...row,revision:next,terminal_receipt:hash(hash(key+":"+next)+":"+text)});
+      assert.ok(await waitFor(()=>h.calls.count === 2 && h.session.isIdle));
+      assert.equal(eyes().window.wakes,1);
+      assert.equal(eyes().pending[key].revision,next);
+      assert.equal(eyes().acknowledged[key],undefined);
+      console.log("ACE_WATCH_EVIDENCE "+JSON.stringify({kind:"terminal-hitl",direct:1,
+        extraOnUnchanged:0,changed:1,providerCalls:h.calls.count,externalModelCalls:0}));
+    } finally {await h.cleanup();}
   });
   it("observes empty Eyes without a provider call, then delivers exactly one concise semantic change",async()=>{
     const h=await startWakeSession();try{

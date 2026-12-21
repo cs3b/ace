@@ -25,7 +25,7 @@ export function validateConfig(input) {
 /** Observation/delivery bookkeeping in the existing Pi session, not a work
  * queue. It never starts tasks or accepts reports on behalf of their owner. */
 export class Eyes {
-  constructor({ snapshot, save, observe, deliver, now = Date.now, status = () => {}, deliveryStatus = () => "accepted", canDeliver = () => true, onObserved = () => {}, onObservationUnavailable = () => {} }) {
+  constructor({ snapshot, save, observe, deliver, now = Date.now, status = () => {}, deliveryStatus = () => "accepted", canDeliver = () => true, onObserved = () => {}, consumeTerminal = () => false, onObservationUnavailable = () => {} }) {
     this.s = structuredClone(snapshot || { enabled: false, retired: false, config: defaults,
       pending: {}, acknowledged: {}, deadlines: {}, breaker: null, errors: 0, window: null });
     this.s.config = validateConfig(this.s.config);
@@ -50,6 +50,7 @@ export class Eyes {
     this.save = save; this.observe = observe; this.deliver = deliver; this.now = now; this.status = status;
     this.deliveryStatus = deliveryStatus; this.canDeliver = canDeliver; this.onObserved = onObserved;
     this.onObservationUnavailable = onObservationUnavailable;
+    this.consumeTerminal = consumeTerminal;
     this.busy = null; this.delivering = false; this.disposed = false;
     // A process restart does not imply receipt acknowledgement. Reconcile the
     // same pending revisions; business-effect idempotence remains with .5.4.
@@ -289,6 +290,8 @@ export class Eyes {
               described.note = clip(`${described.note} — ack id ${candidate}`, MAX_NOTE_CHARS);
             }
             this.s.pending[e.key] = { id: e.id, revision: e.revision, ...described };
+            if (["report", "question"].includes(e.type) && typeof e.terminal_receipt === "string" && HEX64.test(e.terminal_receipt))
+              this.s.pending[e.key].terminalReceipt = e.terminal_receipt;
           }
         }
         observed = true;
@@ -307,6 +310,14 @@ export class Eyes {
       const delivery = this.inflight ? this.deliveryStatus() : "accepted";
       if (delivery === "uncertain") {
         this.block("notification-unconfirmed"); return;
+      }
+      // A settled direct prompt counts as delivery to this target only. It
+      // grants no ACK authority and consumes no Eyes wake allowance.
+      if (delivery === "accepted") {
+        for (const [key, row] of Object.entries(this.s.pending)) {
+          if (row.terminalReceipt && this.consumeTerminal(row.terminalReceipt)) this.sent.set(key, row.revision);
+        }
+        this.inflight = this.sent.size > 0;
       }
       // An accepted turn may deliberately leave work unacknowledged while a
       // source is degraded. A fresh revision must still reach the idle owner.

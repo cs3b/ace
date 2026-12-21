@@ -1,9 +1,11 @@
 // Pi is an adapter to the installed ace-watch contract. It owns no wake state.
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 const execute = promisify(execFile);
+const sha = text => createHash("sha256").update(text).digest("hex");
 
 export default function (pi, ports = {}) {
   let current, generation = 0;
@@ -86,7 +88,8 @@ export default function (pi, ports = {}) {
     const config = configPath ? JSON.parse(fs.readFileSync(configPath, "utf8")) : undefined;
     const actor = config?.recipient ?? `pi-${session}`;
     const scope = { ctx, actor, target: `pi:${session}`, operator: `operator:${session}`,
-      queue: Promise.resolve(), attempts: new Map(), running: false, compacting: false };
+      queue: Promise.resolve(), attempts: new Map(), running: false, compacting: false,
+      terminalInputs: [], consumed: [], completed: false };
     current = scope;
     const branch = ctx.sessionManager.getBranch();
     const legacy = kind => [...branch].reverse().find(entry => entry.type === "custom" && entry.customType === kind)?.data;
@@ -130,14 +133,42 @@ export default function (pi, ports = {}) {
   });
   pi.on("session_shutdown", async () => { generation++; const old = current; current = undefined; await stop(old); });
   pi.on("agent_start", async () => { if (current) { current.running = true; await readiness(current); } });
-  pi.on("agent_settled", async () => {
+  // Strip the transport envelope before Pi persists or renders it. A queued
+  // input is not proof of consumption. Match the exact subsequent user text.
+  pi.on("input", async event => {
+    const scope = current;
+    if (!scope || event.source !== "interactive") return;
+    const match = /^\[ace-hitl:v1:([a-f0-9]{64})\]\n(\[HITL (?:report |question\])[^]*)$/.exec(event.text);
+    if (!match) return;
+    const [, token, text] = match;
+    scope.terminalInputs.push({ body: sha(text), receipt: sha(token + ":" + text) });
+    if (scope.terminalInputs.length > 32) scope.terminalInputs.shift();
+    return { action: "transform", text };
+  });
+  pi.on("agent_settled", async event => {
     const scope = current; if (!scope) return;
-    scope.running = false; await invoke(scope, ["delivery", "settle"]); scope.lastReadiness = undefined; await readiness(scope);
+    const receipts = scope.completed && !event.aborted ? scope.consumed.slice(-32) : [];
+    scope.terminalInputs = []; scope.consumed = []; scope.completed = false;
+    scope.running = false;
+    try { await invoke(scope, ["delivery", "settle", ...receipts]); }
+    catch (error) {
+      // A refused receipt must never strand a live owner in busy mode.
+      if (!receipts.length) throw error;
+      await invoke(scope, ["delivery", "settle"]);
+      notify(scope.ctx, "HITL receipt refused; Eyes may repeat this notification", "warning");
+    }
+    scope.lastReadiness = undefined; await readiness(scope);
   });
   pi.on("message_start", async event => {
     const scope = current; if (!scope || event.message?.role !== "user") return;
     const content = event.message.content;
     const text = typeof content === "string" ? content : (content ?? []).filter(row => row.type === "text").map(row => row.text).join("");
+    scope.completed = false;
+    if (scope.terminalInputs.length) {
+      const body = sha(text);
+      const index = scope.terminalInputs.findIndex(row => row.body === body);
+      if (index >= 0) scope.consumed.push(scope.terminalInputs.splice(index, 1)[0].receipt);
+    }
     const id = scope.attempts.get(text);
     if (id) { scope.attempts.delete(text); await invoke(scope, ["delivery", "confirm", id]); }
   });
@@ -148,6 +179,7 @@ export default function (pi, ports = {}) {
     if (current) { current.compacting = false; await invoke(current, ["delivery", "settle"]); current.lastReadiness = undefined; await readiness(current); }
   });
   pi.on("message_end", async event => {
+    if (current && event.message?.role === "assistant") current.completed = event.message.stopReason === "stop";
     if (current && event.message?.role === "assistant" && event.message.stopReason === "error")
       await invoke(current, ["delivery", "quota", "--message", String(event.message.errorMessage ?? "")]);
   });

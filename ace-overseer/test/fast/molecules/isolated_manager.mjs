@@ -27,6 +27,10 @@ const run=(...args)=>JSON.parse(execFileSync('/run/watch-proxy',[...prefix,...ar
 run('state','import')
 const binding = run('delivery','ready','--pid','123456789').binding
 assert(binding.pid > 1 && binding.pid !== 123456789)
+run('delivery','settle','a'.repeat(64))
+for (const receipts of [['bad'], ['--config','/etc/passwd'], Array(33).fill('b'.repeat(64))]) {
+  assert.throws(()=>run('delivery','settle',...receipts))
+}
 for(const args of [['--present','eyes','process-reports'],['--present','eyes','ack','task'],
   ['eyes','start','--config','/etc/passwd'],['watch','add','test','--path','/'],['delivery','ready','--pid','bad']]) {
   assert.throws(()=>run(...args))

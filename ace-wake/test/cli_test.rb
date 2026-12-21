@@ -14,7 +14,10 @@ class WatchCliTest < Minitest::Test
   def setup
     @root = Dir.mktmpdir("ace-watch-cli-")
     FileUtils.mkdir_p(File.join(@root, "bin"))
-    @env = {"PATH" => "#{@root}/bin:#{ENV.fetch('PATH')}"}
+    # Bundler setup prepends its executable directory again in child
+    # Rubies. Keep the synthetic observer first, including runner re-entry.
+    @env = {"PATH" => "#{@root}/bin:#{ENV.fetch('PATH')}", "RUBYOPT" => nil, "BUNDLE_GEMFILE" => nil,
+      "RUBYLIB" => File.expand_path("../../ace-runtime/lib", __dir__)}
     fixture = <<~RUBY
       #!#{RbConfig.ruby}
       require "json"

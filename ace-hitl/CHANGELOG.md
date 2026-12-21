@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Opted-in terminal routes can bind a Pi delivery to the same event key and semantic revision as observation. Other transports keep the original message.
+
 ## [0.28.2] - 2026-12-20
 
 ### Changed

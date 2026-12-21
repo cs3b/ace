@@ -2,6 +2,7 @@
 
 require "ace/runtime"
 require_relative "../adapters"
+require_relative "../molecules/event_observation"
 
 module Ace
   module Hitl
@@ -19,6 +20,7 @@ module Ace
       # to the route's own pane.
       class TerminalAdapter
         def initialize(route)
+          @eyes = route["eyes"] == true
           @route_name = route["route"].to_s.strip
           @runtime_name = route["runtime"].to_s.strip
           @pane = route["pane"].to_s.strip
@@ -41,6 +43,11 @@ module Ace
           end
 
           runtime = Ace::Runtime.resolve(@runtime_name)
+          if @eyes && recipient&.key?("panel") && !event.metadata["secret"]
+            row = Molecules::EventObservation.identity(event)
+            token = Molecules::EventObservation.terminal_token(row)
+            text = "[ace-hitl:v1:#{token}]\n#{text}"
+          end
           runtime.send_text(pane: pane, text: text)
           RouteResult.new(route: @route_name, adapter: "terminal", status: :delivered,
             detail: "text pushed to #{@runtime_name} pane #{pane}")
