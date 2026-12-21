@@ -169,15 +169,19 @@ module Ace::Overseer::Molecules
           rescue Ace::Herdr::PaneNotFoundError
             # The native owner positively confirms that this panel is gone.
           end
+          persist = lambda do
+            SessionEnvironment.cleanup(execution["credentials_directory"])
+            execution.delete("credentials_directory")
+            execution["state"] = "retired"
+            save.call
+          end
           if execution["lease"]
             worker = WorkerLease.current
             raise Ace::Overseer::Error, "worker lease owner unavailable" unless worker
-            worker.revoke!(execution: execution.merge("state" => "retiring"))
+            worker.revoke!(execution: execution.merge("state" => "retiring"), &persist)
+          else
+            persist.call
           end
-          SessionEnvironment.cleanup(execution["credentials_directory"])
-          execution.delete("credentials_directory")
-          execution["state"] = "retired"
-          save.call
         end
       end
     end

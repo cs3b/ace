@@ -28,6 +28,7 @@ module Ace::Overseer::Molecules
       refuse! unless entries.one?
       @slot = entries.first.fetch("environment_files").fetch("worker")
       @dir = File.dirname(@slot)
+      @claim = File.join(@dir, "worker-owner.json")
       runtime = manifest.fetch("session_runtime")
       @socket = runtime.dig("herdr", "socket")
       protected_paths = scopes.map { |s| s.fetch("path") } +
@@ -81,13 +82,16 @@ module Ace::Overseer::Molecules
           "revision" => grant.fetch("revision"), "binding" => grant.fetch("binding"), "profile" => @profile,
           "provider" => @policy.fetch("provider"), "checkout" => identity, "branch" => identity.fetch("branch"))
         refuse! if record && record.slice(*scope.keys) != scope
+        claim = ownership
+        refuse! if claim && (!record || claim.slice(*scope.keys) != scope)
+        refuse! if record && record["lease"] && (!claim || claim["lease"] != record["lease"])
         # A missing or replaced slot cannot supersede a prior live or
         # uncertain lease. Only the exact preparing correlation may recover.
         outstanding = @auth.status.filter_map do |row|
           refuse! if row["corrupt"]
           next unless row["profile"] == @profile
           if row["state"] == "revoked"
-            refuse! unless %w[revoked already_invalid not-issued].include?(row.dig("cleanup", "result"))
+            refuse! unless %w[revoked not-issued].include?(row.dig("cleanup", "result"))
             next
           end
           refuse! unless record && row.values_at("task", "assignment", "role", "principal", "repos") ==
@@ -101,8 +105,10 @@ module Ace::Overseer::Molecules
           next record.fetch("lease")
         end
         refuse! if existing || (record && record["state"] != "preparing") || deadline < Time.now.to_i + @ttl * 60 + 1
+        scope["lifetime"] = idle_lifetime!(record)
         pending = scope.merge("state" => "preparing")
         write(@slot, pending) unless record
+        write(@claim, pending) unless claim
         git = provision(checkout, scope)
         lease = @auth.request(profile_name: @profile, role: "worker", task: config.task,
           assignment: config.assignment, repos: @repos, ttl_minutes: @ttl)
@@ -111,6 +117,9 @@ module Ace::Overseer::Molecules
         active = scope.merge("state" => "active", "lease" => lease.fetch("id"), "git" => git,
           "credential" => credential(lease.fetch("id")), "expires_at" => expiry)
         verify!(active)
+        # This protected record outlives the routing file through
+        # remote cleanup and the durable native retirement receipt.
+        write(@claim, active.merge("state" => "reserved"))
         write(@slot, active)
         lease.fetch("id")
       end
@@ -119,27 +128,41 @@ module Ace::Overseer::Molecules
     # Invoked by the authenticated owner under the manager exclusion.
     # Revoke first. An uncertain terminal must keep the slot occupied.
     def cancel!(manager)
-      record = revoke!(manager: manager.id)
-      return unless record
+      record = revoke!(manager: manager.id, task: manager.metadata.fetch("project_task"))
+      return verify_idle!(manager) unless record
       refuse! unless @socket && manager.metadata["worktree"] == record["worktree"] &&
         manager.metadata.dig(ManagerCommission::FIELD, "revision") == record["revision"] &&
         manager.metadata["project_task"] == record["task"]
       executor = Ace::Herdr::Molecules::HerdrExecutor.new(config: {"socket" => @socket, "toolchain" => "installed"})
       CoworkerLauncher.new(executor: executor).retire(worktree_path: record["worktree"], assignment: record["assignment"])
-      locked { |remaining| refuse! if remaining && remaining["lease"] == record["lease"] }
+      locked do |remaining|
+        refuse! if [remaining, ownership].compact.any? { |row| row["lease"] == record["lease"] }
+      end
     end
 
     # Cancel route access before a remote revoke. An unresolved revocation
     # retains the slot. Only confirmed native retirement can free it.
-    def revoke!(manager: nil, execution: nil)
+    def revoke!(manager: nil, task: nil, execution: nil)
       locked do |record|
-        if execution && !record
-          status = @auth.status(lease_id: execution.fetch("lease"))
-          refuse! unless status["state"] == "revoked" && %w[revoked already_invalid].include?(status.dig("cleanup", "result")) &&
-            status["assignment"] == execution["assignment"] && status["profile"] == @profile
+        claim = ownership
+        if claim
+          # Never re-enable a missing slot. Recover only the authority
+          # needed to revoke the exact lease and retire its executor.
+          refuse! if record && record.except("state") != claim.except("state") &&
+            !(record["state"] == "preparing" && claim.slice(*record.keys).except("state") == record.except("state"))
+          record = claim
+        end
+        if !record || (manager && record["manager"] != manager)
+          refuse! if execution || !task
+          # A commission may legitimately have no worker assignment.
+          # An orphan lease for this task is not such a commission.
+          @auth.status.each do |row|
+            refuse! if row["corrupt"]
+            next unless row["profile"] == @profile && row["task"] == task
+            refuse! unless confirmed?(row)
+          end
           next
         end
-        next if !record || (manager && record["manager"] != manager)
         refuse! unless record["issuer"] == @issuer && record["profile"] == @profile
         if execution
           refuse! unless execution["assignment"] == record["assignment"] && execution["lease"] == record["lease"] &&
@@ -152,12 +175,17 @@ module Ace::Overseer::Molecules
         end
         refuse! if record["lease"] && leases.none? { |row| row["id"] == record["lease"] }
         leases.each do |row|
+          refuse! unless row["principal"] == @principal && row["repos"] == @repos
           result = @auth.revoke(lease_id: row.fetch("id"))
-          refuse! unless %i[revoked already_invalid].include?(result) &&
-            @auth.status(lease_id: row["id"])["state"] == "revoked" && !File.exist?(credential(row["id"]))
+          status = @auth.status(lease_id: row["id"])
+          refuse! unless result == :revoked && confirmed?(status)
+          refuse! if record["lease"] == row["id"] && status.dig("cleanup", "result") != "revoked"
         end
         if execution || !record["lease"]
+          idle_lifetime!(record)
+          yield if block_given?
           File.unlink(@slot)
+          File.unlink(@claim) if claim
           nil
         else
           write(@slot, record.merge("state" => "revoked"))
@@ -167,6 +195,57 @@ module Ace::Overseer::Molecules
     end
 
     private
+
+    # A missing route and a clean Auth store alone cannot attest to a
+    # native exit. Correlate any allocated worker with its host receipt.
+    def verify_idle!(manager)
+      Array(manager.subtasks).each do |step|
+        role = step.metadata["role"]
+        next unless ROLES.include?(role) && step.metadata["assignment"]
+        root = manager.metadata.fetch("worktree")
+        path = File.join(root, Ace::Coworker::Organisms::StartConfigWriter::PREPARE_DIR, "#{role}.yml")
+        refuse! unless File.dirname(root) == File.join(@root, ".ace-wt") && File.realpath(path) == path &&
+          File.file?(path) && File.stat(path).nlink == 1
+        document = YAML.safe_load_file(path, permitted_classes: [Date, Time], aliases: false)
+        refuse! unless document.values_at("assignment", "role", "task") ==
+          [step.metadata["assignment"], role, manager.metadata.fetch("project_task")]
+        next unless document.key?("execution")
+        receipt = document.fetch("execution")
+        refuse! unless receipt.values_at("assignment", "role", "state") == [step.metadata["assignment"], role, "retired"]
+        if receipt["lease"]
+          row = @auth.status(lease_id: receipt["lease"])
+          refuse! unless confirmed?(row) && row["assignment"] == receipt["assignment"] && row["profile"] == @profile
+        end
+      end
+      nil
+    rescue StandardError
+      refuse!
+    end
+
+    # The directory lock serializes host changes. This second lock is
+    # held by the live namespace independently of Herdr and Auth.
+    def idle_lifetime!(record)
+      flags = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+      flags |= File::CREAT unless record
+      File.open(File.join(@dir, "worker.lock"), flags, 0o600) do |file|
+        stat = file.stat
+        identity = "#{stat.dev}:#{stat.ino}"
+        refuse! unless stat.file? && stat.nlink == 1 && stat.uid == Process.uid &&
+          (stat.mode & 0o777) == 0o600 && (!record || record["lifetime"] == identity) &&
+          file.flock(File::LOCK_EX | File::LOCK_NB)
+        identity
+      end
+    end
+
+    def ownership
+      refuse! if File.symlink?(@claim)
+      read(@claim) if File.exist?(@claim)
+    end
+
+    def confirmed?(row)
+      row["state"] == "revoked" && %w[revoked not-issued].include?(row.dig("cleanup", "result")) &&
+        !File.exist?(credential(row.fetch("id")))
+    end
 
     def locked
       File.open(@dir, File::RDONLY | File::NOFOLLOW) do |directory|

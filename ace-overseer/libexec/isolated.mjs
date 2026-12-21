@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import http from 'node:http'
 import path from 'node:path'
-import {spawn} from 'node:child_process'
+import {spawn,spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {managerFlags,managerServer} from './manager.mjs'
 import {relay} from './routes.mjs'
@@ -133,6 +133,19 @@ function leasedToken(policy) {
   } finally { fs.closeSync(fd) }
 }
 
+export function workerRelay(config, policy, keys, transport) {
+  const current = () => {
+    if (policy.lease && (createHash('sha256').update(JSON.stringify(read(config.policy))).digest('hex') !== config.digest ||
+        leasedToken(policy) !== keys.forge)) fail()
+  }
+  return (req,res) => {
+    try {
+      current()
+      relay(policy, keys, req, res, transport, current)
+    } catch { res.writeHead(403); res.end() }
+  }
+}
+
 async function start() {
   const config = read(dir + '/launch.json')
   const {root, role, runtime, gems, project} = config
@@ -146,7 +159,7 @@ async function start() {
     if (typeof key !== 'string' || !/^[a-zA-Z0-9._~-]{12,}$/.test(key)) fail()
     const current = await managerServer(dir,config,policy,key,read)
     const ops = http.createServer((req,res)=>{
-      try { current(); relay(policy,{model:key,forge:'unused-manager-route'},req,res) }
+      try { current(); relay(policy,{model:key,forge:'unused-manager-route'},req,res,undefined,current) }
       catch { res.writeHead(403); res.end() }
     })
     const expected = reserveSession(root)
@@ -191,13 +204,7 @@ async function start() {
         JSON.stringify(read(previous + '/launch.json')) !== JSON.stringify(config)) fail()
   }
   if (!Number.isSafeInteger(policy.expires_at) || policy.expires_at <= Date.now() / 1000) fail()
-  const ops = http.createServer((req,res) => {
-    try {
-      if (policy.lease && (createHash('sha256').update(JSON.stringify(read(config.policy))).digest('hex') !== config.digest ||
-          leasedToken(policy) !== keys.forge)) fail()
-      relay(policy, keys, req, res)
-    } catch { res.writeHead(403); res.end() }
-  })
+  const ops = http.createServer(workerRelay(config,policy,keys))
   if (!args.includes('--session')) args.unshift('--session',reserveSession(root))
   const expected = args[args.indexOf('--session')+1]
   verifyHeader(expected)
@@ -245,14 +252,28 @@ async function start() {
     '--ro-bind',import.meta.dirname + '/git-remote-https','/run/git/git-remote-https',
     '--ro-bind',import.meta.dirname + '/inside.mjs','/run/inside.mjs',
     '--chdir',root,'--',runtime.node,'/run/inside.mjs',runtime.pi,...args)
-  launch(flags)
+  if (!policy.lease) return launch(flags)
+  // The host descriptor never enters Pi. Bubblewrap keeps its lock
+  // until the sandbox exits, including after a lost Herdr receipt.
+  const file = path.dirname(config.policy)+'/worker.lock'
+  const fd = fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK)
+  try {
+    const stat = fs.fstatSync(fd,{bigint:true})
+    if (!stat.isFile() || stat.nlink !== 1n || policy.lifetime !== stat.dev+':'+stat.ino ||
+        spawnSync('/usr/bin/flock',['-xn','3'],{stdio:['ignore','ignore','ignore',fd],env:{}}).status !== 0 ||
+        createHash('sha256').update(JSON.stringify(read(config.policy))).digest('hex') !== config.digest ||
+        leasedToken(policy) !== keys.forge || policy.expires_at <= Date.now()/1000) fail()
+    launch(['--sync-fd','3',...flags],['inherit','inherit','inherit',fd])
+  } finally { fs.closeSync(fd) }
 }
 
-function launch(flags) {
-  const child = spawn('/usr/bin/bwrap',flags,{stdio:'inherit',env:{}})
+function launch(flags,stdio='inherit') {
+  const child = spawn('/usr/bin/bwrap',flags,{stdio,env:{}})
   child.once('error', () => process.exit(1))
   child.once('exit', code => process.exit(code ?? 1))
 }
 
-process.on('uncaughtException', () => process.exit(1))
-start().catch(() => { console.error('Managed session isolation unavailable'); process.exit(1) })
+if (import.meta.main) {
+  process.on('uncaughtException', () => process.exit(1))
+  start().catch(() => { console.error('Managed session isolation unavailable'); process.exit(1) })
+}

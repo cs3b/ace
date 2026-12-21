@@ -86,3 +86,31 @@ for (const text of ['safe',keys.model]) {
   const ordinary = JSON.stringify({value:text}).replace('synthetic','\\u0073ynthetic')
   assert.deepEqual(await exchange(200,[ordinary],'application/json'),[403,undefined])
 }
+
+// The client can finish a previously opened request after cancellation.
+import fs from 'node:fs'
+import os from 'node:os'
+import {createHash} from 'node:crypto'
+import {workerRelay} from '../../../libexec/isolated.mjs'
+const dir = fs.mkdtempSync(os.tmpdir()+'/lease-upload-')
+try {
+  const credential = dir+'/credential'
+  const policy = {...worker, commission:'worker',lease:'lease-1',credential,state:'active'}
+  const config = {policy:dir+'/worker.json',digest:createHash('sha256').update(JSON.stringify(policy)).digest('hex')}
+  for (const change of ['none','slot','credential']) {
+    fs.rmSync(credential,{force:true})
+    fs.writeFileSync(credential,keys.forge,{mode:0o400})
+    fs.writeFileSync(config.policy,JSON.stringify(policy),{mode:0o600})
+    let calls = 0
+    const handle = workerRelay(config,policy,keys,()=>{calls++; throw Error('offline')})
+    const request = Object.assign(new EventEmitter(), {method:'POST',url:api})
+    const response = {writeHead(status){this.status=status},end(){}}
+    handle(request,response)
+    request.emit('data',Buffer.from(JSON.stringify({head:'builder:candidate',base:'main',title:'work'})))
+    if (change==='slot') fs.writeFileSync(config.policy,JSON.stringify({...policy,state:'revoking'}))
+    if (change==='credential') fs.unlinkSync(credential)
+    request.emit('end')
+    assert.equal(calls,change==='none' ? 1 : 0)
+    assert.equal(response.status,403)
+  }
+} finally { fs.rmSync(dir,{recursive:true}) }

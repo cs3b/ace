@@ -46,7 +46,7 @@ class WorkerLeaseTest < AceOverseerTestCase
       "expires_at" => Time.now.to_i + 3600, "worker_lease" => {"profile" => "ordinary", "repo" => "org/project",
         "fork" => "builder/project", "base" => "main", "origin" => "https://forge.invalid", "account" => "builder"}}
     profile = {"provider" => "forgejo", "roles" => ["worker"], "principals" => [Etc.getpwuid.name],
-      "issuer" => {"url" => "https://forge.invalid", "account" => "builder", "password_file" => File.join(@base, "issuer")}, "scopes" => ["write:repository"],
+      "issuer" => {"url" => "https://forge.invalid", "account" => "builder", "admin_username" => "synthetic", "password_file" => File.join(@base, "issuer")}, "scopes" => ["write:repository"],
       "repos" => %w[org/project builder/project], "ttl_minutes" => 5}
     verified = {"auth" => {"profiles" => {"ordinary" => profile}, "leases_dir" => File.join(@base, "leases"),
       "credentials_dir" => File.join(@base, "credentials")}}
@@ -168,6 +168,96 @@ class WorkerLeaseTest < AceOverseerTestCase
       assert_equal 1, @issuer.issued.size
       File.unlink(slot["credential"])
       assert_raises(Ace::Overseer::Error) { worker.activate!(*first) }
+    end
+  end
+
+  def test_missing_slot_cannot_confirm_cancellation_until_both_owners_settle
+    first = work("666")
+    second = work("667")
+    Auth::Providers.stub(:resolve, @issuer) do
+      worker.cancel!(second.first) # no assignment
+      id = worker.activate!(*first)
+      worker.cancel!(second.first) # unrelated manager
+      assert @auth.status(lease_id: id)["live"]
+      File.unlink(@slot)
+      launcher = Object.new
+      launcher.define_singleton_method(:retire) { |**| nil }
+      Ace::Overseer::Molecules::CoworkerLauncher.stub(:new, launcher) do
+        assert_raises(Ace::Overseer::Error) { worker.cancel!(first.first) }
+      end
+      assert_equal "revoked", @auth.status(lease_id: id)["state"]
+      assert_equal 1, @issuer.revoked.size
+      assert_raises(Ace::Overseer::Error) { worker.activate!(*second) }
+      File.unlink(@slot)
+      assert_raises(Ace::Overseer::Error) { worker.activate!(*second) }
+    end
+  end
+
+  def test_lost_retirement_receipt_blocks_recycle_even_after_provider_cleanup
+    first = work("901")
+    second = work("902")
+    Auth::Providers.stub(:resolve, @issuer) do
+      id = worker.activate!(*first)
+      execution = {"assignment" => first[1].assignment, "role" => "worker", "state" => "retiring", "lease" => id}
+      assert_raises(Ace::Overseer::Error) { worker.revoke!(execution: execution) { raise IOError } }
+      assert_equal "revoked", @auth.status(lease_id: id)["state"]
+      assert_raises(Ace::Overseer::Error) { worker.activate!(*second) }
+      File.unlink(@slot)
+      worker.revoke!(execution: execution)
+      assert_equal 1, @issuer.revoked.size
+      refute File.exist?(@slot)
+      manager = first.first
+      manager.subtasks = [Ace::Task::Models::Task.new(metadata: execution)]
+      path = File.join(first.last, ".ace-local/coworker/prepare/worker.yml")
+      FileUtils.mkdir_p(File.dirname(path))
+      document = {"assignment" => first[1].assignment, "role" => "worker", "task" => first[1].task,
+        "execution" => execution}
+      File.write(path, YAML.dump(document))
+      assert_raises(Ace::Overseer::Error) { worker.cancel!(manager) }
+      execution["state"] = "retired"
+      File.write(path, YAML.dump(document))
+      assert_nil worker.cancel!(manager)
+    end
+  end
+
+  def test_actual_provider_redirect_cannot_free_the_role
+    first = work("777")
+    second = work("778")
+    id = Auth::Providers.stub(:resolve, @issuer) { worker.activate!(*first) }
+    profile = @auth.config.dig("profiles", "ordinary")
+    File.write(profile.dig("issuer", "password_file"), "synthetic-only")
+    capture = ->(_argv) { ["302", "", Struct.new(:success?, :exitstatus).new(true, 0)] }
+    provider = Auth::Plugins::ForgejoProvider.new(capture: capture)
+    execution = {"assignment" => first[1].assignment, "role" => "worker", "state" => "retiring", "lease" => id}
+    Auth::Providers.stub(:resolve, provider) do
+      assert_raises(Ace::Overseer::Error) { worker.revoke!(execution: execution) }
+    end
+    assert_equal "revoke-pending", @auth.status(lease_id: id)["state"]
+    assert_equal "revoking", slot["state"]
+    assert File.file?(slot.fetch("credential"))
+    Auth::Providers.stub(:resolve, @issuer) do
+      assert_raises(Ace::Overseer::Error) { worker.activate!(*second) }
+    end
+    assert_equal 1, @issuer.issued.size
+  end
+
+  def test_reconciled_remote_expiry_does_not_release_a_live_sandbox
+    first = work("913")
+    second = work("914")
+    Auth::Providers.stub(:resolve, @issuer) do
+      id = worker.activate!(*first)
+      execution = {"assignment" => first[1].assignment, "role" => "worker", "state" => "retiring", "lease" => id}
+      File.open(File.join(File.dirname(@slot), "worker.lock")) do |file|
+        file.flock(File::LOCK_EX)
+        Time.stub(:now, Time.at(slot.fetch("expires_at") + 1)) { @auth.reconcile }
+        assert_equal "revoked", @auth.status(lease_id: id)["state"]
+        assert_raises(Ace::Overseer::Error) { worker.activate!(*second) }
+        assert_raises(Ace::Overseer::Error) { worker.revoke!(execution: execution) { flunk } }
+        assert_equal "revoking", slot["state"]
+      end
+      worker.revoke!(execution: execution)
+      refute File.exist?(@slot)
+      refute_equal id, worker.activate!(*second)
     end
   end
 

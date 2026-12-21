@@ -84,10 +84,24 @@ The installed Auth service reconciles uncertain issuance before a new
 request. The slot stores a credential reference. Only the supervisor
 opens the 0400 handoff and checks the slot and token on every request.
 Changing the slot, deleting the handoff or reaching the local deadline
-stops new relay operations. An expired or missing live lease cannot
-silently renew an executor.
+stops new relay operations. The supervisor rechecks authority after
+request body collection, immediately before dispatch. A request already
+sent upstream cannot be recalled. Expiry and Auth reconciliation do
+not end local execution or free the role. An expired or missing live
+lease cannot silently renew an executor.
 
-Report retirement verifies native pane closure and remote revocation.
+The supervisor requires /usr/bin/flock and Bubblewrap --sync-fd. A
+private worker.lock descriptor stays locked throughout the sandbox
+lifetime. Keep it and worker-owner.json in the protected role directory.
+The latter preserves ownership if the routing file disappears. Missing
+or inconsistent evidence blocks reuse. Never activate this version
+against a previous untracked worker. Retire old workers first.
+
+Report retirement verifies native pane closure, release of the sandbox
+lock and remote revocation before freeing the role. The Forgejo provider
+requires an empty HTTP 204 on DELETE. A 404 can hide an issuer refusal
+or a pending issue. It cannot resolve a lost DELETE, even for a known
+lease. Preserve uncertain state until the host confirms cleanup.
 Authenticated owner revocation disables new requests first and then
 retires the exact executor. Reconcile an unknown terminal, orphan
 receipt, missing slot, expired policy, damaged ledger, changed issuer
