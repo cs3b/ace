@@ -57,3 +57,27 @@ inherited bundle setup and selects its runtime dependency explicitly.
 
 This is source evidence. Independent review, installation, real terminal
 routing, and an unattended mixed-backlog replay remain outstanding.
+
+## Reverse delivery after manager handoff
+
+The first change f1e4e29ce did not recognize a late terminal copy
+after an Eyes turn. The failing adapter regression reproduced this
+after merging 929662172. The adapter now reserves visible receipt
+identities during submission and records only confirmed, successfully
+settled turns. A matching input waits for that result. A stale batch
+can be rejected and recalculated. No receipt acknowledges the event.
+
+The serial Pi SDK run used the command above with
+`--test-concurrency=1`. All seven cases passed. The reverse-order
+test pauses the assistant response and checks actual preflight outcomes
+before counting calls, because an SDK prompt can return before dispatch.
+
+| First route | Initial calls | Extra calls on repeats | Changed revision | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Terminal first, then three observations | 1 | 0 | 1 | 2 |
+| Eyes first, then busy and late terminal replays | 1 | 0 | 1 | 2 |
+
+The explicit Wake, Overseer session and HITL selections passed 24, 16
+and 18 tests respectively. All provider calls used the offline fixture.
+The [delivery contract](../../ace-wake/README.md#hitl-delivery-to-pi-managers)
+describes the retry boundaries and the outstanding rollout requirements.

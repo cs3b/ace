@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Avoid a second model turn after Pi consumes and successfully handles an opted-in HITL terminal notification. Exact matches stay pending without using the Eyes wake budget.
+- Suppress duplicate opted-in HITL terminal and Eyes prompts in either delivery order after successful Pi settlement. Keep pending events and wake limits intact.
 
 ## [0.6.0] - 2026-11-17
 

@@ -133,19 +133,29 @@ for other consumers. Roll out the receiving side before enabling the
 sender. Keep the panel address and the HITL event path consistent
 between sender and observer. Other adapters keep the original message.
 
-For a non-secret report or question the terminal envelope binds the
-canonical HITL key and semantic revision. Pi removes the envelope before
-sending the message to the model. After consuming that exact text and
-finishing the turn successfully, Pi returns a digest with its existing
-delivery settlement. The actor owner compares this with the observer's
-digest of the current identity and rendered text. It can match a row
-already observed while busy or a later observation. Each target retains
-up to 32 unmatched receipts for one hour. Unmatched, expired or missing
-evidence permits a normal wake.
+For a non-secret report or question the envelope binds the canonical
+HITL key and revision. Pi removes the envelope before submission. The
+adapter matches a digest of the identity and rendered text against the
+same observer projection. A successful turn in either order prevents
+another prompt for that receipt on the same actor and Pi session.
 
-The matched revision stays pending for the owner. This delivery consumes
-no Eyes wake allowance, grants no authority to acknowledge by reference
-and does not accept a report. A changed revision or a new target can
-still wake. Input delivered before a failed or aborted turn stays
-eligible. This handles terminal-first delivery. It cannot retract a
-model request already started by Eyes.
+- Terminal first. Only the exact consumed body can establish delivery.
+  A later observation leaves the row pending without spending a wake.
+- Eyes first. Only visible rows in the confirmed digest establish
+  delivery. Pi handles a subsequent matching terminal input locally.
+- If the two overlap, a terminal copy waits for the matching turn to
+  settle. A stale runner batch is rejected as a whole so the next
+  observation can retry the outstanding rows within the normal budget.
+  Attempts already issued count against the budget, even on rejection.
+
+A receipt requires a completed assistant response and successful
+non-aborted settlement. It never acknowledges a business event or
+grants new permission to acknowledge by reference. Existing Eyes
+presentation and uncertain-delivery recovery rules still apply.
+
+The target stores up to 32 successful receipts for one hour. In-process
+reservations expire after 130 seconds to permit recovery if a turn
+never settles. An expired reservation, failed lookup, interrupted
+process, changed text or revision, other target or mixed runtime can
+allow another call. This is bounded duplicate suppression. It cannot
+cancel calls already running or ensure exactly-once external actions.

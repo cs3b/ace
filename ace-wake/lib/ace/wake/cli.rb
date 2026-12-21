@@ -20,7 +20,7 @@ module Ace
           eyes process-reports | ack ID --revision TOKEN | deadline NAME REVISION EPOCH_MS
           eyes cancel NAME | resume --quota-verified | retire
           delivery ready [--pid PID] | active | busy | suspend | settle [PI_RECEIPT ...] | confirm ID | reject ID | uncertain | detach
-          delivery drain | quota --message TEXT
+          delivery drain | quota --message TEXT | receipt PI_RECEIPT ...
           state import (legacy wake snapshot on stdin, only into an empty actor)
         Options: --actor NAME (default self), --target NAME (default terminal), --json,
           --present (record this target's model-visible status), --defer-confirm,
@@ -89,7 +89,7 @@ module Ace
 
       def execute(store, args, options, input)
         readonly = !options[:present] && !options[:command_string] &&
-          (args == ["status"] || args[0..1] == ["eyes", "status"] ||
+          (args == ["status"] || args[0..1] == ["eyes", "status"] || args[0..1] == ["delivery", "receipt"] ||
             [%w[loop list], %w[watch list]].include?(args))
         operation = lambda do |snapshot|
           request = {actor: store.actor, cwd: store.cwd, path: store.path,

@@ -61,7 +61,6 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
     consumeTerminal: receipt => {
       if (target.status !== "accepted" || !Object.hasOwn(target.terminal ?? {}, receipt)) return false;
       const expires = target.terminal[receipt];
-      delete target.terminal[receipt];
       return expires > now();
     },
     deliver: async (batch) => {
@@ -74,7 +73,11 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
       target.status = "waiting";
       target.attempt = { id, revisions: batch.map(([key, value]) => [key, value.revision]), shown };
       save();
-      events.push({ id, kind: "eyes", text: cliText(text) });
+      // Only visible rows can prove that Pi received an event. Omitted
+      // entries stay eligible for their full direct HITL prompt.
+      const receipts = shown.map(({ key }) => eyes.s.pending[key].terminalReceipt).filter(Boolean);
+      events.push({ id, kind: "eyes", text: cliText(text),
+        ...(o.target.startsWith("pi:") && receipts.length ? { receipts } : {}) });
       return true;
     },
   });
@@ -323,14 +326,20 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
         case "reject":
           arity(3); if (target.attempt?.id !== args[2]) throw new Error("Rejection does not match the outstanding attempt");
           releaseAttempt(); persist(); break;
-        case "settle":
-          if (args.length > 2) {
-            const receipts = args.slice(2);
-            if (!o.target.startsWith("pi:") || receipts.length > 32 ||
-                !receipts.every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)))
-              throw new Error("Invalid terminal settlement");
+        case "receipt":
+        case "settle": {
+          const receipts = args.slice(2);
+          if (receipts.length > 0 && (!o.target.startsWith("pi:") || receipts.length > 32 ||
+              !receipts.every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value))))
+            throw new Error("Invalid terminal settlement");
+          if (args[1] === "receipt") {
+            if (!receipts.length) throw new Error("Receipt required");
+            text = receipts.some(value => target.terminal?.[value] > now()) ? "settled" : "unknown";
+            break;
+          }
+          if (receipts.length) {
             // Direct delivery can finish before the first observation. Keep
-            // bounded receipts with this target until an exact match arrives.
+            // bounded, successful presentations for late replays in either order.
             target.terminal = Object.fromEntries([...pairs(target.terminal).filter(([, expires]) => expires > now()),
               ...receipts.map(receipt => [receipt, now() + 3600000])].slice(-32));
           }
@@ -342,6 +351,7 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
             }
           }
           persist(); break;
+        }
         case "drain": arity(2); drainNotifications(); break;
         case "quota": arity(2); eyes.quota(o.message); persist(); break;
         case "detach": arity(2); delete state.targets[o.target]; checkpoint(state); break;

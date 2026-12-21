@@ -29,7 +29,7 @@ export function wakeCommand(argv, actor, eyes, session) {
       return {argv:[...prefix,'delivery','ready','--pid',String(process.pid)]}
     }
     if (args.length === 2 && ['ready','active','busy','settle','suspend','uncertain'].includes(action)) return {argv:[...prefix,...args]}
-    if (action === 'settle' && args.length <= 34 && !prefix.includes('--present') &&
+    if (['settle','receipt'].includes(action) && args.length > 2 && args.length <= 34 && !prefix.includes('--present') &&
         args.slice(2).every(receipt => /^[0-9a-f]{64}$/.test(receipt))) return {argv:[...prefix,...args]}
     if (args.length === 3 && ['confirm','reject'].includes(action) && id(value)) return {argv:[...prefix,...args]}
     if (args.length === 4 && action === 'quota' && value === '--message') {
@@ -58,7 +58,12 @@ export function operation(request) {
 function projection(row, watch) {
   if (!watch) return row
   if (row.schema !== 'ace.watch.result/v1') refuse()
-  const events = (row.events ?? []).map(({id,kind,text}) => ({id,kind,text}))
+  const events = (row.events ?? []).map(({id,kind,text,receipts}) => {
+    if (receipts === undefined) return {id,kind,text}
+    if (kind !== 'eyes' || !Array.isArray(receipts) || receipts.length > 20 ||
+        !receipts.every(value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value))) refuse()
+    return {id,kind,text,receipts}
+  })
   const sources = Object.fromEntries(Object.entries(row.sources ?? {}).map(([key,value])=>[key,{status:value.status}]))
   return {schema:row.schema,binding:row.binding,state_path:row.state_path,text:row.text,
     events,sources,processing:row.processing,summary:row.summary}

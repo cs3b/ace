@@ -235,3 +235,98 @@ it("unconsumed input, forged body, invalid or expired settlement leaves notifica
     assert.equal((await h.f.call(["eyes","observe"],h.target)).events.length,1);
   }
 });
+
+async function startEyesTurn(h, rows) {
+  h.f.events = rows;
+  const result = await h.f.call(["eyes","observe"],h.target);
+  await h.frame(result);
+  assert.equal(h.sends.length,1);
+  await h.emit("agent_start");
+  await h.emit("message_start",{message:{role:"user",content:h.sends[0].text}});
+}
+
+async function finishTurn(h, stopReason = "stop", aborted = false) {
+  await h.emit("message_end",{message:{role:"assistant",stopReason}});
+  await h.emit("agent_settled",{aborted});
+}
+
+it("a late terminal replay of a successful Eyes presentation is handled without submitting a Pi prompt",async t=>{
+  const h = await host(t); await h.f.start();
+  const first = report();
+  await startEyesTurn(h,[first.row]); await finishTurn(h);
+  for (const replay of [false,true]) {
+    if (replay) await h.emit("session_tree");
+    assert.deepEqual(await h.emit("input",{source:"interactive",text:first.wire}), {action:"handled"});
+  }
+  assert.equal(h.f.state.eyes.pending[first.row.key].revision,first.row.revision);
+  assert.deepEqual(h.f.state.eyes.acknowledged,{});
+  assert.equal((await h.emit("input",{source:"interactive",text:report("c").wire})).action,"transform");
+});
+
+it("in-flight terminal duplicates await actual success and remain eligible on error or abort",async t=>{
+  for (const [stop,aborted] of [["stop",false],["error",false],["stop",true]]) {
+    const h = await host(t); await h.f.start();
+    const first = report();
+    await startEyesTurn(h,[first.row]);
+    let finished = false;
+    const input = h.emit("input",{source:"interactive",text:first.wire}).then(value=>{finished=true;return value;});
+    await h.flush();
+    const premature = finished;
+    await finishTurn(h,stop,aborted);
+    assert.equal(premature,false);
+    assert.equal((await input).action, stop==="stop" && !aborted ? "handled" : "transform");
+    assert.deepEqual(h.f.state.eyes.acknowledged,{});
+  }
+});
+
+it("omitted Eyes rows and changed terminal content never count as a successful presentation",async t=>{
+  const h = await host(t); await h.f.start();
+  const rows = [..."abcdef012345"].map(k=>report("b",k));
+  await startEyesTurn(h,rows.map(value=>value.row)); await finishTurn(h);
+  const presented = new Map(h.f.state.targets[h.target.target].presented);
+  const hidden = rows.find(r=>!presented.has(r.row.key));
+  assert.ok(hidden);
+  assert.equal((await h.emit("input",{source:"interactive",text:hidden.wire})).action,"transform");
+  assert.equal((await h.emit("input",{source:"interactive",text:rows[0].wire + " Extra"})).action,"transform");
+});
+
+it("a stale Eyes frame cannot repeat a direct turn or hide its unrelated backlog",async t=>{
+  const h = await host(t); await h.f.start();
+  const first = report(), other = report("b","d");
+  h.f.events = [first.row,other.row];
+  const frame = await h.f.call(["eyes","observe"],h.target);
+  await terminalTurn(h,first.wire);
+  await h.frame(frame);
+  assert.equal(h.sends.length,0);
+  const retry = await h.f.call(["eyes","observe"],h.target);
+  assert.deepEqual(retry.events[0].receipts,[other.row.terminal_receipt]);
+  assert.deepEqual(h.f.state.eyes.acknowledged,{});
+});
+
+it("another terminal copy waits for consumption and a successful settlement",async t=>{
+  const h = await host(t); await h.f.start();
+  const first = report(), input = {source:"interactive",text:first.wire};
+  assert.equal((await h.emit("input",input)).action,"transform");
+  const duplicate = h.emit("input",input);
+  await h.emit("agent_start");
+  await h.emit("message_start",{message:{role:"user",content:first.text}});
+  await finishTurn(h);
+  assert.equal((await duplicate).action,"handled");
+  assert.equal((await h.emit("input",input)).action,"handled");
+  assert.deepEqual(h.f.state.eyes.acknowledged,{});
+});
+
+it("a refused or uncertain Eyes send cannot suppress terminal recovery",async t=>{
+  for (const mode of ["reject","uncertain"]) {
+    const h = await host(t); await h.f.start();
+    const first = report();
+    h.f.events = [first.row];
+    Object.defineProperty(h,"reject",{get(){
+      if (mode==="uncertain") throw new Error("transport lost");
+      return true;
+    }});
+    await h.frame(await h.f.call(["eyes","observe"],h.target));
+    assert.equal((await h.emit("input",{source:"interactive",text:first.wire})).action,"transform");
+    assert.deepEqual(h.f.state.eyes.acknowledged,{});
+  }
+});
