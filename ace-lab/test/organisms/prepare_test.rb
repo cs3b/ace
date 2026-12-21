@@ -1,9 +1,16 @@
 # frozen_string_literal: true
 
 require_relative "../test_helper"
+require_relative "../support/auto_toolchain"
 
 module Organisms
+  # Prepare composes the gemset and extension provisioners, whose
+  # installed-mode posture (root-controlled runtimes and projections) the
+  # lab installer exercises under its own account; these tests converge a
+  # fixture account's directories on the project-bundle (auto) branch.
   class PrepareTest < Minitest::Test
+    include AutoToolchain
+
     def self_entry(username, dir = "/home/#{username}")
       FakeEntry.new(name: username, uid: Process.uid, gid: Process.gid, dir: dir)
     end
