@@ -12,6 +12,20 @@ module Forgejo
       Ace::Git::Forgejo::HttpClient.new(server: SERVER, timeout: 5, runner: runner)
     end
 
+    def test_managed_transport_has_no_login_and_cannot_capture_receiver_tokens
+      client = build_client(nil)
+      client.define_singleton_method(:isolated_transport?) { true }
+      connection = client.send(:connection, :post)
+      assert_equal "http://127.0.0.1:19081/", connection.url_prefix.to_s
+      refute connection.headers.key?("Authorization")
+
+      receiver = Ace::Git::Forgejo::HttpClient.new(server: SERVER, timeout: 5, token: "fixture")
+      receiver.define_singleton_method(:isolated_transport?) { true }
+      direct = receiver.send(:connection, :post)
+      assert_equal "https://forge.example.com/", direct.url_prefix.to_s
+      assert_equal "token fixture", direct.headers["Authorization"]
+    end
+
     def test_request_keeps_the_shared_taxonomy
       client = build_client(route(status: 409, body: {"message" => "conflict"}.to_json))
       assert_raises(Ace::Git::ProviderIdentityMismatchError) { client.request(:post, "labels", body: {}) }

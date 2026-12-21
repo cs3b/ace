@@ -1,0 +1,142 @@
+import {createHash} from 'node:crypto'
+import fs from 'node:fs'
+import net from 'node:net'
+import http from 'node:http'
+import path from 'node:path'
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {relay} from './routes.mjs'
+
+const env = process.env
+const dir = env.PI_CODING_AGENT_DIR
+const fail = () => { throw new Error('managed session refused') }
+function read(file) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+  try {
+    const stat = fs.fstatSync(fd)
+    if (!stat.isFile() || stat.size > 65536 || (stat.mode & 0o777) !== 0o600 ||
+        ![0, process.getuid()].includes(stat.uid)) fail()
+    return JSON.parse(fs.readFileSync(fd))
+  } finally { fs.closeSync(fd) }
+}
+
+function report(client, sessions) {
+  let data = ''
+  client.on('error', () => client.destroy())
+  client.setTimeout(3000, () => client.destroy())
+  client.on('data', chunk => {
+    data += chunk
+    if (data.length > 8192) return client.destroy()
+    if (!data.includes('\n')) return
+    client.pause()
+    try {
+      const {method, id, params:p} = JSON.parse(data)
+      if (!['pane.report_agent','pane.report_agent_session'].includes(method) ||
+          p.pane_id !== env.HERDR_PANE_ID || p.agent !== 'pi' || p.source !== 'herdr:pi' ||
+          !Number.isSafeInteger(p.seq) || !/^herdr:pi:[a-z0-9:]+$/.test(id)) fail()
+      const params = {pane_id: p.pane_id, source: p.source, agent: 'pi', seq:p.seq}
+      if (method === 'pane.report_agent') {
+        if (!['working','blocked','idle'].includes(p.state)) fail()
+        params.state = p.state
+      }
+      if (p.agent_session_path) {
+        const file = p.agent_session_path
+        if (typeof file !== 'string' || path.resolve(file) !== file || !file.startsWith(sessions + '/') ||
+            !/_[0-9a-f-]{36}\.jsonl$/.test(file)) fail()
+        params.agent_session_path = file
+      } else if (typeof p.agent_session_id === 'string' && /^[a-f0-9-]{36}$/.test(p.agent_session_id)) {
+        params.agent_session_id = p.agent_session_id
+      } else if (method === 'pane.report_agent_session') fail()
+      const socket = net.connect(env.HERDR_SOCKET_PATH)
+      socket.on('error', () => client.destroy())
+      socket.setTimeout(2000, () => socket.destroy())
+      socket.write(JSON.stringify({id,method,params}) + '\n')
+      let reply = ''
+      socket.on('data', part => {
+        reply += part
+        if (reply.length > 65536) return socket.destroy()
+        if (!reply.includes('\n')) return
+        socket.destroy()
+        try {
+          const answer = JSON.parse(reply)
+          if (answer.id !== id || !answer.result || answer.error) fail()
+          client.end(JSON.stringify({id,result:true}) + '\n')
+        } catch { client.destroy() }
+      })
+    } catch { client.destroy() }
+  })
+}
+
+async function start() {
+  const config = read(dir + '/launch.json')
+  const {root, role, runtime, gems, project} = config
+  const policy = read(config.policy)
+  if (createHash('sha256').update(JSON.stringify(policy)).digest('hex') !== config.digest) fail()
+  if (policy.role !== role || policy.worktree !== root || process.cwd() !== root ||
+      !env.HERDR_PANE_ID || !env.HERDR_SOCKET_PATH || env.HERDR_ENV !== '1') fail()
+  const exposed = [root, policy.git, gems, '/usr', ...runtime.path]
+  for (const source of [config.policy, runtime.credentials, dir]) {
+    const real = fs.realpathSync(source)
+    if (exposed.some(base => real === base || real.startsWith(base + '/'))) fail()
+  }
+  if ([root, policy.git].some(base => fs.realpathSync(base) !== base)) fail()
+  const prepare = root + '/.ace-local/coworker/prepare'
+  if (fs.realpathSync(prepare) !== prepare) fail()
+  const keys = {model:read(runtime.credentials).zai.key, forge:policy.token}
+  if (!Object.values(keys).every(k => typeof k === 'string' && /^[a-zA-Z0-9._~-]{12,}$/.test(k))) fail()
+  const args = process.argv.slice(2)
+  let sessions = dir + '/sessions'
+  if (args.includes('--session')) {
+    const transcript = args[args.indexOf('--session') + 1]
+    if (fs.realpathSync(transcript) !== transcript || !fs.statSync(transcript).isFile()) fail()
+    sessions = path.dirname(path.dirname(transcript))
+    const previous = path.dirname(sessions)
+    if (path.basename(sessions) !== 'sessions' || path.dirname(previous) !== path.dirname(dir) ||
+        !path.basename(previous).startsWith('ace-session-') ||
+        JSON.stringify(read(previous + '/launch.json')) !== JSON.stringify(config)) fail()
+  }
+  if (!Number.isSafeInteger(policy.expires_at) || policy.expires_at <= Date.now() / 1000) fail()
+  const ops = http.createServer((req,res) => relay(policy, keys, req, res))
+  const reports = net.createServer(client => report(client, sessions))
+  for (const [server, file] of [[ops,'operations'],[reports,'reports']]) {
+    server.listen(dir + '/' + file)
+    await once(server, 'listening')
+  }
+  const proxy = 'http://127.0.0.1:19081'
+  const inner = {
+    HOME:'/tmp/home', TERM:'xterm-256color', LANG:'C.UTF-8', PATH:[gems + '/bin',...runtime.path].join(':'),
+    ACE_TOOLCHAIN:'installed', GEM_HOME:gems, GEM_PATH:gems, PI_CODING_AGENT_DIR:dir,
+    HERDR_ENV:'1', HERDR_PANE_ID:env.HERDR_PANE_ID, HERDR_SOCKET_PATH:'/run/reports',
+    GIT_TERMINAL_PROMPT:'0', GIT_CONFIG_NOSYSTEM:'1', GIT_CONFIG_COUNT:'1',
+    GIT_CONFIG_KEY_0:'url.' + proxy + '/.insteadOf', GIT_CONFIG_VALUE_0:policy.origin + '/',
+    ACE_FORGEJO_RELAY:policy.origin, XDG_DATA_HOME:'/tmp/home/data'
+  }
+  const flags = ['--unshare-all','--die-with-parent','--new-session','--cap-drop','ALL','--clearenv',
+    '--proc','/proc','--dev','/dev','--tmpfs','/tmp','--dir',inner.HOME]
+  for (const [key,value] of Object.entries(inner)) flags.push('--setenv',key,value)
+  for (const entry of ['/usr/bin','/usr/lib','/usr/share','/bin','/lib','/lib64','/usr/lib64',
+      '/usr/local/lib/node_modules/@earendil-works/pi-coding-agent',gems,...new Set(runtime.path.filter(p => !p.startsWith('/usr/') && p !== '/bin'))]) {
+    if (!fs.existsSync(entry) || entry === '/usr/local/bin') continue
+    if (fs.lstatSync(entry).isSymbolicLink()) flags.push('--symlink',fs.readlinkSync(entry),entry)
+    else flags.push('--ro-bind',entry,entry)
+  }
+  const tools = path.dirname(runtime.path[0]) + '/tools/fj'
+  if (fs.existsSync(tools)) flags.push('--ro-bind',tools,tools)
+  for (let i=0;i<args.length;i++) if (args[i] === '--extension') {
+    const ext = args[++i]
+    if (!ext.startsWith(path.dirname(runtime.path[0]) + '/pi-extensions/') || fs.realpathSync(ext) !== ext) fail()
+    flags.push('--ro-bind',path.dirname(ext),path.dirname(ext))
+  }
+  flags.push('--bind', root, root, '--bind', policy.git, project + '/.git',
+    '--ro-bind',prepare,prepare,
+    '--ro-bind',dir + '/public','/run/pi','--tmpfs',dir,'--bind',sessions,sessions,
+    '--ro-bind',dir + '/reports','/run/reports','--ro-bind',dir + '/operations','/run/operations',
+    '--ro-bind',import.meta.dirname + '/inside.mjs','/run/inside.mjs',
+    '--chdir',root,'--',runtime.node,'/run/inside.mjs',runtime.pi,...args)
+  const child = spawn('/usr/bin/bwrap',flags,{stdio:'inherit',env:{}})
+  child.once('error', () => process.exit(1))
+  child.once('exit', code => process.exit(code ?? 1))
+}
+
+process.on('uncaughtException', () => process.exit(1))
+start().catch(() => { console.error('Managed session isolation unavailable'); process.exit(1) })

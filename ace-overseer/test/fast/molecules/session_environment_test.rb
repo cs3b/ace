@@ -2,6 +2,7 @@
 require_relative "../../test_helper"
 require "ace/overseer/molecules/session_environment"
 require "open3"
+require "socket"
 require "rbconfig"
 
 class SessionEnvironmentTest < AceOverseerTestCase
@@ -43,39 +44,191 @@ class SessionEnvironmentTest < AceOverseerTestCase
     File.chmod(0o600, path)
   end
 
-  def test_installed_child_receives_only_selected_credentials_and_runtime
-    file_path = nil
-    environment.with_environment(root: "/lab/ace/.ace-wt/task", role: "worker") do |file, directory, args|
+  def prepare_managed(role)
+    @project = File.join(@root, "project")
+    @work = File.join(@project, ".ace-wt/task")
+    @git = File.join(@root, "private-git")
+    FileUtils.mkdir_p(File.join(@work, ".ace-local/coworker/prepare"))
+    FileUtils.mkdir_p(@git)
+    @document["projects"][0].merge!("path" => @project,
+      "environment_files" => {"worker" => @role, "verifier" => @role, "integrator" => @role})
+    @document["roles"] << {"id" => "integrator", "instructions" => "wfi://coworker/integrator"}
+    @document["session_runtime"].merge!("node" => "/usr/bin/node", "provider" => "zai",
+      "model" => "glm-5.4", "pi" => "/usr/bin/true")
+    write_private(@auth, "zai" => {"type" => "api_key", "key" => "synthetic-model-secret"})
+    @policy = {"assignment" => "task", "expires_at" => Time.now.to_i + 600, "origin" => "https://forge.invalid", "provider" => "https://provider.invalid",
+      "repo" => "owner/project", "fork" => "builder/project", "account" => "builder",
+      "worktree" => @work, "git" => @git, "commission" => role, "token" => "synthetic-forge-secret",
+      "role" => Ace::Overseer::Molecules::SessionEnvironment::ENVIRONMENT_ROLES.fetch(role, role)}
+    write_private(@role, @policy)
+  end
+
+  def test_installed_child_receives_only_isolated_launcher
+    prepare_managed("worker")
+    environment.with_environment(root: @work, assignment: "task", role: "worker") do |file, directory, args|
       @directories << directory
-      file_path = file
-      assert_equal 0o600, File.stat(file).mode & 0o777
       values = JSON.parse(File.read(file))
       assert_equal "installed", values["ACE_TOOLCHAIN"]
       assert_equal "/tmp/configured-herdr.sock", values["HERDR_SOCKET_PATH"]
-      assert_equal "/installed/gems", values["GEM_HOME"]
-      assert_equal "project-token", values["FORGEJO_TOKEN"]
-      refute values.key?("BUNDLE_GEMFILE")
-      refute values.key?("GH_TOKEN")
-      refute values.key?("ADMIN_TOKEN")
-      refute_includes values.fetch("PATH"), "/wrong/source/bin"
-      assert_equal ["--model", "test/local"], args
-      assert_equal ["test"], JSON.parse(File.read(File.join(directory, "auth.json"))).keys
-      out, err, status = Open3.capture3(values, RbConfig.ruby, "-rjson", "-e", "puts JSON.generate(ENV.to_h)", unsetenv_others: true)
-      assert status.success?, err
-      child = JSON.parse(out)
-      assert_equal "project-token", child["FORGEJO_TOKEN"]
-      refute child.key?("ADMIN_TOKEN")
+      assert_equal ["--model", "zai/glm-5.4", "--thinking", "medium"], args
+      assert_equal [values.fetch("PATH")], values.fetch("PATH").split(":")
+      refute File.exist?(File.join(directory, "auth.json"))
+      [file, *Dir.glob("#{directory}/**/*.json")].each do |path|
+        assert_equal 0o600, File.stat(path).mode & 0o777
+        refute_match(/synthetic-|must-not-leak/, File.read(path))
+      end
     end
-    refute File.exist?(file_path)
   end
 
   def test_logical_review_and_bootstrap_roles_select_explicit_environment_role
-    %w[reviewer bootstrap-verifier bootstrap-worker].each do |role|
-      environment.with_environment(root: "/lab/ace", role: role) do |file, directory, _|
+    %w[worker reviewer verifier integrator bootstrap-verifier bootstrap-worker].each do |role|
+      prepare_managed(role)
+      environment.with_environment(root: @work, assignment: "task", role: role) do |file, directory, _|
         @directories << directory
-        assert_equal "project-token", JSON.parse(File.read(file))["FORGEJO_TOKEN"]
+        launch = JSON.parse(File.read(File.join(directory, "launch.json")))
+        assert_equal role, launch["commission"]
+        assert_equal @policy["role"], launch["role"]
+        refute_match(/synthetic-|XDG_DATA_HOME/, File.read(file))
+      end
+      write_private(@role, @policy.merge("commission" => "another"))
+      assert_raises(Ace::Overseer::Error) { environment.with_environment(root: @work, assignment: "task", role: role) { flunk } }
+    end
+  end
+
+  def test_no_legacy_reuse_or_recovery_after_policy_change
+    prepare_managed("worker")
+    assert_raises(Ace::Overseer::Error) { environment.verify_isolation!({}, @work, "worker", "task") }
+    assert_raises(Ace::Overseer::Error) do
+      environment.with_environment(root: @work, assignment: "other", role: "worker") { flunk }
+    end
+    environment.with_environment(root: @work, assignment: "task", role: "worker") do |_, directory, _|
+      @directories << directory
+      execution = {"credentials_directory" => directory}
+      environment.verify_isolation!(execution, @work, "worker", "task")
+      write_private(@role, @policy.merge("expires_at" => 1))
+      assert_raises(Ace::Overseer::Error) { environment.verify_isolation!(execution, @work, "worker", "task") }
+    end
+  end
+
+  def test_broker_operation_matrix_and_response_filter
+    output, status = Open3.capture2e("/usr/bin/node", File.join(__dir__, "isolated_routes.mjs"))
+    assert status.success?, output
+  end
+
+  def test_real_namespace_cannot_read_host_credentials_or_escape_via_symlink
+    prepare_managed("reviewer")
+    File.symlink(@role, File.join(@work, "linked"))
+    # Simulate the separately provisioned common directory for one linked worktree.
+    File.write(File.join(@work, ".git"), "gitdir: #{@project}/.git/worktrees/task\n")
+    output, status = Open3.capture2e({"HOME" => @root, "PATH" => "/usr/bin"}, "/usr/bin/git", "init", "--bare", @git, unsetenv_others: true)
+    assert status.success?, output
+    linked = File.join(@git, "worktrees/task")
+    FileUtils.mkdir_p(linked)
+    File.write(File.join(linked, "commondir"), "../..\n")
+    File.write(File.join(linked, "HEAD"), "ref: refs/heads/candidate\n")
+    File.write(File.join(linked, "gitdir"), "#{@work}/.git\n")
+    socket = File.join(@root, "native.sock")
+    server = UNIXServer.new(socket)
+    @document["session_runtime"]["herdr"]["socket"] = socket
+    reports = Thread.new do
+      2.times.map do
+        peer = server.accept
+        request = JSON.parse(peer.gets)
+        peer.puts JSON.generate("id" => request.fetch("id"), "result" => {"private" => "withheld"})
+        peer.close
+        request
       end
     end
+    sdk = File.expand_path("../../../../.ace-local/sdk/node_modules", __dir__)
+    sdk = nil unless File.directory?(sdk)
+    @document["session_runtime"]["path"] << sdk if sdk
+    probe = File.join(@work, "probe.mjs")
+    File.write(probe, <<~JS)
+      import fs from 'node:fs'
+      import net from 'node:net'
+      import {once} from 'node:events'
+      import assert from 'node:assert/strict'
+      import {execFileSync} from 'node:child_process'
+      const sdk = #{JSON.generate(sdk)}
+      const core = sdk + '/@earendil-works/pi-coding-agent/dist/core/'
+      const tool = sdk && (await import(core+'tools/read.js')).createReadToolDefinition(process.cwd())
+      for (const file of #{JSON.generate([@role, @auth, "linked", @manifest])}) {
+        if (tool) await assert.rejects(tool.execute('probe',{path:file}), /ENOENT|not found|does not exist/i)
+        assert.throws(() => fs.readFileSync(file), {code:'ENOENT'})
+        execFileSync('/bin/sh',['-c','test ! -r "$1"','probe',file])
+      }
+      assert.equal(execFileSync('/usr/bin/git',['symbolic-ref','HEAD']).toString().trim(),'refs/heads/candidate')
+      assert.equal(process.env.HERDR_SOCKET_PATH,'/run/reports')
+      assert.equal(fs.existsSync(#{JSON.generate(socket)}),false)
+      async function report(method,pane_id) {
+        const client=net.connect('/run/reports')
+        let data=''
+        client.on('data',chunk=>data+=chunk)
+        client.write(JSON.stringify({id:'herdr:pi:1:x',method,params:{pane_id,agent:'pi',source:'herdr:pi',seq:1,state:'idle'}})+'\\n')
+        await once(client,'close')
+        return data
+      }
+      assert.equal(await report('agent.start','pane'),'')
+      assert.equal(await report('pane.report_agent','other'),'')
+      assert.equal(JSON.parse(await report('pane.report_agent','pane')).result,true)
+      assert.equal(process.env.ACE_ISOLATED_LAUNCHER,undefined)
+      assert.equal(process.env.ACE_TOOLCHAIN,'installed')
+      assert.equal(fs.existsSync('/proc/1/root' + #{JSON.generate(@auth)}),false)
+      const dir = process.env.PI_CODING_AGENT_DIR
+      assert.equal(JSON.parse(fs.readFileSync(dir+'/auth.json')).zai.key, 'isolated')
+      assert.equal(fs.existsSync(dir+'/launch.json'),false)
+      assert.equal((await fetch('http://127.0.0.1:19081/api/v1/admin')).status,403)
+      assert.equal((await fetch('http://127.0.0.1:19081/owner/project.git/info/refs?service=git-receive-pack')).status,403)
+      if (sdk) {
+        const {ModelRuntime} = await import(core+'model-runtime.js')
+        const {ModelRegistry} = await import(core+'model-registry.js')
+        const runtime = await ModelRuntime.create({authPath:dir+'/auth.json',modelsPath:dir+'/models.json',modelsStorePath:dir+'/store'})
+        const registry = new ModelRegistry(runtime)
+        assert.equal(registry.find('zai','glm-5.4').baseUrl,'http://127.0.0.1:19081/v4')
+        assert.equal(await registry.getApiKeyForProvider('zai'),'isolated')
+      }
+      const resume = process.argv.indexOf('--session')
+      if (sdk) {
+        const {SessionManager} = await import(core+'session-manager.js')
+        if (resume === -1) {
+          fs.mkdirSync(dir+'/sessions/test')
+          const session = SessionManager.create(process.cwd(),dir+'/sessions/test')
+          session.appendMessage({role:'user',content:'fixture',timestamp:Date.now()})
+          session.appendMessage({role:'assistant',content:[{type:'text',text:'safe'}],provider:'zai',model:'glm-5.4',api:'openai-completions',stopReason:'stop',timestamp:Date.now()})
+        } else {
+          const session = SessionManager.open(process.argv[resume+1])
+          assert.equal(session.getEntries()[0].message.content,'fixture')
+          assert.equal(session.getEntries()[1].message.model,'glm-5.4')
+        }
+      } else if (resume === -1) {
+        fs.mkdirSync(dir+'/sessions/test')
+        fs.writeFileSync(dir+'/sessions/test/file.jsonl','fixture')
+      } else {
+        const path = process.argv[resume+1]
+        assert.equal(fs.readFileSync(path,'utf8'),'fixture')
+        assert.equal(fs.existsSync(path.split('/sessions/')[0]+'/launch.json'),false)
+      }
+      console.log("isolated")
+    JS
+    File.chmod(0o700, probe)
+    @document["session_runtime"]["pi"] = probe
+    previous = nil
+    2.times do
+      environment.with_environment(root: @work, assignment: "task", role: "reviewer") do |file, directory, args|
+        args += ["--session", Dir.glob(File.join(previous, "sessions/test/*.jsonl")).fetch(0)] if previous
+        previous = directory
+        @directories << directory
+        env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane")
+        out, err, status = Open3.capture3(env, "pi", *args, chdir: @work, unsetenv_others: true)
+        assert status.success?, err
+        assert_equal "isolated\n", out
+      end
+    end
+    assert reports.join(2)
+    assert_equal ["pane.report_agent"] * 2, reports.value.map { |report| report["method"] }
+  ensure
+    reports&.kill
+    server&.close
   end
 
   def test_advisor_launches_in_both_scopes_without_inheriting_worker_credentials
@@ -115,7 +268,8 @@ class SessionEnvironmentTest < AceOverseerTestCase
   end
 
   def test_cleanup_removes_auth_but_keeps_session_evidence
-    environment.with_environment(root: "/lab/ace", role: "worker") do |_file, directory, _|
+    prepare_managed("worker")
+    environment.with_environment(root: @work, assignment: "task", role: "worker") do |_file, directory, _|
       @directories << directory
       File.write(File.join(directory, "transcript.jsonl"), "evidence")
       Ace::Overseer::Molecules::SessionEnvironment.cleanup(directory)

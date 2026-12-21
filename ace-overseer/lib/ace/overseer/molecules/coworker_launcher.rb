@@ -68,6 +68,10 @@ module Ace::Overseer::Molecules
         recovery_launch = recovery && recovery_eligible_snapshot?(snapshot)
         if document["execution"]
           execution = document.fetch("execution")
+          if @env["ACE_TOOLCHAIN"] == "installed" && SessionEnvironment::MANAGED.include?(brief.config.role) &&
+              execution["state"] != "retired"
+            @environment.verify_isolation!(execution, worktree_path, brief.config.role, brief.config.assignment)
+          end
           if %w[resuming resumed].include?(execution["state"])
             next finish_resume(execution, brief, worktree_path, save)
           end
@@ -115,7 +119,7 @@ module Ace::Overseer::Molecules
         execution = {"agent" => name, "assignment" => brief.config.assignment,
           "role" => brief.config.role, "state" => "launching"}
         execution["recovery"] = true if recovery_launch
-        @environment.with_environment(root: worktree_path, role: brief.config.role) do |file, directory, profile_args|
+        @environment.with_environment(root: worktree_path, role: brief.config.role, assignment: brief.config.assignment) do |file, directory, profile_args|
           document["execution"] = execution
           execution["credentials_directory"] = directory if directory
           save.call
@@ -320,7 +324,7 @@ module Ace::Overseer::Molecules
       end
       transcript = resume_transcript(execution, worktree_path)
       SessionEnvironment.cleanup(execution["credentials_directory"])
-      @environment.with_environment(root: worktree_path, role: brief.config.role) do |file, directory, args|
+      @environment.with_environment(root: worktree_path, role: brief.config.role, assignment: brief.config.assignment) do |file, directory, args|
         execution.merge!("state" => "resuming", "resume_transcript" => transcript,
           "credentials_directory" => directory)
         save.call # An uncertain native start must be inspected, never repeated.
@@ -404,7 +408,7 @@ module Ace::Overseer::Molecules
       # A native live handoff may replace terminal identity. Never send input
       # to or close that old pane; resume the same Pi transcript in a new pane.
       SessionEnvironment.cleanup(execution["credentials_directory"])
-      @environment.with_environment(root: worktree_path, role: brief.config.role) do |file, directory, args|
+      @environment.with_environment(root: worktree_path, role: brief.config.role, assignment: brief.config.assignment) do |file, directory, args|
         execution["previous_terminal"] = execution.slice("pane", "terminal_id")
         execution.merge!("replacement_pending" => true, "credentials_directory" => directory, "resume_transcript" => transcript)
         save.call

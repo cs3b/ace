@@ -137,16 +137,25 @@ module Ace
         # for the safe verb so a mutation can never be silently re-sent.
         def connection(method)
           @connections = {} unless @connections.is_a?(Hash)
-          @connections[method] ||= Faraday.new(url: @target.host_url) do |faraday|
+          # Only the managed namespace contains this socket. Never forward a
+          # receiver token or a local fj login to the loopback transport.
+          isolated = !@token && isolated_transport?
+          url = isolated ? "http://127.0.0.1:19081" : @target.host_url
+          @connections[method] ||= Faraday.new(url: url) do |faraday|
             faraday.options.timeout = @timeout
             faraday.options.open_timeout = @timeout
             faraday.headers["Accept"] = "application/json"
-            faraday.headers["Authorization"] = "token #{access_token!}"
+            faraday.headers["Authorization"] = "token #{access_token!}" unless isolated
             if method == :get
               faraday.request :retry, max: 2, methods: [:get], retry_if: ->(_env, _result) { false }
             end
             faraday.adapter Faraday.default_adapter
           end
+        end
+
+        def isolated_transport?
+          ENV["ACE_TOOLCHAIN"] == "installed" && ENV["ACE_FORGEJO_RELAY"] == @target.host_url &&
+            File.socket?("/run/operations")
         end
 
         def access_token!
