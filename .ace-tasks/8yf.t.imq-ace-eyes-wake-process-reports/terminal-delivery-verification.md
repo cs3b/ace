@@ -81,3 +81,25 @@ The explicit Wake, Overseer session and HITL selections passed 24, 16
 and 18 tests respectively. All provider calls used the offline fixture.
 The [delivery contract](../../ace-wake/README.md#hitl-delivery-to-pi-managers)
 describes the retry boundaries and the outstanding rollout requirements.
+
+## Model policy integration
+
+Merge 269b9058632e9aad221ec76a92f217799a2c62df includes #113
+at 6f117ebcf2164c146f4b5d6e392af16bb81c5923. The only overlap
+was the Overseer changelog, which kept both entries. The policy
+and Eyes code matched their respective parents byte for byte.
+
+The post-merge run added
+`ace-overseer/test/fast/molecules/coworker_launcher_test.rb`
+to the session environment selection. The following commands ran
+sequentially with zero failures or errors.
+
+| Selection | Passed | Assertions |
+| --- | ---: | ---: |
+| Overseer launcher and session environment | 91 | 631 |
+| HITL terminal and observation | 18 | 86 |
+| Wake CLI, extension imports and JS suite | 24 | 230 |
+
+The serial Pi SDK run passed all seven tests with zero skips. Each
+delivery order repeated the counts above, one initial call, zero
+duplicates and one changed revision. No external model was contacted.
