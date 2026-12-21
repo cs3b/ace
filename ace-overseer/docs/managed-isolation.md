@@ -90,6 +90,18 @@ single-link regular files are supported in prepare. Do not execute
 workspace code on the host. No automatic provisioning, grant issuance,
 credential rotation or import of untrusted Git metadata is included.
 
+## Repository-only identities and drafts
+
+The issuer supplies the canonical HTTPS origin and the token account.
+The sandbox receives the public ACE_LAB_FORGEJO_ORIGIN and
+ACE_LAB_FORGEJO_ACCOUNT fields from that policy. Formal approval checks
+the actual forge review identity and commit. The integrator reads the
+independent review using its own grant. No user API scope is required.
+A worker also receives ACE_LAB_FORGEJO_FORK, the approved fork URL.
+Create with `--head-repo "$ACE_LAB_FORGEJO_FORK" --no-draft`.
+If the commissioned pull request is already a draft, keep publication
+open and request a transition from the owner. The relay refuses edits.
+
 ## Scope and rollout checks
 
 The private loopback endpoint forwards smart HTTP reads, builder fork

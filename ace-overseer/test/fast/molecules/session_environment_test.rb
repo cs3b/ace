@@ -70,6 +70,7 @@ class SessionEnvironmentTest < AceOverseerTestCase
       "repo" => "owner/project", "fork" => "builder/project", "account" => "builder",
       "worktree" => @work, "git" => @git, "commission" => role, "token" => "synthetic-forge-secret",
       "role" => Ace::Overseer::Molecules::SessionEnvironment::ENVIRONMENT_ROLES.fetch(role, role)}
+    @policy["account"] = {"worker" => "builder", "verifier" => "reviewer", "integrator" => "merger"}.fetch(@policy.fetch("role"))
     write_private(@role, @policy)
   end
 
@@ -120,6 +121,29 @@ class SessionEnvironmentTest < AceOverseerTestCase
     end
   end
 
+  def test_managed_roles_receive_only_their_issuer_binding
+    {"worker" => "builder", "reviewer" => "reviewer", "integrator" => "merger", "bootstrap-worker" => "builder"}.each do |role, expected|
+      prepare_managed(role)
+      write_private(@role, @policy.except("fork")) if role == "bootstrap-worker"
+      probe = File.join(@work, "binding.mjs")
+      File.write(probe, <<~JS)
+        const {ACE_LAB_FORGEJO_ORIGIN, ACE_LAB_FORGEJO_ACCOUNT} = process.env
+        console.log(JSON.stringify([ACE_LAB_FORGEJO_ORIGIN,ACE_LAB_FORGEJO_ACCOUNT,process.env.ACE_LAB_FORGEJO_FORK]))
+      JS
+      File.chmod(0o700, probe)
+      @document["session_runtime"]["pi"] = probe
+      environment.with_environment(root: @work, assignment: "task", role: role) do |file, directory, args|
+        @directories << directory
+        env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane",
+          "ACE_LAB_FORGEJO_ORIGIN" => "https://other.invalid", "ACE_LAB_FORGEJO_ACCOUNT" => "foreign")
+        out, err, status = Open3.capture3(env, "pi", *args, chdir: @work, unsetenv_others: true)
+        assert status.success?, err
+        fork = "https://forge.invalid/builder/project" if role == "worker"
+        assert_equal ["https://forge.invalid", expected, fork], JSON.parse(out)
+      end
+    end
+  end
+
   def test_rejects_non_dedicated_git_sources
     prepare_managed("worker")
     [@work, @project, File.dirname(@project), @root, File.join(@root, "empty/task/git")].each do |bad|
@@ -133,6 +157,19 @@ class SessionEnvironmentTest < AceOverseerTestCase
     @document["projects"].pop
     File.write(File.join(@git, "objects/info/alternates"), @project)
     assert_raises(Ace::Overseer::Error) { environment.with_environment(root: @work, assignment: "task", role: "worker") { flunk } }
+  end
+
+  def test_real_git_http_backend_in_an_offline_namespace
+    libexec = File.expand_path("../../../libexec", __dir__)
+    out, status = Open3.capture2e("/usr/bin/bwrap", "--unshare-all", "--die-with-parent",
+      "--new-session", "--cap-drop", "ALL", "--clearenv", "--proc", "/proc", "--dev", "/dev",
+      "--tmpfs", "/tmp", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
+      "--symlink", "usr/lib", "/lib", "--symlink", File.readlink("/lib64"), "/lib64",
+      "--ro-bind", File.join(libexec, "git-remote-https"), "/run/git/git-remote-https",
+      "--ro-bind", File.join(libexec, "routes.mjs"), "/run/routes.mjs",
+      "--ro-bind", File.join(__dir__, "isolated_git.mjs"), "/run/isolated_git.mjs",
+      "--chdir", "/tmp", "--", "/usr/bin/node", "/run/isolated_git.mjs")
+    assert status.success?, out
   end
 
   def test_broker_operation_matrix_and_response_filter

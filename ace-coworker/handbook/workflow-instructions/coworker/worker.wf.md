@@ -95,14 +95,22 @@ false "work done".
    - For a task linked to a forge issue, publish the tested candidate on a
      source branch and create or reconcile its pull request against the
      commissioned target branch. Use the worker's scoped access and the
-     configured forge. Use `ace-git pr create --head BRANCH --base TARGET
-     --expected-head SHA --title TITLE --body-file BODY --no-draft` with the retained
-     server selection. Link the originating issue in the PR body. The full
+     configured forge. For managed Forgejo sessions use the commissioned
+     fork from `ACE_LAB_FORGEJO_FORK`. Stop if it is missing or disagrees
+     with the assignment. Push to that fork and run
+     `ace-git pr create --head BRANCH --head-repo "$ACE_LAB_FORGEJO_FORK" --base TARGET --expected-head SHA --title TITLE --body-file BODY --no-draft`
+     with the retained server selection. Other sessions use their commissioned
+     source URL with `--head-repo`, omitting it only for same-repository work.
+     Link the originating issue in the PR body. The full
      pushed HEAD must match the tested HEAD. Record the PR reference, target
      branch and exact HEAD in the worker report. If publication is unavailable
      or uncertain, report the impediment and reconcile before retrying.
-     If the existing PR is a draft, use `ace-git pr ready PR --expected-head
-     SHA` and re-read it. Finish `publish-pr` only after verifying the
+     If a managed Forgejo PR already exists as a draft, leave `publish-pr`
+     open. Report the PR URL, fork, branch, tested head and blocker to the
+     owning overseer for an authorized transition. Do not retry creation or
+     edit the draft. Re-read the PR after the owner confirms the transition.
+     Other sessions with ready permission may use `ace-git pr ready PR
+     --expected-head SHA` and re-read it. Finish `publish-pr` only after verifying the
      open, non-draft PR at
      the exact tested HEAD. Record the evidence in that step's report.
      For local-only work record the tested commit and that no PR applies.

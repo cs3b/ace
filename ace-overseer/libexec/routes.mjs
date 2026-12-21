@@ -20,7 +20,7 @@ export function route(policy, method, path, body) {
     }
   }
   const api = {origin, path, kind: 'forge'}
-  if (method === 'GET' && ['/api/v1/version', '/api/v1/user'].includes(path)) return api
+  if (method === 'GET' && path === '/api/v1/version') return api
   const prefix = '/api/v1/repos/' + repo
   if (!path.startsWith(prefix)) return
   const suffix = path.slice(prefix.length)
@@ -44,8 +44,9 @@ export function route(policy, method, path, body) {
   if (method !== 'POST') return
   const form = json()
   const only = (...keys) => Object.entries(form).every(([key,value]) => keys.includes(key) && typeof value === 'string')
-  if (role === 'worker' && suffix === '/pulls' && fork && fork.split('/')[0] === account &&
-      only('head','base','title','body') && form.head === account + ':' + policy.branch && form.base === policy.base) return api
+  if (role === 'worker' && suffix === '/pulls' && fork && fork !== repo && fork.split('/')[0] === account &&
+      only('head','base','title','body') && form.title?.trim() && !/^(?:WIP:|\[WIP\])/i.test(form.title.trim()) &&
+      form.head === account + ':' + policy.branch && form.base === policy.base) return api
   if (!Number.isSafeInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(head)) return
   if (role === 'verifier') {
     if (suffix === '/issues/' + number + '/comments' && only('body')) return api

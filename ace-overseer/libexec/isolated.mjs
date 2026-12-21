@@ -118,7 +118,14 @@ async function start() {
     ACE_TOOLCHAIN:'installed', GEM_HOME:gems, GEM_PATH:gems, PI_CODING_AGENT_DIR:dir,
     HERDR_ENV:'1', HERDR_PANE_ID:env.HERDR_PANE_ID, HERDR_SOCKET_PATH:'/run/reports',
     GIT_TERMINAL_PROMPT:'0', GIT_CONFIG_NOSYSTEM:'1', GIT_EXEC_PATH:'/run/git',
+    // Repository-only leases bind approval to the issuer's expected
+    // account. The provider verifies it against the returned review.
+    ACE_LAB_FORGEJO_ACCOUNT:policy.account, ACE_LAB_FORGEJO_ORIGIN:policy.origin,
     ACE_FORGEJO_RELAY:policy.origin, XDG_DATA_HOME:'/tmp/home/data'
+  }
+  if (role === 'worker' && policy.fork) {
+    if (policy.fork === policy.repo || policy.fork.split('/')[0] !== policy.account) fail()
+    inner.ACE_LAB_FORGEJO_FORK = policy.origin + '/' + policy.fork
   }
   const flags = ['--unshare-all','--die-with-parent','--new-session','--cap-drop','ALL','--clearenv',
     '--proc','/proc','--dev','/dev','--tmpfs','/tmp','--dir',inner.HOME]

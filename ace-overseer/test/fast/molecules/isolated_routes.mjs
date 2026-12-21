@@ -12,6 +12,7 @@ const merge = api + '/8/merge'
 const approved = {Do:'squash',head_commit_id:integrator.head}
 const post = (who,where,data) => route(who,'POST',where,JSON.stringify(data))
 for (const who of [worker,verifier,integrator]) {
+  assert.equal(route(who,'GET','/api/v1/user'),undefined)
   assert.equal(route(who,'GET',api+'/8').kind,'forge')
   for (const uri of ['?limit=50&page=1&state=open','/8/reviews?limit=50&page=2','/8/files?limit=50&page=1']) {
     assert.equal(route(who,'GET',api+uri).kind,'forge')
@@ -26,6 +27,10 @@ for (const who of [worker,verifier,integrator]) {
   assert.equal(route(who,'POST','/owner/project.git/git-receive-pack','{}'),undefined)
   assert.equal(Boolean(route(who,'POST','/builder/project.git/git-receive-pack','{}')),who===worker)
   assert.equal(Boolean(post(who,api,{head:'builder:candidate',base:'main',title:'work'})),who===worker)
+  for (const title of ['WIP: draft',' [wip] draft','']) {
+    assert.equal(post(who,api,{head:'builder:candidate',base:'main',title}),undefined)
+  }
+  assert.equal(route(who,'PATCH',api+'/8',JSON.stringify({title:'ready'})),undefined)
   assert.equal(Boolean(post(who,api+'/8/reviews',{commit_id:verifier.head,event:'APPROVED'})),who===verifier)
   assert.equal(Boolean(post(who,merge,approved)),who===integrator)
   assert.equal(post(who,merge,{...approved,head_commit_id:'2'.repeat(40)}),undefined)
