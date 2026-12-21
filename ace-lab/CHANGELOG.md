@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Forgejo lease cleanup requires a successful empty HTTP 204 response. Redirects and ambiguous 404 responses keep the lease pending. Auth exposes the provider's revocation capability and records deletion evidence for consumers that require verified cleanup.
+
 ## [0.16.3] - 2026-11-15
 
 ### Fixed

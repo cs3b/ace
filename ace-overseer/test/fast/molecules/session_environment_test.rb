@@ -213,6 +213,14 @@ class SessionEnvironmentTest < AceOverseerTestCase
     assert status.success?, out
   end
 
+  def test_launcher_entry_cannot_silently_skip_start_when_import_meta_main_is_absent
+    entry = File.expand_path("../../../libexec/isolated.mjs", __dir__)
+    refute_includes File.read(entry), "import.meta.main"
+    out, status = Open3.capture2e({"PI_CODING_AGENT_DIR" => @root}, "/usr/bin/node", entry, unsetenv_others: true)
+    refute status.success?
+    assert_includes out, "Managed session isolation unavailable"
+  end
+
   def test_broker_operation_matrix_and_response_filter
     output, status = Open3.capture2e("/usr/bin/node", File.join(__dir__, "isolated_routes.mjs"))
     assert status.success?, output

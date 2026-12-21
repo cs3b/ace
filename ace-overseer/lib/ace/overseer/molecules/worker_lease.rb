@@ -11,6 +11,7 @@ module Ace::Overseer::Molecules
   # lease transitions run outside Pi under an exclusive lock on its parent.
   class WorkerLease
     ROLES = %w[worker bootstrap-worker].freeze
+    REQUIRED_EVIDENCE = "forgejo-delete-204-v1"
 
     def self.current
       return unless ENV.key?("ACE_MANAGER_POLICY")
@@ -48,6 +49,7 @@ module Ace::Overseer::Molecules
         @settings.fetch("origin").match?(%r{\Ahttps://[a-zA-Z0-9.-]+(?::[0-9]+)?\z}) &&
         profile.fetch("issuer").values_at("url", "account") == @settings.values_at("origin", "account") &&
         @settings.fetch("base").match?(%r{\A[\w-][\w./-]*\z})
+      compatible!
       @ttl = profile.fetch("ttl_minutes")
       protected_paths << @dir
       [@auth.config["credentials_dir"] || Ace::Lab::Auth::Service::DEFAULT_CREDENTIALS_DIR,
@@ -91,7 +93,7 @@ module Ace::Overseer::Molecules
           refuse! if row["corrupt"]
           next unless row["profile"] == @profile
           if row["state"] == "revoked"
-            refuse! unless %w[revoked not-issued].include?(row.dig("cleanup", "result"))
+            refuse! unless confirmed?(row)
             next
           end
           refuse! unless record && row.values_at("task", "assignment", "role", "principal", "repos") ==
@@ -123,6 +125,19 @@ module Ace::Overseer::Molecules
         write(@slot, active)
         lease.fetch("id")
       end
+    end
+
+    # Preserve the native executor if a previous runtime recorded an
+    # ambiguous cleanup. Remote expiry alone does not retire the sandbox.
+    def preflight_retirement!(execution)
+      compatible!
+      row = @auth.status(lease_id: execution.fetch("lease"))
+      refuse! unless row.values_at("profile", "role", "assignment", "principal", "repos") ==
+        [@profile, "worker", execution.fetch("assignment"), @principal, @repos]
+      refuse! unless %w[issued revoke-pending].include?(row["state"]) ||
+        (confirmed?(row) && row.dig("cleanup", "result") == "revoked")
+    rescue StandardError
+      refuse!
     end
 
     # Invoked by the authenticated owner under the manager exclusion.
@@ -243,11 +258,19 @@ module Ace::Overseer::Molecules
     end
 
     def confirmed?(row)
-      row["state"] == "revoked" && %w[revoked not-issued].include?(row.dig("cleanup", "result")) &&
-        !File.exist?(credential(row.fetch("id")))
+      result = row.dig("cleanup", "result")
+      proof = result == "not-issued" || (result == "revoked" && row.dig("cleanup", "evidence") == REQUIRED_EVIDENCE)
+      row["state"] == "revoked" && proof && !File.exist?(credential(row.fetch("id")))
+    end
+
+    # Version pins alone cannot distinguish builds of the same gem.
+    def compatible!
+      refuse! unless @auth.respond_to?(:revocation_evidence) &&
+        @auth.revocation_evidence(profile_name: @profile) == REQUIRED_EVIDENCE
     end
 
     def locked
+      compatible!
       File.open(@dir, File::RDONLY | File::NOFOLLOW) do |directory|
         refuse! unless directory.flock(File::LOCK_EX)
         refuse! if File.symlink?(@slot)

@@ -154,6 +154,12 @@ module Ace::Overseer::Molecules
           execution = document["execution"]
           next unless execution
           next if execution["state"] == "retired"
+          worker = if execution["lease"]
+            owner = WorkerLease.current
+            raise Ace::Overseer::Error, "worker lease owner unavailable" unless owner
+            owner.preflight_retirement!(execution)
+            owner
+          end
           begin
             pane = pane_identity(execution.fetch("pane"))
             unless same_executor?(pane, execution)
@@ -175,9 +181,7 @@ module Ace::Overseer::Molecules
             execution["state"] = "retired"
             save.call
           end
-          if execution["lease"]
-            worker = WorkerLease.current
-            raise Ace::Overseer::Error, "worker lease owner unavailable" unless worker
+          if worker
             worker.revoke!(execution: execution.merge("state" => "retiring"), &persist)
           else
             persist.call

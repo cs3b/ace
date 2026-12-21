@@ -7,20 +7,11 @@ import {spawn,spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {managerFlags,managerServer} from './manager.mjs'
 import {relay} from './routes.mjs'
+import {read,leasedToken,workerRelay} from './worker-relay.mjs'
 
 const env = process.env
 const dir = env.PI_CODING_AGENT_DIR
 const fail = () => { throw new Error('managed session refused') }
-function read(file) {
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
-  try {
-    const stat = fs.fstatSync(fd)
-    if (!stat.isFile() || stat.size > 65536 || (stat.mode & 0o777) !== 0o600 ||
-        ![0, process.getuid()].includes(stat.uid)) fail()
-    return JSON.parse(fs.readFileSync(fd))
-  } finally { fs.closeSync(fd) }
-}
-
 // A supervisor owns exactly one Pi session. Until Herdr acknowledges
 // its startup report, neither status updates nor name publication are valid.
 let sessionPath, pendingSession = false
@@ -119,31 +110,6 @@ function report(client, expected) {
       })
     } catch { client.destroy() }
   })
-}
-
-function leasedToken(policy) {
-  if (policy.state !== 'active' || policy.role !== 'worker' || !['worker','bootstrap-worker'].includes(policy.commission) ||
-      fs.realpathSync(policy.credential) !== policy.credential) fail()
-  const fd = fs.openSync(policy.credential,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK)
-  try {
-    const stat = fs.fstatSync(fd)
-    if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid() ||
-        stat.size > 4096 || (stat.mode & 0o777) !== 0o400) fail()
-    return fs.readFileSync(fd,'utf8')
-  } finally { fs.closeSync(fd) }
-}
-
-export function workerRelay(config, policy, keys, transport) {
-  const current = () => {
-    if (policy.lease && (createHash('sha256').update(JSON.stringify(read(config.policy))).digest('hex') !== config.digest ||
-        leasedToken(policy) !== keys.forge)) fail()
-  }
-  return (req,res) => {
-    try {
-      current()
-      relay(policy, keys, req, res, transport, current)
-    } catch { res.writeHead(403); res.end() }
-  }
 }
 
 async function start() {
@@ -273,7 +239,5 @@ function launch(flags,stdio='inherit') {
   child.once('exit', code => process.exit(code ?? 1))
 }
 
-if (import.meta.main) {
-  process.on('uncaughtException', () => process.exit(1))
-  start().catch(() => { console.error('Managed session isolation unavailable'); process.exit(1) })
-}
+process.on('uncaughtException', () => process.exit(1))
+start().catch(() => { console.error('Managed session isolation unavailable'); process.exit(1) })

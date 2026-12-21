@@ -91,7 +91,7 @@ for (const text of ['safe',keys.model]) {
 import fs from 'node:fs'
 import os from 'node:os'
 import {createHash} from 'node:crypto'
-import {workerRelay} from '../../../libexec/isolated.mjs'
+import {workerRelay} from '../../../libexec/worker-relay.mjs'
 const dir = fs.mkdtempSync(os.tmpdir()+'/lease-upload-')
 try {
   const credential = dir+'/credential'

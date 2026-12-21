@@ -30,6 +30,38 @@ Enforce branch restrictions, independent review and merge protection
 on the server. Validate the required API permissions on the target
 forge independently. Broader token scopes are refused.
 
+## Installed runtime compatibility
+
+Install the matching ace-lab and ace-overseer artifacts together, including
+the packaged worker-relay.mjs helper. Pi 1.6.0 declares Node >=22.19.0.
+Use the installed Node runtime with the pinned SDK.
+The executable always enters startup without depending on import.meta.main.
+Validate the installed CLI and pinned Pi SDK together before rollout.
+
+The general ace-lab dependency range alone cannot establish compatibility.
+An earlier 0.16.3 Forgejo provider accepted redirects as deletion.
+Before enabling worker handoff, the trusted host can run the following
+read-only check in the installed Ruby environment with the profile name
+from the manager policy.
+
+```sh
+ruby -race/lab -race/lab/auth -e '
+  auth = Ace::Lab::Auth::Service.new
+  abort "incompatible lease runtime" unless auth.respond_to?(:revocation_evidence) &&
+    auth.revocation_evidence(profile_name: ARGV.fetch(0)) == "forgejo-delete-204-v1"
+' ordinary
+```
+
+The same check runs before issuance and retirement. Preserve existing
+claims, private directories and the original issuer configuration across
+upgrades. A compatible runtime can resume an otherwise valid live claim
+and perform a verified retirement. A prior revoked status without
+`cleanup.evidence` equal to `forgejo-delete-204-v1` does not prove deletion.
+Retain that history and have the trusted issuer owner reconcile the
+remote identity before migration. Never synthesize proof, delete claims
+or use forced closure to bypass this check. A local refusal before token
+issuance is recorded separately as `not-issued`.
+
 ## One-time host configuration
 
 * Configure a dedicated worker profile in the trusted ace-lab

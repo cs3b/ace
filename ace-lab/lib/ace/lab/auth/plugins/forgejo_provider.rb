@@ -29,7 +29,7 @@ module Ace
           end
 
           def capabilities
-            {"expiry_mode" => "host-revoke"}
+            {"expiry_mode" => "host-revoke", "revocation_evidence" => "forgejo-delete-204-v1"}
           end
 
           # Deterministic remote identity: the Forgejo token name is

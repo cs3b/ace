@@ -777,7 +777,11 @@ Contract highlights:
   the response must confirm exactly the requested scopes and repositories.
   Revoke requires a successful DELETE of that exact name with an empty
   HTTP 204 response. Even for a known lease, redirects, issuer refusals,
-  404 responses and lost deletion responses leave cleanup unresolved), `github` (App JWT →
+  404 responses and lost deletion responses leave cleanup unresolved.
+  Auth exposes the provider capability via `revocation_evidence(profile_name:)`
+  and stores `forgejo-delete-204-v1` in `cleanup.evidence` for confirmed
+  deletion. Historical receipts without that evidence cannot establish
+  compatibility with managed worker handoff), `github` (App JWT →
   installation token for chosen repos/permissions with the real `expires_at`;
   DELETE to revoke; 401 = already invalid), `env` (named values of configured
   safe sources, process-scoped only — a standalone env profile cannot declare

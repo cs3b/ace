@@ -48,6 +48,13 @@ module Ace
           @credentials_dir = @config["credentials_dir"] || DEFAULT_CREDENTIALS_DIR
         end
 
+        # Runtime contract for consumers requiring proof of remote cleanup.
+        # The provider that actually revokes the grant supplies the receipt.
+        def revocation_evidence(profile_name:)
+          provider = Providers.resolve(profile_for(profile_name).fetch("provider"))
+          provider.capabilities["revocation_evidence"]
+        end
+
         # --- request -------------------------------------------------------
 
         # Idempotent only per the IDENTICAL live request: the
@@ -623,6 +630,7 @@ module Ace
           end
           begin
             provider = Providers.resolve(profile["provider"])
+            evidence = provider.capabilities["revocation_evidence"] if profile["provider"] == "forgejo" && provider.respond_to?(:capabilities)
             outcome = provider.revoke(profile: profile, token_ref: lease["token_ref"],
               token: token)
           rescue Providers::TransientError, Providers::OutcomeUnknownError, Providers::RefusedError, Providers::UnsupportedError => e
@@ -640,6 +648,7 @@ module Ace
           @store.update(lease["id"]) do |record|
             record["state"] = "revoked"
             record["cleanup"] = {"result" => outcome.to_s, "at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            record["cleanup"]["evidence"] = evidence if outcome == :revoked && evidence
           end
           outcome
         end

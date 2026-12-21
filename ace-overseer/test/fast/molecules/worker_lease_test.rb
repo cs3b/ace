@@ -16,6 +16,10 @@ class WorkerLeaseTest < AceOverseerTestCase
       @issued, @revoked = [], []
     end
 
+    def capabilities
+      {"expiry_mode" => "host-revoke", "revocation_evidence" => "forgejo-delete-204-v1"}
+    end
+
     def token_ref_for(lease_id:)
       "synthetic-#{lease_id}"
     end
@@ -258,6 +262,60 @@ class WorkerLeaseTest < AceOverseerTestCase
       worker.revoke!(execution: execution)
       refute File.exist?(@slot)
       refute_equal id, worker.activate!(*second)
+    end
+  end
+
+  def test_legacy_0163_provider_cannot_issue_or_retire_a_live_claim
+    first = work("811")
+    legacy = Issuer.new
+    legacy.define_singleton_method(:capabilities) { {"expiry_mode" => "host-revoke"} }
+    Auth::Providers.stub(:resolve, legacy) do
+      assert_raises(Ace::Overseer::Error) { worker.activate!(*first) }
+      assert_empty legacy.issued
+      refute File.exist?(@slot)
+    end
+    current = worker
+    id = Auth::Providers.stub(:resolve, @issuer) { current.activate!(*first) }
+    receipt = {"assignment" => first[1].assignment, "role" => "worker", "state" => "retiring", "lease" => id}
+    before = File.binread(@slot)
+    Auth::Providers.stub(:resolve, legacy) do
+      assert_raises(Ace::Overseer::Error) { current.revoke!(execution: receipt) }
+      assert_raises(Ace::Overseer::Error) { current.cancel!(first.first) }
+      assert_empty legacy.revoked
+      assert_equal before, File.binread(@slot)
+      assert @auth.status(lease_id: id)["live"]
+    end
+    Auth::Providers.stub(:resolve, @issuer) do
+      assert_equal id, worker.activate!(*first, existing: receipt)
+      worker.revoke!(execution: receipt)
+      assert_equal "forgejo-delete-204-v1", @auth.status(lease_id: id).dig("cleanup", "evidence")
+    end
+  end
+
+  def test_legacy_auth_service_without_receipts_refuses_even_with_current_provider
+    first = work("815")
+    class << @auth
+      undef_method :revocation_evidence
+    end
+    Auth::Providers.stub(:resolve, @issuer) do
+      assert_raises(Ace::Overseer::Error) { worker.activate!(*first) }
+      assert_empty @issuer.issued
+      refute File.exist?(@slot)
+    end
+  end
+
+  def test_unqualified_legacy_cleanup_does_not_authorize_role_reuse
+    first = work("812")
+    second = work("813")
+    Auth::Providers.stub(:resolve, @issuer) do
+      id = worker.activate!(*first)
+      execution = {"assignment" => first[1].assignment, "role" => "worker", "state" => "retiring", "lease" => id}
+      worker.revoke!(execution: execution)
+      @auth.store.update(id) { |row| row.fetch("cleanup").delete("evidence") }
+      assert_raises(Ace::Overseer::Error) { worker.preflight_retirement!(execution) }
+      assert_raises(Ace::Overseer::Error) { worker.activate!(*second) }
+      assert_raises(Ace::Overseer::Error) { worker.cancel!(first.first) }
+      assert_equal 1, @issuer.issued.size
     end
   end
 
