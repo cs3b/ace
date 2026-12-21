@@ -121,6 +121,47 @@ class SessionEnvironmentTest < AceOverseerTestCase
     end
   end
 
+  def test_leased_worker_isolated_from_credential_and_refuses_missing_handoff
+    prepare_managed("worker")
+    credential = File.join(@root, "lease")
+    File.write(credential, "synthetic-worker-credential", perm: 0o400)
+    lock = File.join(File.dirname(@role), "worker.lock")
+    File.write(lock, "", perm: 0o600)
+    stat = File.stat(lock)
+    write_private(@role, @policy.except("token").merge("lease" => "lease-123", "credential" => credential,
+      "state" => "active", "lifetime" => "#{stat.dev}:#{stat.ino}"))
+    probe = File.join(@work, "leased.mjs")
+    File.write(probe, <<~JS)
+      import fs from 'node:fs'
+      if (fs.existsSync(#{credential.inspect}) || fs.existsSync(#{@role.inspect}) ||
+          JSON.stringify(process.env).includes('synthetic-worker')) process.exit(1)
+      console.log('isolated')
+      process.stdin.resume()
+    JS
+    File.chmod(0o700, probe)
+    @document["session_runtime"]["pi"] = probe
+    %i[live occupied missing].each do |scenario|
+      environment.with_environment(root: @work, assignment: "task", role: "worker") do |file, directory, args|
+        @directories << directory
+        env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane")
+        File.open(lock) do |probe_lock|
+          File.unlink(credential) if scenario == :missing
+          probe_lock.flock(File::LOCK_EX) if scenario == :occupied
+          Open3.popen3(env, "pi", *args, chdir: @work, unsetenv_others: true) do |input, output, error, wait|
+            if scenario == :live
+              assert_equal "isolated\n", output.gets
+              refute probe_lock.flock(File::LOCK_EX | File::LOCK_NB)
+            end
+            input.close
+            assert_equal scenario == :live, wait.value.success?
+            assert probe_lock.flock(File::LOCK_EX | File::LOCK_NB)
+            refute_includes error.read, "synthetic-worker"
+          end
+        end
+      end
+    end
+  end
+
   def test_managed_roles_receive_only_their_issuer_binding
     {"worker" => "builder", "reviewer" => "reviewer", "integrator" => "merger", "bootstrap-worker" => "builder"}.each do |role, expected|
       prepare_managed(role)
@@ -170,6 +211,14 @@ class SessionEnvironmentTest < AceOverseerTestCase
       "--ro-bind", File.join(__dir__, "isolated_git.mjs"), "/run/isolated_git.mjs",
       "--chdir", "/tmp", "--", "/usr/bin/node", "/run/isolated_git.mjs")
     assert status.success?, out
+  end
+
+  def test_launcher_entry_cannot_silently_skip_start_when_import_meta_main_is_absent
+    entry = File.expand_path("../../../libexec/isolated.mjs", __dir__)
+    refute_includes File.read(entry), "import.meta.main"
+    out, status = Open3.capture2e({"PI_CODING_AGENT_DIR" => @root}, "/usr/bin/node", entry, unsetenv_others: true)
+    refute status.success?
+    assert_includes out, "Managed session isolation unavailable"
   end
 
   def test_broker_operation_matrix_and_response_filter

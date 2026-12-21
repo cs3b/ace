@@ -100,8 +100,9 @@ commission records under .ace-local/coworker/prepare. The namespace pins
 the worktree, .ace-local and coworker separately so their names cannot
 be replaced. It mounts prepare and the .git pointer read-only. Only
 single-link regular files are supported in prepare. Do not execute
-workspace code on the host. No automatic provisioning, grant issuance,
-credential rotation or import of untrusted Git metadata is included.
+workspace code on the host. See [ordinary worker handoff](worker-handoff.md) for automatic
+provisioning of a preauthorized worker. All other grants require
+separate provisioning. Never import untrusted Git metadata.
 
 ## Repository-only identities and drafts
 

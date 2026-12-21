@@ -809,6 +809,19 @@ class CoworkerLauncherTest < AceOverseerTestCase
     assert File.directory?(@environment.directory)
   end
 
+  def test_incompatible_lease_runtime_preserves_native_executor_before_retirement
+    launch
+    document = YAML.safe_load_file(@path)
+    document.fetch("execution")["lease"] = "lease-test"
+    File.write(@path, YAML.safe_dump(document))
+    incompatible = -> { raise Ace::Overseer::Error, "incompatible lease runtime" }
+    Ace::Overseer::Molecules::WorkerLease.stub(:current, incompatible) do
+      assert_raises(Ace::Overseer::Error) { launcher.retire(worktree_path: @root, assignment: "assignment-1") }
+    end
+    assert_empty @executor.closes
+    assert_equal document, YAML.safe_load_file(@path)
+  end
+
   def test_retirement_closes_exact_executor_and_cleans_private_projection_once
     launch
     launcher.retire(worktree_path: @root, assignment: "assignment-1")

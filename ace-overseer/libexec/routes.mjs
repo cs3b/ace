@@ -93,7 +93,7 @@ function sensitive(content, kind, secrets) {
   return [...values.values()].some(parts => match(parts.join('')))
 }
 
-export function relay(policy, keys, request, response, transport = https.request) {
+export function relay(policy, keys, request, response, transport = https.request, current) {
   const deny = () => { if (!response.headersSent) response.writeHead(403); response.end() }
   const buffers = []
   let size = 0
@@ -118,6 +118,9 @@ export function relay(policy, keys, request, response, transport = https.request
         'Content-Type': target.kind === 'git' ? 'application/x-' + target.service + '-request' : 'application/json',
         'Content-Length': payload.length
       }
+      // Never spend authorization sampled before a slow upload.
+      current?.()
+      if (policy.expires_at <= Date.now()/1000) return deny()
       const upstream = transport(target.origin + target.path, {method, headers, agent: false}, result => {
         if (result.statusCode < 200 || result.statusCode >= 300 || result.headers['content-encoding']) {
           result.resume()

@@ -737,9 +737,10 @@ Contract highlights:
   grants nothing. The calling ACCOUNT is verified against the profile's
   principals. A retry after an UNRESOLVED issue outcome never blind-mints a
   second remote token: the predecessor is settled first through its
-  deterministic reference (Forgejo: the `ace-lab-<lease id>` token name, where
-  a 404 settles as already-invalid), and an unresolvable outcome refuses the
-  retry until reconcile or the provider's native expiry.
+  deterministic reference (the `ace-lab-<lease id>` token name on Forgejo).
+  After a lost issue response the original request may still complete.
+  A 404 cannot establish that the credential will never exist. Keep the
+  lease pending and refuse a replacement until cleanup is confirmed.
 - TTL: default 30m, max 60m unless the host sets an explicit profile limit;
   exceeding the limit is a REFUSAL, never a silent clip. Status always shows
   the actual use-until and — separately — the provider-guaranteed expiry.
@@ -774,7 +775,13 @@ Contract highlights:
   owner/name RepoTargetOption repository targets —
   a repo without an owner is refused, never an all-repositories token — and
   the response must confirm exactly the requested scopes and repositories.
-  Revoke deletes that exact token name; 404 = already invalid), `github` (App JWT →
+  Revoke requires a successful DELETE of that exact name with an empty
+  HTTP 204 response. Even for a known lease, redirects, issuer refusals,
+  404 responses and lost deletion responses leave cleanup unresolved.
+  Auth exposes the provider capability via `revocation_evidence(profile_name:)`
+  and stores `forgejo-delete-204-v1` in `cleanup.evidence` for confirmed
+  deletion. Historical receipts without that evidence cannot establish
+  compatibility with managed worker handoff), `github` (App JWT →
   installation token for chosen repos/permissions with the real `expires_at`;
   DELETE to revoke; 401 = already invalid), `env` (named values of configured
   safe sources, process-scoped only — a standalone env profile cannot declare
