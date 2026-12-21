@@ -120,10 +120,12 @@ class CoworkerLauncherTest < AceOverseerTestCase
           "role_value" => ENV["ACE_TEST_ROLE_VALUE"], "ambient" => ENV["ACE_TEST_AMBIENT_SECRET"],
           "session" => session}
         File.write(session, JSON.generate(record) + "\n")
-        File.write(File.join(directory, "ready.json"), JSON.generate(record))
+        File.write(File.join(directory, "ready.tmp"), JSON.generate(record))
+        File.rename(File.join(directory, "ready.tmp"), File.join(directory, "ready.json"))
         if STDIN.gets
-          File.write(File.join(directory, "report.json"), JSON.generate(
+          File.write(File.join(directory, "report.tmp"), JSON.generate(
             "assignment" => ENV.fetch("ACE_TEST_ASSIGNMENT"), "pid" => Process.pid, "session" => session))
+          File.rename(File.join(directory, "report.tmp"), File.join(directory, "report.json"))
           STDIN.read
         end
       RUBY
@@ -1216,11 +1218,15 @@ class CoworkerLauncherTest < AceOverseerTestCase
           assert_empty claims
 
           write_worktree_policy
-          runner.send(:with_executor_environment, @brief, @root,
-            activate: -> { worker.activate!(owner, @config, @root) }) do |_file, _directory, args|
-            assert_equal ["--model", "zai/glm-5.4"], args
-            assert_equal [[owner, "assignment-1", @root]], claims
-          end
+          # This project executor double deliberately has no private SDK
+          # reservation. A valid model can obtain the lease and start, but
+          # it must still pass the installed isolation check before input.
+          error = assert_raises(Ace::Overseer::Error) { launch(runner) }
+          assert_equal "installed executor session is outside its private directory", error.message
+          assert_equal [[owner, "assignment-1", @root]], claims
+          assert_equal "lease-1", YAML.safe_load_file(@path).dig("execution", "lease")
+          assert_equal ["--model", "zai/glm-5.4"], @executor.starts.fetch(0).fetch(:args).take(2)
+          assert_empty @executor.prompts
         end
       end
     end

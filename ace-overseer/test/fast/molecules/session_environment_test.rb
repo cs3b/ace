@@ -522,16 +522,18 @@ class SessionEnvironmentTest < AceOverseerTestCase
   # --- Project model policy seam (Captain 8zhsjs/8zilvs; 8zi.t.m4v) -----------
 
   def test_installed_launch_hands_the_resolved_model_to_verify_before_anything_is_created
+    prepare_managed("worker")
     seen = nil
-    yielded = false
-    environment.with_environment(root: "/lab/ace/.ace-wt/task", role: "worker", verify: ->(provider:, model:) { seen = [provider, model] }) do |_file, directory, args|
-      yielded = true
-      @directories << directory
-      assert_equal ["--model", "test/local"], args
+    verify = lambda do |provider:, model:|
+      seen = [provider, model]
     end
-
-    assert yielded
-    assert_equal ["test", "local"], seen
+    environment.with_environment(root: @work, assignment: "task", role: "worker", verify: verify) do |_file, directory, args|
+      @directories << directory
+      assert_equal ["zai", "glm-5.4"], seen
+      assert_equal ["--model", "zai/glm-5.4", "--thinking", "medium"], args
+      assert_equal "task", JSON.parse(File.read(File.join(directory, "launch.json"))).fetch("assignment")
+    end
+    assert_equal 1, @directories.size
   end
 
   def test_a_refusing_verify_leaves_no_credential_directory_or_environment_file
