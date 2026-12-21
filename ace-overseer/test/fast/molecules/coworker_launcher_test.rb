@@ -431,6 +431,47 @@ class CoworkerLauncherTest < AceOverseerTestCase
     assert_empty @executor.closes
   end
 
+  def test_installed_first_start_cannot_prompt_foreign_private_path
+    @executor.session = Session.merge("kind" => "path", "value" => "/elsewhere/f_#{Session.fetch('value')}.jsonl")
+    assert_raises(Ace::Overseer::Error) { launch(launcher(env: {"ACE_TOOLCHAIN" => "installed"})) }
+    assert_empty @executor.prompts
+    refute YAML.safe_load_file(@path).fetch("execution").key?("session_path")
+  end
+
+  def test_first_start_requires_ready_owner_before_prompt
+    @executor.interactive_ready = false
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_empty @executor.prompts
+    assert_equal "started", YAML.safe_load_file(@path).dig("execution", "state")
+  end
+
+  def test_terminal_replacement_does_not_clear_uncertain_native_start
+    interrupted_worker
+    @executor.define_singleton_method(:agent_start) do |**args|
+      super(**args)
+      self.dead = true
+      raise Ace::Herdr::ExecutorTimeoutError, "pending"
+    end
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.terminal_id = "handoff-terminal"
+    @executor.singleton_class.remove_method(:agent_start)
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_equal 2, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
+  def test_terminal_replacement_refuses_pending_native_launch
+    replaced_resume_terminal
+    @executor.define_singleton_method(:pane_get) do |pane|
+      result = super(pane)
+      result.parsed_json.dig("result", "pane")["launch_pending"] = true
+      result
+    end
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_equal 2, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
   def test_timeout_without_native_reply_cannot_repeat_pending_start_even_on_empty_shell
     interrupted_worker
     @executor.define_singleton_method(:agent_start) do |**args|

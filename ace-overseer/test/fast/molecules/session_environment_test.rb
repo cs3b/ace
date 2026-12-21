@@ -252,6 +252,7 @@ class SessionEnvironmentTest < AceOverseerTestCase
       assert.equal(await report('pane.report_agent','pane'),'')
       assert.equal(await report('pane.report_agent','pane',ref),'')
       assert.equal(await report(start,'pane',ref),'')
+      if (previous === -1) assert.equal(await report(start,'pane',{...ref,session_start_source:'resume'}),'')
       assert.equal(await report(start,'pane',{...ref,session_start_source:'fork'}),'')
       assert.equal(await report('pane.report_agent','pane',{session_start_source:'startup'}),'')
       assert.equal(JSON.parse(await report(start,'pane',{...ref,session_start_source:previous === -1?'startup':'resume'})).result,true)

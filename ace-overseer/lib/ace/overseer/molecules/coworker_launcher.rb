@@ -81,7 +81,7 @@ module Ace::Overseer::Molecules
               raise Ace::Overseer::Error, "unconfirmed executor already has assignment activity"
             end
             if recover_unprompted(execution, worktree_path, save)
-              next submit_prompt(execution, brief, save)
+              next submit_prompt(execution, brief, worktree_path, save)
             end
             document.delete("execution")
             save.call
@@ -135,7 +135,7 @@ module Ace::Overseer::Molecules
           execution["agent_session"] = await_session(execution)
           save.call
         end
-        submit_prompt(execution, brief, save)
+        submit_prompt(execution, brief, worktree_path, save)
       end
     rescue Ace::Coworker::Error, Ace::Herdr::ExecutorError => e
       raise Ace::Overseer::Error, "executor launch blocked: #{e.message}"
@@ -181,7 +181,12 @@ module Ace::Overseer::Molecules
       snapshot.recovery == true && snapshot.state.to_s == "failed"
     end
 
-    def submit_prompt(execution, brief, save)
+    def submit_prompt(execution, brief, worktree_path, save)
+      owner = @executor.agent_get(execution.fetch("pane")).parsed_json&.dig("result", "agent")
+      unless owner.is_a?(Hash) && owner["name"] == execution["agent"] && owner["cwd"] == worktree_path &&
+          owner["interactive_ready"] == true && owner["agent_status"] == "idle" && same_executor?(owner, execution)
+        raise Ace::Overseer::Error, "first prompt requires the expected idle executor"
+      end
       # A crash after input reaches Pi must never repeat the commission.
       execution["state"] = "prompting"
       save.call
@@ -218,7 +223,8 @@ module Ace::Overseer::Molecules
           row["interactive_ready"] == true && row["pane_id"] && row["terminal_id"]
         raise Ace::Overseer::Error, "unconfirmed launch is not the expected idle executor"
       end
-      if execution["terminal_id"] && execution["terminal_id"] != row["terminal_id"]
+      if row["launch_pending"] || (execution["pane"] && row["pane_id"] != execution["pane"]) ||
+          (execution["terminal_id"] && execution["terminal_id"] != row["terminal_id"])
         raise Ace::Overseer::Error, "executor terminal changed before recovery"
       end
       identity = session_identity(row)
@@ -265,7 +271,7 @@ module Ace::Overseer::Molecules
         matching_tabs = tabs.select { |row| row["label"] == execution["agent"] }
         matching = matching_tabs.one? ? panes.select { |row| row["tab_id"] == matching_tabs.first["tab_id"] } : []
         row = matching.one? && matching.first
-        unless row && row["cwd"] == worktree_path && row["pane_id"] && row["terminal_id"] && !row["agent"] && !row["agent_session"]
+        unless row && row["cwd"] == worktree_path && row["pane_id"] && row["terminal_id"] && !row["launch_pending"] && !row["agent"] && !row["agent_session"]
           raise Ace::Overseer::Error, "unstarted executor shell is missing or ambiguous"
         end
         target = row.slice("pane_id", "terminal_id")
@@ -276,7 +282,7 @@ module Ace::Overseer::Molecules
         row = pane_identity(target.fetch("pane_id"))
         info = @executor.pane_process_info(target.fetch("pane_id")).parsed_json&.dig("result", "process_info")
         unless row["terminal_id"] == target["terminal_id"] && row["cwd"] == worktree_path &&
-            !row["agent"] && !row["agent_session"] && shell_only?(info, target["pane_id"])
+            !row["launch_pending"] && !row["agent"] && !row["agent_session"] && shell_only?(info, target["pane_id"])
           raise Ace::Overseer::Error, "unstarted executor terminal changed or is active"
         end
         identity = @process_identity.capture(info.fetch("shell_pid"))
@@ -372,12 +378,12 @@ module Ace::Overseer::Molecules
         agent = @executor.agent_get(execution.fetch("pane")).parsed_json&.dig("result", "agent")
       rescue Ace::Herdr::AgentNotFoundError
         raise unless execution["state"] == "resuming"
+        unless execution["native_start_confirmed"] == true
+          raise Ace::Overseer::Error, "resume start is uncertain; inspect the native launch before retrying"
+        end
         pane = pane_identity(execution.fetch("pane"))
         if pane["terminal_id"] != execution["terminal_id"]
           return replace_resume_terminal(execution, brief, worktree_path, pane, save)
-        end
-        unless execution["native_start_confirmed"]
-          raise Ace::Overseer::Error, "resume start is uncertain; inspect the native launch before retrying"
         end
         return resume_dead(execution, brief, worktree_path, pane, save)
       end
@@ -455,7 +461,7 @@ module Ace::Overseer::Molecules
     def replace_resume_terminal(execution, brief, worktree_path, pane, save)
       transcript = resume_transcript(execution, worktree_path)
       info = @executor.pane_process_info(execution.fetch("pane")).parsed_json&.dig("result", "process_info")
-      unless pane["cwd"] == worktree_path && shell_only?(info, execution["pane"]) && replacement_matches(execution, worktree_path).empty?
+      unless !pane["launch_pending"] && !pane["agent"] && !pane["agent_session"] && pane["cwd"] == worktree_path && shell_only?(info, execution["pane"]) && replacement_matches(execution, worktree_path).empty?
         raise Ace::Overseer::Error, "old executor absence is unconfirmed; replacement refused"
       end
       # A native live handoff may replace terminal identity. Never send input
@@ -538,6 +544,15 @@ module Ace::Overseer::Molecules
     end
 
     def verify_session_path!(execution, raw)
+      if @env["ACE_TOOLCHAIN"] == "installed" && SessionEnvironment::MANAGED.include?(execution["role"]) &&
+          !execution["resume_transcript"]
+        directory = execution["credentials_directory"]
+        path = raw["value"]
+        unless directory && raw["kind"] == "path" && path.is_a?(String) &&
+            path.start_with?("#{directory}/sessions/") && File.expand_path(path) == path
+          raise Ace::Overseer::Error, "installed executor session is outside its private directory"
+        end
+      end
       [execution["session_path"], execution["resume_transcript"]].compact.each do |expected|
         unless raw["kind"] == "path" && raw["value"] == expected
           raise Ace::Overseer::Error, "native executor transcript changed"
@@ -547,7 +562,7 @@ module Ace::Overseer::Molecules
 
     def same_executor?(pane, execution)
       verify_session_path!(execution, pane["agent_session"] || {})
-      pane["pane_id"] == execution["pane"] && pane["terminal_id"] == execution["terminal_id"] &&
+      !pane["launch_pending"] && pane["agent"] == "pi" && pane["pane_id"] == execution["pane"] && pane["terminal_id"] == execution["terminal_id"] &&
         session_identity(pane) == execution["agent_session"]
     end
 

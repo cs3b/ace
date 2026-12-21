@@ -56,6 +56,7 @@ function report(client, sessions) {
       if (!sessionPath) {
         const resume = process.argv.indexOf('--session')
         if (pendingSession || !params.session_start_source ||
+            (resume === -1 && params.session_start_source !== 'startup') ||
             (resume !== -1 && process.argv[resume + 1] !== file)) fail()
         pendingSession = true
         client.once('close',()=>{ pendingSession = false })
