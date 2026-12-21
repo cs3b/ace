@@ -20,6 +20,9 @@ function read(file) {
   } finally { fs.closeSync(fd) }
 }
 
+// A supervisor owns exactly one Pi session. Until Herdr acknowledges
+// its startup report, neither status updates nor name publication are valid.
+let sessionPath, pendingSession = false
 function report(client, sessions) {
   let data = ''
   client.on('error', () => client.destroy())
@@ -45,19 +48,18 @@ function report(client, sessions) {
         if (method !== 'pane.report_agent_session' || !['startup','resume'].includes(p.session_start_source)) fail()
         params.session_start_source = p.session_start_source
       }
-      if (p.agent_session_path) {
-        const file = p.agent_session_path
-        if (typeof file !== 'string' || path.resolve(file) !== file || !file.startsWith(sessions + '/') ||
-            !/_[0-9a-f-]{36}\.jsonl$/.test(file)) fail()
-        params.agent_session_path = file
-      } else if (typeof p.agent_session_id === 'string' && /^[a-f0-9-]{36}$/.test(p.agent_session_id)) {
-        params.agent_session_id = p.agent_session_id
-      } else if (method === 'pane.report_agent_session') fail()
-      // Herdr identifies the foreground Pi owner by process name. The
-      // interactive child deliberately lives in a separate session. Publish
-      // that name only on a validated native report from inside the sandbox,
-      // never on wrapper startup. Herdr still owns readiness and identity.
-      process.title = 'pi'
+      const file = p.agent_session_path
+      if (typeof file !== 'string' || path.resolve(file) !== file || !file.startsWith(sessions + '/') ||
+          p.agent_session_id !== undefined ||
+          !/_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl$/.test(file)) fail()
+      params.agent_session_path = file
+      if (!sessionPath) {
+        const resume = process.argv.indexOf('--session')
+        if (pendingSession || !params.session_start_source ||
+            (resume !== -1 && process.argv[resume + 1] !== file)) fail()
+        pendingSession = true
+        client.once('close',()=>{ pendingSession = false })
+      } else if (sessionPath !== file) fail()
       const socket = net.connect(env.HERDR_SOCKET_PATH)
       socket.on('error', () => client.destroy())
       socket.setTimeout(2000, () => socket.destroy())
@@ -71,6 +73,12 @@ function report(client, sessions) {
         try {
           const answer = JSON.parse(reply)
           if (answer.id !== id || !answer.result || answer.error) fail()
+          if (!sessionPath) {
+            sessionPath = file
+            // Herdr detects the foreground supervisor while the actual
+            // interactive Pi remains in its separate terminal session.
+            process.title = 'pi'
+          }
           client.end(JSON.stringify({id,result:true}) + '\n')
         } catch { client.destroy() }
       })

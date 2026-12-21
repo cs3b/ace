@@ -247,11 +247,15 @@ class SessionEnvironmentTest < AceOverseerTestCase
       const previous = process.argv.indexOf('--session')
       const sessionRoot = previous === -1 ? process.env.PI_CODING_AGENT_DIR+'/sessions' :
         process.argv[previous+1].split('/sessions/')[0]+'/sessions'
-      const ref = {agent_session_path:sessionRoot+'/test/probe_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl'}
+      const ref = {agent_session_path:previous !== -1 ? process.argv[previous+1] : sessionRoot+'/test/probe_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl'}
       const start = 'pane.report_agent_session'
+      assert.equal(await report('pane.report_agent','pane'),'')
+      assert.equal(await report('pane.report_agent','pane',ref),'')
+      assert.equal(await report(start,'pane',ref),'')
       assert.equal(await report(start,'pane',{...ref,session_start_source:'fork'}),'')
       assert.equal(await report('pane.report_agent','pane',{session_start_source:'startup'}),'')
       assert.equal(JSON.parse(await report(start,'pane',{...ref,session_start_source:previous === -1?'startup':'resume'})).result,true)
+      assert.equal(await report('pane.report_agent','pane',{agent_session_path:ref.agent_session_path.replace('/test/','/foreign/')}),'')
       assert.equal(JSON.parse(await report('pane.report_agent','pane',{...ref,seq:2})).result,true)
       assert.equal(process.env.ACE_ISOLATED_LAUNCHER,undefined)
       assert.equal(process.env.ACE_TOOLCHAIN,'installed')
@@ -295,7 +299,7 @@ class SessionEnvironmentTest < AceOverseerTestCase
         }
       } else if (resume === -1) {
         fs.mkdirSync(dir+'/sessions/test')
-        fs.writeFileSync(dir+'/sessions/test/file.jsonl','fixture')
+        fs.writeFileSync(ref.agent_session_path,'fixture')
       } else {
         const path = process.argv[resume+1]
         assert.equal(fs.readFileSync(path,'utf8'),'fixture')
@@ -325,7 +329,10 @@ class SessionEnvironmentTest < AceOverseerTestCase
     assert_equal "retired", File.read(commission)
     assert_equal lock_identity, File.stat(lock).ino
     assert reports.join(2)
-    assert_equal %w[pi pi pi pi], reports.value.map { |report| report["host_owner"] }
+    reports.value.each_slice(2) do |start, status|
+      refute_equal "pi", start.fetch("host_owner")
+      assert_equal "pi", status.fetch("host_owner")
+    end
     assert_equal %w[startup resume], reports.value.filter_map { |report| report.dig("params", "session_start_source") }
     assert_equal ["pane.report_agent_session", "pane.report_agent"] * 2, reports.value.map { |report| report["method"] }
   ensure

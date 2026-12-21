@@ -286,6 +286,7 @@ class CoworkerLauncherTest < AceOverseerTestCase
     FileUtils.mkdir_p(File.dirname(transcript))
     File.write(transcript, JSON.generate("type" => "session", "id" => Session.fetch("value"), "cwd" => @root) + "\n")
     @state.state = "running"
+    @executor.session = Session.merge("kind" => "path", "value" => transcript)
     @executor.dead = true
     result = launch
     assert_equal "running", result.fetch("state")
@@ -313,6 +314,7 @@ class CoworkerLauncherTest < AceOverseerTestCase
     File.write(transcript, JSON.generate("type" => "session", "id" => Session.fetch("value"), "cwd" => @root) + "\n")
     @state.state = "running"
     @executor.dead = true
+    @executor.session = Session.merge("kind" => "path", "value" => transcript)
     transcript
   end
 
@@ -368,10 +370,90 @@ class CoworkerLauncherTest < AceOverseerTestCase
     @executor.terminal_id = saved["terminal_id"]
     @executor.session = Session.merge("value" => "f2345678-1234-1234-1234-123456789abc")
     assert_raises(Ace::Overseer::Error) { launch }
-    @executor.session = Session
+    @executor.session = Session.merge("kind" => "path", "value" => saved["resume_transcript"])
     assert launch["resumed"]
     assert_equal 2, @executor.starts.size
     assert_equal 2, @executor.prompts.size
+  end
+
+  def test_wrong_transcript_with_same_uuid_cannot_continue
+    interrupted_worker
+    @executor.session = Session.merge("kind" => "path", "value" => "/elsewhere/other_#{Session.fetch('value')}.jsonl")
+    2.times { assert_raises(Ace::Overseer::Error) { launch } }
+    assert_equal 2, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
+  def test_saved_path_checked_before_adoption_or_restart
+    path = interrupted_worker
+    document = YAML.safe_load_file(@path)
+    document.fetch("execution").merge!("state" => "started", "session_path" => path)
+    File.write(@path, YAML.safe_dump(document))
+    other = File.join(File.dirname(path), "other_#{Session.fetch('value')}.jsonl")
+    File.rename(path, other)
+    @state.state = "paused"
+    @executor.dead = false
+    @executor.session = Session.merge("kind" => "path", "value" => other)
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_equal path, YAML.safe_load_file(@path).dig("execution", "session_path")
+    document.fetch("execution")["state"] = "running"
+    File.write(@path, YAML.safe_dump(document))
+    @state.state = "running"
+    @executor.dead = true
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_equal 1, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
+  def test_unrelated_native_history_needs_both_distinct_identity_and_proven_absence
+    retained = retained_name
+    other = Session.merge("kind" => "path", "value" => "/elsewhere/test_f2345678-1234-1234-1234-123456789abc.jsonl")
+    history = Array.new(12) do |index|
+      {"agent_status" => "unknown", "agent_session" => other, "name" => "old-#{index}", "cwd" => "/different",
+       "pane_id" => "w2:p#{index}", "terminal_id" => "old_#{index}"}
+    end
+    @executor.define_singleton_method(:agent_list) { Result.new({"result" => {"agents" => [retained, *history]}}) }
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.define_singleton_method(:pane_process_info) do |pane|
+      raise Ace::Herdr::PaneNotFoundError, "gone" if pane.start_with?("w2:")
+      super(pane)
+    end
+    row = history.first
+    original = row.dup
+    [{"name" => retained["name"]}, {"cwd" => @root}, {"terminal_id" => "term_123"},
+      {"agent_session" => @executor.session}, {"agent_session" => nil}, {"interactive_ready" => true}].each do |change|
+      row.replace(original.merge(change))
+      assert_raises(Ace::Overseer::Error) { launch }
+    end
+    row.replace(original)
+    assert_equal 1, @executor.starts.size
+    assert launch["resumed"]
+    assert_empty @executor.closes
+  end
+
+  def test_timeout_without_native_reply_cannot_repeat_pending_start_even_on_empty_shell
+    interrupted_worker
+    @executor.define_singleton_method(:agent_start) do |**args|
+      super(**args)
+      self.dead = true
+      raise Ace::Herdr::ExecutorTimeoutError, "pending"
+    end
+    2.times { assert_raises(Ace::Overseer::Error) { launch } }
+    assert_equal 2, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
+  def test_timeout_leaving_old_name_cannot_repeat_pending_start
+    retained_name
+    @executor.define_singleton_method(:agent_start) do |**args|
+      super(**args)
+      self.dead = true
+      raise Ace::Herdr::ExecutorTimeoutError, "pending"
+    end
+    2.times { assert_raises(Ace::Overseer::Error) { launch } }
+    assert_equal 2, @executor.starts.size
+    assert_equal "resuming", YAML.safe_load_file(@path).dig("execution", "state")
+    assert_equal 1, @executor.prompts.size
   end
 
   def test_uncertain_resume_start_adopts_same_live_session_without_second_start
@@ -392,9 +474,8 @@ class CoworkerLauncherTest < AceOverseerTestCase
     @executor.define_singleton_method(:agent_start) do |**args|
       super(**args)
       self.dead = true
-      raise Ace::Herdr::ExecutorTimeoutError, "child failed before readiness"
     end
-    assert_raises(Ace::Overseer::Error) { launch }
+    assert_raises(Ace::Overseer::Error) { launch(launcher(identity_timeout: 0)) }
     @executor.singleton_class.remove_method(:agent_start)
     info = {"pane_id" => "w1:p1", "shell_pid" => 42, "foreground_process_group_id" => 42,
       "foreground_processes" => [{"pid" => 42}], "guarded_prompt" => true,
