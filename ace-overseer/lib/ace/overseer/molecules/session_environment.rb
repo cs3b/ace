@@ -89,14 +89,34 @@ module Ace::Overseer::Molecules
     end
 
     def self.reserved_session(directory)
-      File.open(File.join(directory, "session.json"), File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
-        stat = file.stat
-        unless stat.file? && stat.uid == Process.uid && (stat.mode & 0o777) == 0o600 && stat.size <= MAX_BYTES
-          raise Ace::Overseer::Error, "invalid private session reservation"
+      metadata = %w[session.json launch.json].map do |name|
+        File.open(File.join(directory, name), File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+          stat = file.stat
+          unless stat.file? && stat.uid == Process.uid && (stat.mode & 0o777) == 0o600 && stat.size <= MAX_BYTES
+            raise Ace::Overseer::Error, "invalid private session reservation"
+          end
+          JSON.parse(file.read(MAX_BYTES + 1), allow_duplicate_key: false)
         end
-        JSON.parse(file.read(MAX_BYTES + 1)).fetch("file")
       end
-    rescue JSON::ParserError, KeyError, TypeError, SystemCallError
+      path = metadata.first.fetch("file")
+      root = metadata.last.fetch("root")
+      unless path.is_a?(String) && path.start_with?("#{directory}/sessions/") && File.dirname(path, 3) == directory &&
+          root.is_a?(String) && File.realpath(path) == path && path.match?(/_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl\z/)
+        raise Ace::Overseer::Error, "invalid reserved transcript path"
+      end
+      File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+        stat = file.stat
+        unless stat.file? && stat.nlink == 1 && stat.uid == Process.uid && File.readlink("/proc/self/fd/#{file.fileno}") == path
+          raise Ace::Overseer::Error, "invalid reserved transcript"
+        end
+        line = file.gets(MAX_BYTES)
+        header = line&.end_with?("\n") && JSON.parse(line, allow_duplicate_key: false)
+        unless header.is_a?(Hash) && header.values_at("type", "version", "id", "cwd") == ["session", 3, path[-42, 36], root]
+          raise Ace::Overseer::Error, "reserved transcript identity changed"
+        end
+      end
+      path
+    rescue JSON::ParserError, KeyError, TypeError, NoMethodError, SystemCallError
       raise Ace::Overseer::Error, "private session reservation unavailable"
     end
 

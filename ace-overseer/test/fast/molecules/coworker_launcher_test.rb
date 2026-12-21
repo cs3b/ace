@@ -450,6 +450,37 @@ class CoworkerLauncherTest < AceOverseerTestCase
     assert_empty @executor.prompts
   end
 
+  %w[id cwd].each do |field|
+    %w[first resume replacement].each do |phase|
+      define_method("test_#{phase}_refuses_changed_session_header_#{field}_before_prompt") do
+        interrupted_worker if phase == "resume"
+        replaced_resume_terminal if phase == "replacement"
+        root = @root
+        @executor.define_singleton_method(:agent_start) do |**args|
+          super(**args)
+          directory = JSON.parse(File.read(args.fetch(:env_file))).fetch("PI_CODING_AGENT_DIR")
+          if phase == "first"
+            path = File.join(directory, "sessions", "owner", "time_#{Session.fetch('value')}.jsonl")
+            FileUtils.mkdir_p(File.dirname(path))
+            File.write(File.join(directory, "session.json"), JSON.generate("file" => path), perm: 0o600)
+            File.write(File.join(directory, "launch.json"), JSON.generate("root" => root), perm: 0o600)
+            self.session = Session.merge("kind" => "path", "value" => path)
+          else
+            path = session.fetch("value")
+          end
+          header = {"type" => "session", "version" => 3, "id" => Session.fetch("value"), "cwd" => root}
+          header[field] = field == "id" ? "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" : "/other"
+          File.write(path, JSON.generate(header) + "\n", perm: 0o600)
+        end
+        count = @executor.prompts.size
+        assert_raises(Ace::Overseer::Error) do
+          phase == "first" ? launch(launcher(env: {"ACE_TOOLCHAIN" => "installed"})) : launch
+        end
+        assert_equal count, @executor.prompts.size
+      end
+    end
+  end
+
   def test_first_start_requires_ready_owner_before_prompt
     @executor.interactive_ready = false
     assert_raises(Ace::Overseer::Error) { launch }

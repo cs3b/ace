@@ -249,6 +249,14 @@ class SessionEnvironmentTest < AceOverseerTestCase
       const ref = {agent_session_path:selected}
       const other = selected.replace(/[^/]+$/, 'probe_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl')
       const start = 'pane.report_agent_session'
+      const original = fs.readFileSync(selected,'utf8')
+      const [first,...rest] = original.split('\\n')
+      for (const change of [{id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'},{cwd:'/other'}]) {
+        fs.writeFileSync(selected,[JSON.stringify({...JSON.parse(first),...change}),...rest].join('\\n'))
+        assert.equal(await report(start,'pane',{...ref,session_start_source:'startup'}),'')
+        assert.equal(await report('pane.report_agent','pane',ref),'')
+      }
+      fs.writeFileSync(selected,original)
       assert.equal(await report('pane.report_agent','pane'),'')
       assert.equal(await report('pane.report_agent','pane',ref),'')
       assert.equal(await report(start,'pane',ref),'')

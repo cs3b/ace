@@ -393,6 +393,9 @@ module Ace::Overseer::Molecules
           agent["name"] == execution["agent"] && agent["interactive_ready"] == true && %w[idle done].include?(agent["agent_status"])
         raise Ace::Overseer::Error, "resumed executor is not the expected idle session; inspect before retrying"
       end
+      # The SDK can rewrite a transcript during startup. Check the actual
+      # header again after native readiness, including terminal replacement.
+      resume_transcript(execution, worktree_path)
       execution["state"] = "resume_prompting"
       save.call
       @executor.agent_prompt(pane: execution.fetch("pane"), text:
@@ -544,9 +547,8 @@ module Ace::Overseer::Molecules
     end
 
     def verify_session_path!(execution, raw)
-      if @env["ACE_TOOLCHAIN"] == "installed" && SessionEnvironment::MANAGED.include?(execution["role"]) &&
-          !execution["resume_transcript"]
-        directory = execution["credentials_directory"]
+      if @env["ACE_TOOLCHAIN"] == "installed" && SessionEnvironment::MANAGED.include?(execution["role"])
+        directory = execution["resume_transcript"] ? File.dirname(execution.fetch("resume_transcript"), 3) : execution["credentials_directory"]
         path = raw["value"]
         unless directory && raw["kind"] == "path" && path.is_a?(String) &&
             path.start_with?("#{directory}/sessions/") && File.expand_path(path) == path &&

@@ -36,6 +36,24 @@ function reserveSession(root) {
   return file
 }
 
+// The transcript remains writable by Pi. Never infer its session from
+// the filename alone or follow a replaced parent into a host file.
+function verifyHeader(file) {
+  const fd = fs.openSync(file,fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+  try {
+    const stat = fs.fstatSync(fd)
+    if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid() ||
+        fs.readlinkSync('/proc/self/fd/'+fd) !== file) fail()
+    const bytes = Buffer.alloc(65536)
+    const length = fs.readSync(fd,bytes)
+    const end = bytes.subarray(0,length).indexOf(10)
+    if (end < 0) fail()
+    const header = JSON.parse(bytes.toString('utf8',0,end))
+    if (header.type !== 'session' || header.version !== 3 || header.cwd !== process.cwd() ||
+        header.id !== path.basename(file).slice(-42,-6)) fail()
+  } finally { fs.closeSync(fd) }
+}
+
 function report(client, expected) {
   let data = ''
   client.on('error', () => client.destroy())
@@ -65,6 +83,7 @@ function report(client, expected) {
       if (typeof file !== 'string' || file !== expected ||
           p.agent_session_id !== undefined ||
           !/_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl$/.test(file)) fail()
+      verifyHeader(file)
       params.agent_session_path = file
       if (!sessionPath) {
         const resume = process.argv.indexOf('--session')
@@ -87,6 +106,7 @@ function report(client, expected) {
         try {
           const answer = JSON.parse(reply)
           if (answer.id !== id || !answer.result || answer.error) fail()
+          verifyHeader(file)
           if (!sessionPath) {
             sessionPath = file
             // Herdr detects the foreground supervisor while the actual
@@ -144,6 +164,7 @@ async function start() {
   const ops = http.createServer((req,res) => relay(policy, keys, req, res))
   if (!args.includes('--session')) args.unshift('--session',reserveSession(root))
   const expected = args[args.indexOf('--session')+1]
+  verifyHeader(expected)
   const reports = net.createServer(client => report(client, expected))
   for (const [server, file] of [[ops,'operations'],[reports,'reports']]) {
     server.listen(dir + '/' + file)
