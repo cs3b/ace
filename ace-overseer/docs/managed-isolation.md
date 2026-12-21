@@ -27,7 +27,8 @@ after recovery. Keep Bubblewrap's separate terminal session enabled.
 a manager or advisor, runs as the credential reader or can command that
 account's shell or Herdr instance.** A private file mode and a clean
 environment cannot isolate a shared UID. This package isolates the
-listed coworker sessions only. The operator must first isolate every
+listed coworker sessions and [installed managers](manager-isolation.md).
+The operator must first isolate every
 other model session or provide a separately protected execution account
 with a dedicated Herdr instance and a narrow, trusted submission channel.
 The latter requires host-side provisioning outside this package. No

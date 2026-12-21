@@ -10,6 +10,21 @@ class ReportProcessorTest < AceOverseerTestCase
 
   FakeTask = Struct.new(:id, :status, :metadata, :subtasks, :dependencies, keyword_init: true)
 
+  def test_managed_reports_refuse_before_read_or_retire_without_live_eyes
+    prior = ENV["ACE_MANAGER_POLICY"]
+    ENV["ACE_MANAGER_POLICY"] = "synthetic"
+    processor = Ace::Overseer::Organisms::ReportProcessor.new(inbox: Object.new)
+    launcher = Object.new
+    launcher.define_singleton_method(:ready!) { raise Ace::Overseer::Error, "missing eyes" }
+    Ace::Overseer::Molecules::CoworkerLauncher.stub(:new, launcher) do
+      Ace::Overseer::Molecules::ManagerOperations.stub(:active_policy!, {}) do
+        assert_equal "missing eyes", assert_raises(Ace::Overseer::Error) { processor.call }.message
+      end
+    end
+  ensure
+    ENV["ACE_MANAGER_POLICY"] = prior
+  end
+
   class FakeInbox
     def initialize(events)
       @events = events

@@ -1,0 +1,232 @@
+# frozen_string_literal: true
+
+require_relative "../../test_helper"
+require "open3"
+require "ace/overseer/molecules/manager_operations"
+
+class ManagerOperationsTest < AceOverseerTestCase
+  Operations = Ace::Overseer::Molecules::ManagerOperations
+  Task = Ace::Task::Models::Task
+
+  def setup
+    super
+    @policy = {"recipient" => "owner", "hold" => false, "captain" => "captain", "root" => Dir.pwd,
+      "role" => "project-overseer", "issuer_uid" => Process.uid, "expires_at" => Time.now.to_i + 600}
+    @private = []
+    @inbox = []
+    @calls = []
+    tasks = Object.new
+    rows = @private
+    @task = Task.new(id: "abc.t.123", status: "pending", metadata: {"roles" => Operations::ROLES.first})
+    task = @task
+    tasks.define_singleton_method(:show) { |ref| task if task.id == ref }
+    tasks.define_singleton_method(:list) { |in_folder:| rows if in_folder == "_overseer" }
+    tasks.define_singleton_method(:update) { |id, set:| rows.find { |row| row.id == id }.metadata.merge!(set) }
+    @owner = Ace::Overseer::Molecules::ManagerCommission.new(policy: @policy, tasks: tasks)
+    events = Ace::Hitl::Molecules::EventObservation.new(manager: Object.new)
+    inbox = @inbox
+    events.define_singleton_method(:incoming_events) { |owner:, scope:| inbox if owner == "owner" && scope == "all" }
+    launcher = Object.new
+    launcher.define_singleton_method(:ready!) { true }
+    @operations = Operations.new(policy: @policy, tasks: tasks, events: events, launcher: launcher,
+      dispatch: ->(**args) { @calls << [:delegate, args]; {assignment_id: "one"} },
+      handoff: ->(**args) { @calls << [:handoff, args]; {assignment_id: "two"} })
+    @manager = Task.new(id: "abc.t.321", status: "pending", metadata: {"project_task" => task.id,
+      "roles" => Operations::ROLES.first}, subtasks: [])
+  end
+
+  def intake
+    @operations.call("action" => "intake")
+  end
+
+  def commission(actions: %w[delegate handoff process-reports])
+    request = {"owner" => "owner", "manager" => @manager.id}
+    binding = @owner.transition(request.merge("operation" => "inspect"))
+    @owner.transition(request.merge(binding, "operation" => "authorize", "actions" => actions,
+      "expires_at" => @policy["expires_at"]))
+  end
+
+  def test_paged_history_and_targeted_lookup
+    109.times do |index|
+      @private << Task.new(id: "m#{index}", title: "legacy", status: index < 36 ? "done" : "pending",
+        metadata: {}, created_at: Time.at(index))
+    end
+    assert intake["more"]
+    assert_equal 8, intake["tasks"].size
+    assert_equal "m108", intake["tasks"].first["id"]
+    refute intake["tasks"].any? { |row| row["eligible"] }
+    assert_equal "m100", @operations.call("action" => "intake", "page" => 1)["tasks"].first["id"]
+    assert_empty @operations.call("action" => "intake", "id" => "m1")["tasks"]
+    assert_equal ["m42"], @operations.call("action" => "intake", "id" => "m42")["tasks"].map { |r| r["id"] }
+  end
+
+  def test_trusted_intake_executable_and_revocation_after_start
+    Dir.mktmpdir("owner-intake") do |root|
+      system("git", "init", "-q", root, exception: true)
+      File.write(File.join(root, ".gitignore"), "/.ace-tasks/_overseer/\n")
+      tasks = Ace::Task::Organisms::TaskManager.new(root_dir: File.join(root, ".ace-tasks"))
+      policy = @policy.merge("root" => root)
+      file = File.join(root, "policy.json")
+      File.write(file, JSON.generate(policy), perm: 0o600)
+      env = {"ACE_TOOLCHAIN" => "installed", "ACE_MANAGER_POLICY" => file,
+        "ACE_MANAGER_DIGEST" => Digest::SHA256.file(file).hexdigest, "HOME" => root}
+      entry = File.expand_path("../../../libexec/manager-intake.rb", __dir__)
+      invoke = lambda do |request|
+        synthetic_manifest = {"projects" => [{"path" => root, "environment_files" => {policy["role"] => file}}]}
+        setup = "require 'ace/overseer'; Ace::Lab::Molecules::InstallManifestLoader.define_singleton_method(:load) { #{synthetic_manifest.inspect} }; load ARGV.fetch(0)"
+        out, err, status = Open3.capture3(env, RbConfig.ruby, "-I", $LOAD_PATH.join(":"), "-e", setup, entry,
+          chdir: root, stdin_data: JSON.generate(request))
+        assert status.success?, err
+        JSON.parse(out)
+      end
+      owner = Ace::Overseer::Molecules::ManagerCommission.new(policy: policy, tasks: tasks)
+      2.times do |index|
+        task = tasks.create("Project item #{index}")
+        tasks.update(task.id, set: {"roles" => Operations::ROLES.first})
+        manager = tasks.create("Private item #{index}")
+        tasks.update(manager.id, move_to: "_overseer", set: {"project_task" => task.id, "roles" => Operations::ROLES.first})
+        request = {"manager" => manager.id, "owner" => "owner"}
+        snapshot = invoke.call(request.merge("operation" => "inspect"))
+        assert_empty owner.actions(tasks.show(manager.id), tasks.show(task.id))
+        receipt = invoke.call(snapshot.merge(request, "operation" => "authorize", "actions" => ["delegate"],
+          "expires_at" => policy["expires_at"]))
+        assert_equal ["delegate"], owner.actions(tasks.show(manager.id), tasks.show(task.id))
+        invoke.call(request.merge("operation" => "revoke", "revision" => receipt["revision"]))
+        after_revoke = invoke.call(request.merge("operation" => "inspect"))
+        refute_equal snapshot.fetch("revision"), after_revoke.fetch("revision")
+        assert_empty owner.actions(tasks.show(manager.id), tasks.show(task.id))
+      end
+    end
+  end
+
+  def test_replay_revocation_scope_and_legacy_holds
+    Ace::Task::Molecules::GitIgnoredPath.stub(:ignored_task?, true) do
+      @private << @manager
+      request = {"owner" => "owner", "manager" => @manager.id}
+      snapshot = @owner.transition(request.merge("operation" => "inspect"))
+      grant = request.merge(snapshot, "operation" => "authorize", "actions" => ["delegate"], "expires_at" => @policy["expires_at"])
+      assert_raises(Ace::Overseer::Error) { @owner.transition(grant.merge("actions" => ["merge"])) }
+      assert_raises(Ace::Overseer::Error) { @owner.transition(grant.merge("owner" => "foreign")) }
+      @owner.transition(grant)
+      assert_equal ["delegate"], intake["tasks"].first["actions"]
+      assert_raises(Ace::Overseer::Error) { @operations.authorize!(@manager.id, nil) }
+      @owner.transition(request.merge("operation" => "revoke", "revision" => grant["revision"]))
+      assert_raises(Ace::Overseer::Error) { @owner.transition(grant) }
+      refute intake["tasks"].first["eligible"]
+      %w[external_owner launch_hold_revision unintended_continuation].each do |field|
+        @manager.metadata[field] = "owner decision"
+        assert_raises(Ace::Overseer::Error) { commission }
+        @manager.metadata.delete(field)
+      end
+    end
+  end
+
+  def test_only_a_trusted_new_git_checkout_can_extend_a_commission
+    %w[t ace-t].each do |prefix|
+      Dir.mktmpdir("checkout") do |root|
+        Dir.chdir(root) { verify_worktree(root, prefix) }
+      end
+    end
+  end
+
+  def verify_worktree(root, prefix)
+    @task.metadata = {"roles" => Operations::ROLES.first}
+    @private.clear
+    FileUtils.mkdir_p(".ace/git")
+    File.write(".ace/git/worktree.yml", "git:\n  worktree:\n    task:\n      directory_format: '#{prefix}.{task_id}'\n")
+
+    system("git", "init", "-q", root, exception: true)
+    system("git", "-C", root, "-c", "user.email=t@example.org", "-c", "user.name=T", "commit",
+      "-qm", "base", "--allow-empty", exception: true)
+    path = File.join(root, ".ace-wt/#{prefix}.123")
+    system("git", "-C", root, "worktree", "add", "-q", "-b", "123-goal", path, exception: true)
+    @policy["root"] = root
+    assert_equal path, @owner.send(:expected, @task)
+    @private << @manager
+    Ace::Task::Molecules::GitIgnoredPath.stub(:ignored_task?, true) do
+      Dir.stub(:pwd, root) { commission }
+      prior = @task.dup
+      @task.metadata = @task.metadata.merge("worktree" => {"branch" => "123-goal", "path" => ".ace-wt/#{prefix}.123"})
+      result = {worktree_path: path, branch: "123-goal", created: true}
+      assert_raises(Ace::Overseer::Error) { @owner.provision(@manager, prior) { result.merge(created: false) } }
+      assert_raises(Ace::Overseer::Error) { @owner.provision(@manager, prior) { result.merge(worktree_path: root) } }
+      @task.content = "substitute"
+      assert_raises(Ace::Overseer::Error) { @owner.provision(@manager, prior) { result } }
+      @task.content = prior.content
+      assert_equal result, @owner.provision(@manager, prior) { result }
+      assert intake["tasks"].first["eligible"]
+      system("git", "-C", path, "switch", "-qc", "foreign", exception: true)
+      assert_raises(Ace::Overseer::Error) { @owner.verify_checkout!(@manager, @task, path) }
+      @task.metadata["worktree"]["branch"] = "foreign"
+      refute intake["tasks"].first["eligible"]
+    end
+  end
+
+  def test_dynamic_owner_commission_and_stale_or_held_effects
+    Ace::Task::Molecules::GitIgnoredPath.stub(:ignored_task?, true) do
+      assert_empty intake["tasks"]
+      @private << @manager
+      refute intake["tasks"].first["eligible"]
+      commission
+      request = intake["tasks"].first.slice("id", "revision").merge("action" => "delegate")
+      assert_equal "one", @operations.call(request)["assignment"]
+      assert_equal [[:delegate, {manager_ref: @manager.id, task_ref: @task.id, runtime: "herdr"}]], @calls
+      @task.content = "revised"
+      assert_raises(Ace::Overseer::Error) { @operations.call(request) }
+      refute intake["tasks"].first["eligible"]
+      commission
+      request.merge!(intake["tasks"].first.slice("revision"))
+      assert_equal "two", @operations.call(request.merge("action" => "handoff"))["assignment"]
+      %w[approve merge run test shell write].each do |action|
+        assert_raises(Ace::Overseer::Error) { @operations.call(request.merge("action" => action)) }
+      end
+      @policy["hold"] = true
+      assert_raises(Ace::Overseer::Error) { @operations.call(request) }
+      @policy["hold"] = false
+      @manager.metadata["hold"] = {"revision" => request["revision"]}
+      refute intake["tasks"].first["eligible"]
+      assert_raises(Ace::Overseer::Error) { @operations.authorize!(@manager.id, nil) }
+      @manager.metadata.delete("hold")
+      @task.metadata["roles"] = ["second-captain"]
+      refute intake["tasks"].first["eligible"]
+      assert_equal 2, @calls.size
+    end
+  end
+
+  def test_recovery_requires_current_role_assignment_and_hold_clearance
+    @private << @manager
+    step = Task.new(id: "abc.t.456", status: "in-progress", metadata: {"role" => "worker", "assignment" => "one"})
+    @manager.subtasks << step
+    config = Struct.new(:task, :role, :assignment).new(@task.id, "worker", "one")
+    Ace::Task::Molecules::GitIgnoredPath.stub(:ignored_task?, true) do
+      commission
+      @operations.authorize!(nil, config)
+      config.role = "integrator"
+      assert_raises(Ace::Overseer::Error) { @operations.authorize!(nil, config) }
+      config.role = "worker"
+      step.metadata["hold"] = true
+      assert_raises(Ace::Overseer::Error) { @operations.authorize!(nil, config) }
+      assert_raises(Ace::Overseer::Error) { @operations.authorize!(@manager.id, nil) }
+    end
+  end
+
+  def test_live_event_projection_only_reads_current_revision
+    assert_empty intake["events"]
+    event = Struct.new(:id, :type, :status, :result, :kind, :title, :content, :answer, :questions,
+      :tags, :recipient, :reply_to, :metadata, :file_path, keyword_init: true).new(
+        id: "inbound", type: "question", status: "open", content: "issue", metadata: {}, file_path: "/private/path")
+    @inbox << event
+    request = intake["events"].first.slice("id", "revision").merge("action" => "read")
+    refute_includes intake.to_s, "/private/path"
+    assert_equal "issue", @operations.call(request)["content"]
+    event.answer = "new decision"
+    assert_raises(Ace::Overseer::Error) { @operations.call(request) }
+    request["revision"] = intake["events"].first["revision"]
+    assert_equal "new decision", @operations.call(request)["answer"]
+    event.metadata["secret"] = true
+    assert intake["events"].first["restricted"]
+    assert_raises(Ace::Overseer::Error) { @operations.call(request) }
+    @inbox.clear
+    assert_raises(Ace::Overseer::Error) { @operations.call(request) }
+  end
+end

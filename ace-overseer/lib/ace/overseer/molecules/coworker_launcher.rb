@@ -6,6 +6,7 @@ require "ace/coworker/molecules/execution_binding"
 require "ace/herdr"
 require "ace/herdr/atoms/native_agent_session"
 require_relative "session_environment"
+require_relative "manager_operations"
 require_relative "eyes_readiness"
 
 module Ace::Overseer::Molecules
@@ -56,6 +57,7 @@ module Ace::Overseer::Molecules
       ready!
       path = File.expand_path(config_path, worktree_path)
       brief = @brief_factory.call(worktree_path, path)
+      ManagerOperations.guard!(config: brief.config, worktree_path: worktree_path)
       @bindings.with_lock(path) do |document, save|
         unless document["assignment"] == brief.config.assignment && document["role"] == brief.config.role &&
             document["task"] == brief.config.task

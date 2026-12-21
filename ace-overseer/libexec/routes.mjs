@@ -9,6 +9,7 @@ export function route(policy, method, path, body) {
   if (method === 'POST' && path === '/v4/chat/completions' && json().model === 'glm-5.4' && json().stream === true) {
     return {origin: policy.provider, path, kind: 'model'}
   }
+  if (role === 'lab-overseer' || role === 'project-overseer') return
   for (const project of [repo, fork].filter(Boolean)) {
     for (const service of ['git-upload-pack', 'git-receive-pack']) {
       if (service === 'git-receive-pack' && (role !== 'worker' || project !== fork || fork === repo || fork.split('/')[0] !== account)) continue

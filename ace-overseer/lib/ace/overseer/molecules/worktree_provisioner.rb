@@ -17,7 +17,7 @@ module Ace
             return recover_from_stale_worktree(task_ref_str, source: :switch, previous_result: switch_result)
           end
 
-          create_result = @manager.create_task(task_ref_str, defer_setup: true)
+          create_result = create_task(task_ref_str)
           raise Error, create_result[:error] || "Failed to provision worktree for task #{task_ref}" unless create_result[:success]
 
           created = !create_result[:existing]
@@ -27,6 +27,12 @@ module Ace
         end
 
         private
+
+        def create_task(ref)
+          options = {defer_setup: true}
+          options[:no_push] = true if ENV.key?("ACE_MANAGER_POLICY")
+          @manager.create_task(ref, **options)
+        end
 
         def build_result(result, created:)
           {
@@ -44,7 +50,7 @@ module Ace
         def recover_from_stale_worktree(task_ref, source:, previous_result:)
           @manager.prune
 
-          retry_result = @manager.create_task(task_ref, defer_setup: true)
+          retry_result = create_task(task_ref)
           raise Error, retry_result[:error] || "Failed to provision worktree for task #{task_ref}" unless retry_result[:success]
 
           created = !retry_result[:existing]

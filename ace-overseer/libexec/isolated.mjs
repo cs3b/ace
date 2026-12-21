@@ -5,6 +5,7 @@ import http from 'node:http'
 import path from 'node:path'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
+import {managerFlags,managerServer} from './manager.mjs'
 import {relay} from './routes.mjs'
 
 const env = process.env
@@ -125,8 +126,25 @@ async function start() {
   const {root, role, runtime, gems, project} = config
   const policy = read(config.policy)
   if (createHash('sha256').update(JSON.stringify(policy)).digest('hex') !== config.digest) fail()
-  if (policy.role !== role || policy.worktree !== root || process.cwd() !== root ||
+  const manager = role === 'lab-overseer' || role === 'project-overseer'
+  if (policy.role !== role || (manager ? policy.root : policy.worktree) !== root || process.cwd() !== root ||
       !env.HERDR_PANE_ID || !env.HERDR_SOCKET_PATH || env.HERDR_ENV !== '1') fail()
+  if (manager) {
+    const key = read(runtime.credentials).zai.key
+    if (typeof key !== 'string' || !/^[a-zA-Z0-9._~-]{12,}$/.test(key)) fail()
+    const current = await managerServer(dir,config,policy,key,read)
+    const ops = http.createServer((req,res)=>{
+      try { current(); relay(policy,{model:key,forge:'unused-manager-route'},req,res) }
+      catch { res.writeHead(403); res.end() }
+    })
+    const expected = reserveSession(root)
+    const reports = net.createServer(client=>report(client,expected))
+    for (const [server,file] of [[ops,'operations'],[reports,'reports']]) {
+      server.listen(dir+'/'+file)
+      await once(server,'listening')
+    }
+    return launch(managerFlags(dir,config,env,expected))
+  }
   const exposed = [root, policy.git, gems, '/usr', ...runtime.path]
   for (const source of [config.policy, runtime.credentials, dir]) {
     const real = fs.realpathSync(source)
@@ -209,6 +227,10 @@ async function start() {
     '--ro-bind',import.meta.dirname + '/git-remote-https','/run/git/git-remote-https',
     '--ro-bind',import.meta.dirname + '/inside.mjs','/run/inside.mjs',
     '--chdir',root,'--',runtime.node,'/run/inside.mjs',runtime.pi,...args)
+  launch(flags)
+}
+
+function launch(flags) {
   const child = spawn('/usr/bin/bwrap',flags,{stdio:'inherit',env:{}})
   child.once('error', () => process.exit(1))
   child.once('exit', code => process.exit(code ?? 1))
