@@ -80,8 +80,19 @@ async function start() {
     if (exposed.some(base => real === base || real.startsWith(base + '/'))) fail()
   }
   if ([root, policy.git].some(base => fs.realpathSync(base) !== base)) fail()
-  const prepare = root + '/.ace-local/coworker/prepare'
+  if (policy.git === project || project.startsWith(policy.git + '/') || policy.git.startsWith(project + '/') ||
+      path.basename(policy.git) !== 'git' || path.basename(path.dirname(policy.git)) !== config.assignment) fail()
+  const pointer = root + '/.git'
+  const pointerStat = fs.lstatSync(pointer)
+  if (!pointerStat.isFile() || pointerStat.nlink !== 1) fail()
+  const local = root + '/.ace-local'
+  const coworker = local + '/coworker'
+  const prepare = coworker + '/prepare'
   if (fs.realpathSync(prepare) !== prepare) fail()
+  for (const name of fs.readdirSync(prepare)) {
+    const stat = fs.lstatSync(prepare + '/' + name)
+    if (!stat.isFile() || stat.nlink !== 1) fail()
+  }
   const keys = {model:read(runtime.credentials).zai.key, forge:policy.token}
   if (!Object.values(keys).every(k => typeof k === 'string' && /^[a-zA-Z0-9._~-]{12,}$/.test(k))) fail()
   const args = process.argv.slice(2)
@@ -102,13 +113,11 @@ async function start() {
     server.listen(dir + '/' + file)
     await once(server, 'listening')
   }
-  const proxy = 'http://127.0.0.1:19081'
   const inner = {
-    HOME:'/tmp/home', TERM:'xterm-256color', LANG:'C.UTF-8', PATH:[gems + '/bin',...runtime.path].join(':'),
+    HOME:'/tmp/home', TERM:'xterm-256color', LANG:'C.UTF-8', PATH:[gems + '/bin',...runtime.path,'/usr/lib/git-core'].join(':'),
     ACE_TOOLCHAIN:'installed', GEM_HOME:gems, GEM_PATH:gems, PI_CODING_AGENT_DIR:dir,
     HERDR_ENV:'1', HERDR_PANE_ID:env.HERDR_PANE_ID, HERDR_SOCKET_PATH:'/run/reports',
-    GIT_TERMINAL_PROMPT:'0', GIT_CONFIG_NOSYSTEM:'1', GIT_CONFIG_COUNT:'1',
-    GIT_CONFIG_KEY_0:'url.' + proxy + '/.insteadOf', GIT_CONFIG_VALUE_0:policy.origin + '/',
+    GIT_TERMINAL_PROMPT:'0', GIT_CONFIG_NOSYSTEM:'1', GIT_EXEC_PATH:'/run/git',
     ACE_FORGEJO_RELAY:policy.origin, XDG_DATA_HOME:'/tmp/home/data'
   }
   const flags = ['--unshare-all','--die-with-parent','--new-session','--cap-drop','ALL','--clearenv',
@@ -127,10 +136,13 @@ async function start() {
     if (!ext.startsWith(path.dirname(runtime.path[0]) + '/pi-extensions/') || fs.realpathSync(ext) !== ext) fail()
     flags.push('--ro-bind',path.dirname(ext),path.dirname(ext))
   }
-  flags.push('--bind', root, root, '--bind', policy.git, project + '/.git',
-    '--ro-bind',prepare,prepare,
+  flags.push('--bind', root, root, '--ro-bind',pointer,pointer,'--bind', policy.git, project + '/.git',
+    // Pin every ancestor as a distinct mount point. Neither rename nor
+    // exchange can replace any component of the host commission path.
+    '--bind',local,local,'--bind',coworker,coworker,'--ro-bind',prepare,prepare,
     '--ro-bind',dir + '/public','/run/pi','--tmpfs',dir,'--bind',sessions,sessions,
     '--ro-bind',dir + '/reports','/run/reports','--ro-bind',dir + '/operations','/run/operations',
+    '--ro-bind',import.meta.dirname + '/git-remote-https','/run/git/git-remote-https',
     '--ro-bind',import.meta.dirname + '/inside.mjs','/run/inside.mjs',
     '--chdir',root,'--',runtime.node,'/run/inside.mjs',runtime.pi,...args)
   const child = spawn('/usr/bin/bwrap',flags,{stdio:'inherit',env:{}})

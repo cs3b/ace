@@ -115,7 +115,7 @@ module Ace::Overseer::Molecules
           policy["expires_at"].is_a?(Integer) && policy["expires_at"] > Time.now.to_i &&
           policy["role"] == selection.role && policy["commission"] == role && policy["worktree"] == root &&
           root.start_with?("#{project}/.ace-wt/") && File.realpath(root) == root &&
-          File.directory?(git) && File.realpath(git) == git && !git.start_with?("#{project}/") &&
+          dedicated_git?(git, root, selection, directory, assignment) &&
           %r{\Ahttps://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9_-]+)*\z}.match?(policy["provider"]) &&
           %r{\Ahttps://[a-zA-Z0-9.-]+(?::[0-9]+)?\z}.match?(policy["origin"]) &&
           policy["repo"] && repositories.all? { |repo| %r{\A[\w-]+/[\w-]+\z}.match?(repo) } &&
@@ -140,6 +140,40 @@ module Ace::Overseer::Molecules
        "ACE_ISOLATED_LAUNCHER" => File.join(LAUNCHER, "isolated.mjs")}
     rescue KeyError, TypeError, SystemCallError
       raise Ace::Overseer::Error, "managed session policy is unavailable"
+    end
+
+    # A complete, dedicated common directory is required. A project,
+    # ancestor, sibling checkout, symlink or partial copy is never a substitute.
+    def dedicated_git?(git, root, selection, directory, assignment)
+      return false unless File.realpath(git) == git && File.basename(git) == "git" &&
+        File.basename(File.dirname(git)) == assignment
+      runtime = selection.runtime
+      document = @loader.call
+      scopes = ([document["coordinator"]] + document.fetch("projects")).compact
+      protected_paths = scopes.flat_map { |scope| [scope.fetch("path"), *scope.fetch("environment_files", {}).values] }
+      protected_paths.concat([directory, selection.gem_home, runtime.fetch("credentials"), @manifest_path,
+        runtime.fetch("herdr").fetch("socket"), *runtime.fetch("path"), "/usr", LAUNCHER])
+      return false if protected_paths.any? do |item|
+        path = File.exist?(item) ? File.realpath(item) : File.expand_path(item)
+        git == path || git.start_with?("#{path}/") || path.start_with?("#{git}/")
+      end
+      pointer = File.join(root, ".git")
+      return false unless File.realpath(pointer) == pointer && File.file?(pointer)
+      prefix = "gitdir: #{selection.path}/.git/worktrees/"
+      entry = File.read(pointer, 4096).to_s.chomp
+      name = entry.delete_prefix(prefix)
+      return false unless entry.start_with?(prefix) && /\A[\w-][\w.-]*\z/.match?(name)
+      linked = File.join(git, "worktrees", name)
+      return false unless Dir.children(File.join(git, "worktrees")) == [name] &&
+        File.realpath(linked) == linked && %w[objects refs].all? do |key|
+          path = File.join(git, key)
+          File.directory?(path) && File.realpath(path) == path
+        end
+      return false if %w[alternates http-alternates].any? { |key| File.exist?(File.join(git, "objects/info", key)) }
+      [File.join(git, "config"), *%w[commondir HEAD gitdir].map { |file| File.join(linked, file) }].all? do |path|
+        File.realpath(path) == path && File.file?(path) && File.stat(path).nlink == 1
+      end && File.read(File.join(linked, "gitdir"), 4096).to_s.chomp == pointer &&
+        File.read(File.join(linked, "commondir"), 4096).to_s.chomp == "../.."
     end
 
     def selection_for(root, role)

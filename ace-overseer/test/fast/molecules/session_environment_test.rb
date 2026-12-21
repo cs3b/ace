@@ -47,9 +47,19 @@ class SessionEnvironmentTest < AceOverseerTestCase
   def prepare_managed(role)
     @project = File.join(@root, "project")
     @work = File.join(@project, ".ace-wt/task")
-    @git = File.join(@root, "private-git")
+    @git = File.join(@root, "task", "git")
     FileUtils.mkdir_p(File.join(@work, ".ace-local/coworker/prepare"))
     FileUtils.mkdir_p(@git)
+    # Simulate the separately provisioned common directory for one linked worktree.
+    File.write(File.join(@work, ".git"), "gitdir: #{@project}/.git/worktrees/task\n")
+    output, status = Open3.capture2e({"HOME" => @root, "PATH" => "/usr/bin"}, "/usr/bin/git", "init", "--bare", @git, unsetenv_others: true)
+    assert status.success?, output
+    File.open(File.join(@git, "config"), "a") { |f| f.puts %[\n[remote "origin"]\n  url = https://forge.invalid/owner/project.git] }
+    linked = File.join(@git, "worktrees/task")
+    FileUtils.mkdir_p(linked)
+    File.write(File.join(linked, "commondir"), "../..\n")
+    File.write(File.join(linked, "HEAD"), "ref: refs/heads/candidate\n")
+    File.write(File.join(linked, "gitdir"), "#{@work}/.git\n")
     @document["projects"][0].merge!("path" => @project,
       "environment_files" => {"worker" => @role, "verifier" => @role, "integrator" => @role})
     @document["roles"] << {"id" => "integrator", "instructions" => "wfi://coworker/integrator"}
@@ -110,6 +120,21 @@ class SessionEnvironmentTest < AceOverseerTestCase
     end
   end
 
+  def test_rejects_non_dedicated_git_sources
+    prepare_managed("worker")
+    [@work, @project, File.dirname(@project), @root, File.join(@root, "empty/task/git")].each do |bad|
+      FileUtils.mkdir_p(bad)
+      write_private(@role, @policy.merge("git" => bad))
+      assert_raises(Ace::Overseer::Error) { environment.with_environment(root: @work, assignment: "task", role: "worker") { flunk } }
+    end
+    write_private(@role, @policy)
+    @document["projects"] << {"id" => "other", "path" => File.dirname(@git)}
+    assert_raises(Ace::Overseer::Error) { environment.with_environment(root: @work, assignment: "task", role: "worker") { flunk } }
+    @document["projects"].pop
+    File.write(File.join(@git, "objects/info/alternates"), @project)
+    assert_raises(Ace::Overseer::Error) { environment.with_environment(root: @work, assignment: "task", role: "worker") { flunk } }
+  end
+
   def test_broker_operation_matrix_and_response_filter
     output, status = Open3.capture2e("/usr/bin/node", File.join(__dir__, "isolated_routes.mjs"))
     assert status.success?, output
@@ -118,15 +143,12 @@ class SessionEnvironmentTest < AceOverseerTestCase
   def test_real_namespace_cannot_read_host_credentials_or_escape_via_symlink
     prepare_managed("reviewer")
     File.symlink(@role, File.join(@work, "linked"))
-    # Simulate the separately provisioned common directory for one linked worktree.
-    File.write(File.join(@work, ".git"), "gitdir: #{@project}/.git/worktrees/task\n")
-    output, status = Open3.capture2e({"HOME" => @root, "PATH" => "/usr/bin"}, "/usr/bin/git", "init", "--bare", @git, unsetenv_others: true)
-    assert status.success?, output
-    linked = File.join(@git, "worktrees/task")
-    FileUtils.mkdir_p(linked)
-    File.write(File.join(linked, "commondir"), "../..\n")
-    File.write(File.join(linked, "HEAD"), "ref: refs/heads/candidate\n")
-    File.write(File.join(linked, "gitdir"), "#{@work}/.git\n")
+    prepare = File.join(@work, ".ace-local/coworker/prepare")
+    commission = File.join(prepare, "reviewer.yml")
+    lock = "#{commission}.lock"
+    File.write(commission, "running")
+    File.write(lock, "")
+    lock_identity = File.stat(lock).ino
     socket = File.join(@root, "native.sock")
     server = UNIXServer.new(socket)
     @document["session_runtime"]["herdr"]["socket"] = socket
@@ -149,6 +171,13 @@ class SessionEnvironmentTest < AceOverseerTestCase
       import {once} from 'node:events'
       import assert from 'node:assert/strict'
       import {execFileSync} from 'node:child_process'
+      for (const name of ['.ace-local','.ace-local/coworker','.ace-local/coworker/prepare']) {
+        assert.throws(() => fs.renameSync(name,name+'.moved'), {code:'EBUSY'})
+      }
+      assert.throws(() => fs.writeFileSync('.git','changed'), {code:'EROFS'})
+      for (const name of ['reviewer.yml','reviewer.yml.lock']) {
+        assert.throws(() => fs.writeFileSync('.ace-local/coworker/prepare/'+name,'changed'), {code:'EROFS'})
+      }
       const sdk = #{JSON.generate(sdk)}
       const core = sdk + '/@earendil-works/pi-coding-agent/dist/core/'
       const tool = sdk && (await import(core+'tools/read.js')).createReadToolDefinition(process.cwd())
@@ -158,6 +187,10 @@ class SessionEnvironmentTest < AceOverseerTestCase
         execFileSync('/bin/sh',['-c','test ! -r "$1"','probe',file])
       }
       assert.equal(execFileSync('/usr/bin/git',['symbolic-ref','HEAD']).toString().trim(),'refs/heads/candidate')
+      assert.equal(execFileSync('/usr/bin/git',['remote','get-url','origin']).toString().trim(),'https://forge.invalid/owner/project.git')
+      // A nonexistent repository must reach the narrow HTTP relay and be
+      // denied there. A DNS failure would mean Git bypassed its helper.
+      assert.throws(() => execFileSync('/usr/bin/git',['ls-remote','https://forge.invalid/other/private.git'],{stdio:'pipe'}),err=>err.stderr.toString().includes('403'))
       assert.equal(process.env.HERDR_SOCKET_PATH,'/run/reports')
       assert.equal(fs.existsSync(#{JSON.generate(socket)}),false)
       async function report(method,pane_id) {
@@ -222,8 +255,15 @@ class SessionEnvironmentTest < AceOverseerTestCase
         out, err, status = Open3.capture3(env, "pi", *args, chdir: @work, unsetenv_others: true)
         assert status.success?, err
         assert_equal "isolated\n", out
+        assert_equal lock_identity, File.stat(lock).ino
+        assert_equal "running", File.read(commission)
+        File.write(commission + ".new", "running")
+        File.rename(commission + ".new", commission)
       end
     end
+    File.write(commission, "retired")
+    assert_equal "retired", File.read(commission)
+    assert_equal lock_identity, File.stat(lock).ino
     assert reports.join(2)
     assert_equal ["pane.report_agent"] * 2, reports.value.map { |report| report["method"] }
   ensure

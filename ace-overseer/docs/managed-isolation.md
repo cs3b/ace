@@ -9,12 +9,25 @@ settings. Pi and fj see dummy keys. The installed model is zai/glm-5.4 with
 requested thinking medium. Check the effective level in the running Pi
 version.
 
+## Required host boundary
+
+**Do not activate any grant while any unconfined model tool, including
+a manager or advisor, runs as the credential reader or can command that
+account's shell or Herdr instance.** A private file mode and a clean
+environment cannot isolate a shared UID. This package isolates the
+listed coworker sessions only. The operator must first isolate every
+other model session or provide a separately protected execution account
+with a dedicated Herdr instance and a narrow, trusted submission channel.
+The latter requires host-side provisioning outside this package. No
+such channel is installed here. Keep grants absent if this boundary is
+unavailable, including during recovery.
+
 ## Provisioning contract
 
 Use a protected installed release with /usr/bin/node supporting
 `import.meta.dirname`, /usr/bin/bwrap, user namespaces, the installed Pi
 SDK under /usr/local/lib/node_modules/@earendil-works/pi-coding-agent,
-the release bin directory first in session_runtime.path and the installed
+/usr/lib/git-core/git-remote-http, the release bin directory first in session_runtime.path and the installed
 extensions under the release's pi-extensions. Install the matching
 ace-git-forgejo. Verify all mounted runtime directories contain only public
 software. The launch refuses missing isolation dependencies or old
@@ -60,13 +73,20 @@ report or environment variable inside the namespace can issue a grant.
 
 The operator must provision a **dedicated, credential-free Git common
 directory** outside the project, with linked metadata for this worktree.
-It appears inside at the project's .git path. Never point it at shared
+Use an absolute path ending in /<assignment>/git. Include precisely one
+worktrees entry matching the worktree's .git pointer, with commondir
+pointing to ../.. and gitdir pointing back to that worktree's .git file.
+The common directory must be disjoint from all configured projects,
+runtime and protected files. It appears inside at the project's .git path. Never point it at shared
 metadata or use alternates into a host repository. Transfer verified
 commits through the approved fork. Treat workspace data as untrusted,
 including hooks, links, configs and executables. Use a clean workspace
 without host sockets, hardlinks to private files, nested host mounts,
 other credentials, or existing secret-bearing transcripts. Keep host
-commission records under .ace-local/coworker/prepare. Do not execute
+commission records under .ace-local/coworker/prepare. The namespace pins
+the worktree, .ace-local and coworker separately so their names cannot
+be replaced. It mounts prepare and the .git pointer read-only. Only
+single-link regular files are supported in prepare. Do not execute
 workspace code on the host. No automatic provisioning, grant issuance,
 credential rotation or import of untrusted Git metadata is included.
 
@@ -76,7 +96,10 @@ The private loopback endpoint forwards smart HTTP reads, builder fork
 writes to the approved account, selected PR operations and the fixed
 model route. Use .git suffixes for Git URLs. Forgejo API requests use
 ace-git-forgejo. Arbitrary network commands and direct fj network
-operations have no egress. The two Herdr reports target this pane only.
+operations have no egress. The HTTPS helper preserves the declared remote
+for server discovery. Enforce any branch restrictions at the forge.
+Model requests must use streaming and receive a complete text/event-stream
+with JSON choice frames and a final [DONE] marker. Other formats are refused. The two Herdr reports target this pane only.
 The relay buffers up to 64 MiB per body and checks complete replies before
 delivery, so streaming output arrives after completion. Trusted upstreams
 must never reflect credentials into generated or encoded content.
