@@ -549,7 +549,8 @@ module Ace::Overseer::Molecules
         directory = execution["credentials_directory"]
         path = raw["value"]
         unless directory && raw["kind"] == "path" && path.is_a?(String) &&
-            path.start_with?("#{directory}/sessions/") && File.expand_path(path) == path
+            path.start_with?("#{directory}/sessions/") && File.expand_path(path) == path &&
+            SessionEnvironment.reserved_session(directory) == path
           raise Ace::Overseer::Error, "installed executor session is outside its private directory"
         end
       end

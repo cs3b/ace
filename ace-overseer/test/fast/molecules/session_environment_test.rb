@@ -244,19 +244,20 @@ class SessionEnvironmentTest < AceOverseerTestCase
       }
       assert.equal(await report('agent.start','pane'),'')
       assert.equal(await report('pane.report_agent','other'),'')
-      const previous = process.argv.indexOf('--session')
-      const sessionRoot = previous === -1 ? process.env.PI_CODING_AGENT_DIR+'/sessions' :
-        process.argv[previous+1].split('/sessions/')[0]+'/sessions'
-      const ref = {agent_session_path:previous !== -1 ? process.argv[previous+1] : sessionRoot+'/test/probe_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl'}
+      const selected = process.argv[process.argv.indexOf('--session')+1]
+      const fresh = selected.startsWith(process.env.PI_CODING_AGENT_DIR+'/sessions/')
+      const ref = {agent_session_path:selected}
+      const other = selected.replace(/[^/]+$/, 'probe_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl')
       const start = 'pane.report_agent_session'
       assert.equal(await report('pane.report_agent','pane'),'')
       assert.equal(await report('pane.report_agent','pane',ref),'')
       assert.equal(await report(start,'pane',ref),'')
-      if (previous === -1) assert.equal(await report(start,'pane',{...ref,session_start_source:'resume'}),'')
+      assert.equal(await report(start,'pane',{agent_session_path:other,session_start_source:'startup'}),'')
+      if (fresh) assert.equal(await report(start,'pane',{...ref,session_start_source:'resume'}),'')
       assert.equal(await report(start,'pane',{...ref,session_start_source:'fork'}),'')
       assert.equal(await report('pane.report_agent','pane',{session_start_source:'startup'}),'')
-      assert.equal(JSON.parse(await report(start,'pane',{...ref,session_start_source:previous === -1?'startup':'resume'})).result,true)
-      assert.equal(await report('pane.report_agent','pane',{agent_session_path:ref.agent_session_path.replace('/test/','/foreign/')}),'')
+      assert.equal(JSON.parse(await report(start,'pane',{...ref,session_start_source:fresh?'startup':'resume'})).result,true)
+      assert.equal(await report('pane.report_agent','pane',{agent_session_path:other}),'')
       assert.equal(JSON.parse(await report('pane.report_agent','pane',{...ref,seq:2})).result,true)
       assert.equal(process.env.ACE_ISOLATED_LAUNCHER,undefined)
       assert.equal(process.env.ACE_TOOLCHAIN,'installed')
@@ -285,26 +286,22 @@ class SessionEnvironmentTest < AceOverseerTestCase
         assert.deepEqual([captured.model,captured.reasoning_effort,captured.thinking],
           ['glm-5.4',undefined,{type:'enabled',clear_thinking:false}])
       }
-      const resume = process.argv.indexOf('--session')
       if (sdk) {
         const {SessionManager} = await import(core+'session-manager.js')
-        if (resume === -1) {
-          fs.mkdirSync(dir+'/sessions/test')
-          const session = SessionManager.create(process.cwd(),dir+'/sessions/test')
+        const session = SessionManager.open(selected)
+        assert.equal(session.getSessionFile(),selected)
+        assert(selected.endsWith('_'+session.getSessionId()+'.jsonl'))
+        if (fresh) {
           session.appendMessage({role:'user',content:'fixture',timestamp:Date.now()})
           session.appendMessage({role:'assistant',content:[{type:'text',text:'safe'}],provider:'zai',model:'glm-5.4',api:'openai-completions',stopReason:'stop',timestamp:Date.now()})
         } else {
-          const session = SessionManager.open(process.argv[resume+1])
           assert.equal(session.getEntries()[0].message.content,'fixture')
           assert.equal(session.getEntries()[1].message.model,'glm-5.4')
         }
-      } else if (resume === -1) {
-        fs.mkdirSync(dir+'/sessions/test')
-        fs.writeFileSync(ref.agent_session_path,'fixture')
       } else {
-        const path = process.argv[resume+1]
-        assert.equal(fs.readFileSync(path,'utf8'),'fixture')
-        assert.equal(fs.existsSync(path.split('/sessions/')[0]+'/launch.json'),false)
+        const header = JSON.parse(fs.readFileSync(selected,'utf8').trim())
+        assert.equal(header.cwd, process.cwd())
+        assert(selected.endsWith('_'+header.id+'.jsonl'))
       }
       console.log("isolated")
     JS
@@ -313,7 +310,7 @@ class SessionEnvironmentTest < AceOverseerTestCase
     previous = nil
     2.times do
       environment.with_environment(root: @work, assignment: "task", role: "reviewer") do |file, directory, args|
-        args += ["--session", Dir.glob(File.join(previous, "sessions/test/*.jsonl")).fetch(0)] if previous
+        args += ["--session", Ace::Overseer::Molecules::SessionEnvironment.reserved_session(previous)] if previous
         previous = directory
         @directories << directory
         env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane")
@@ -334,6 +331,9 @@ class SessionEnvironmentTest < AceOverseerTestCase
       refute_equal "pi", start.fetch("host_owner")
       assert_equal "pi", status.fetch("host_owner")
     end
+    file = reports.value.first.dig("params", "agent_session_path")
+    assert_equal [file], reports.value.map { |report| report.dig("params", "agent_session_path") }.uniq
+    assert file.end_with?("_#{JSON.parse(File.open(file, &:readline).strip).fetch('id')}.jsonl")
     assert_equal %w[startup resume], reports.value.filter_map { |report| report.dig("params", "session_start_source") }
     assert_equal ["pane.report_agent_session", "pane.report_agent"] * 2, reports.value.map { |report| report["method"] }
   ensure

@@ -438,6 +438,18 @@ class CoworkerLauncherTest < AceOverseerTestCase
     refute YAML.safe_load_file(@path).fetch("execution").key?("session_path")
   end
 
+  def test_installed_private_path_must_match_supervisor_reservation
+    @executor.define_singleton_method(:agent_start) do |**args|
+      super(**args)
+      directory = JSON.parse(File.read(args.fetch(:env_file))).fetch("PI_CODING_AGENT_DIR")
+      approved = File.join(directory, "sessions", "owner", "time_#{Session.fetch('value')}.jsonl")
+      File.write(File.join(directory, "session.json"), JSON.generate("file" => approved), perm: 0o600)
+      self.session = Session.merge("kind" => "path", "value" => approved.sub("time_", "other_"))
+    end
+    assert_raises(Ace::Overseer::Error) { launch(launcher(env: {"ACE_TOOLCHAIN" => "installed"})) }
+    assert_empty @executor.prompts
+  end
+
   def test_first_start_requires_ready_owner_before_prompt
     @executor.interactive_ready = false
     assert_raises(Ace::Overseer::Error) { launch }

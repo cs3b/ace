@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import http from 'node:http'
@@ -23,7 +23,20 @@ function read(file) {
 // A supervisor owns exactly one Pi session. Until Herdr acknowledges
 // its startup report, neither status updates nor name publication are valid.
 let sessionPath, pendingSession = false
-function report(client, sessions) {
+// Pi 1.6 persists new sessions lazily. Reserve its version-3 header and
+// pass one explicit file so the first hook cannot choose its own UUID.
+function reserveSession(root) {
+  const id = randomUUID()
+  const timestamp = new Date().toISOString()
+  const folder = dir+'/sessions/--'+root.slice(1).replaceAll('/','-').replaceAll(':','-')+'--'
+  const file = folder+'/'+timestamp.replace(/[:.]/g,'-')+'_'+id+'.jsonl'
+  fs.mkdirSync(folder,{mode:0o700})
+  fs.writeFileSync(file,JSON.stringify({type:'session',version:3,id,timestamp,cwd:root})+'\n',{flag:'wx',mode:0o600})
+  fs.writeFileSync(dir+'/session.json',JSON.stringify({file}),{flag:'wx',mode:0o600})
+  return file
+}
+
+function report(client, expected) {
   let data = ''
   client.on('error', () => client.destroy())
   client.setTimeout(3000, () => client.destroy())
@@ -49,7 +62,7 @@ function report(client, sessions) {
         params.session_start_source = p.session_start_source
       }
       const file = p.agent_session_path
-      if (typeof file !== 'string' || path.resolve(file) !== file || !file.startsWith(sessions + '/') ||
+      if (typeof file !== 'string' || file !== expected ||
           p.agent_session_id !== undefined ||
           !/_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl$/.test(file)) fail()
       params.agent_session_path = file
@@ -124,11 +137,14 @@ async function start() {
     const previous = path.dirname(sessions)
     if (path.basename(sessions) !== 'sessions' || path.dirname(previous) !== path.dirname(dir) ||
         !path.basename(previous).startsWith('ace-session-') ||
+        read(previous+'/session.json').file !== transcript ||
         JSON.stringify(read(previous + '/launch.json')) !== JSON.stringify(config)) fail()
   }
   if (!Number.isSafeInteger(policy.expires_at) || policy.expires_at <= Date.now() / 1000) fail()
   const ops = http.createServer((req,res) => relay(policy, keys, req, res))
-  const reports = net.createServer(client => report(client, sessions))
+  if (!args.includes('--session')) args.unshift('--session',reserveSession(root))
+  const expected = args[args.indexOf('--session')+1]
+  const reports = net.createServer(client => report(client, expected))
   for (const [server, file] of [[ops,'operations'],[reports,'reports']]) {
     server.listen(dir + '/' + file)
     await once(server, 'listening')

@@ -88,6 +88,18 @@ module Ace::Overseer::Molecules
       raise Ace::Overseer::Error, "managed session is unavailable"
     end
 
+    def self.reserved_session(directory)
+      File.open(File.join(directory, "session.json"), File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+        stat = file.stat
+        unless stat.file? && stat.uid == Process.uid && (stat.mode & 0o777) == 0o600 && stat.size <= MAX_BYTES
+          raise Ace::Overseer::Error, "invalid private session reservation"
+        end
+        JSON.parse(file.read(MAX_BYTES + 1)).fetch("file")
+      end
+    rescue JSON::ParserError, KeyError, TypeError, SystemCallError
+      raise Ace::Overseer::Error, "private session reservation unavailable"
+    end
+
     def self.cleanup(directory)
       return unless directory
       # Only our exact scratch directory; never a caller's home/config root.

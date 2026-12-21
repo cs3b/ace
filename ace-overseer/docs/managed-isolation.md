@@ -12,8 +12,11 @@ clear_thinking false. The SDK omitted reasoning_effort on the wire.
 This differs from a registry mapping medium to high. Verify provider
 support before rollout. The test makes no claim about server-side effort.
 
-The foreground supervisor publishes its Pi process name upon a validated
-native report. The relay preserves Pi's startup or resume reason, session
+The supervisor reserves a fresh Pi 1.6 session with a version 3 header.
+Its UUID, filename and canonical cwd are fixed before startup. Both fresh
+and resumed launches pass the exact file via --session. The supervisor
+keeps the path reservation outside the mount and publishes its Pi process
+name only after Herdr acknowledges the bound startup report. The relay preserves Pi's startup or resume reason, session
 reference and sequence. Herdr still owns interactive readiness. Require the
 matching native session before submitting a coworker prompt, including
 after recovery. Keep Bubblewrap's separate terminal session enabled.
