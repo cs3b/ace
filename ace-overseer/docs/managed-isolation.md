@@ -6,8 +6,17 @@ Pi process and its tools in Bubblewrap with private process, mount and
 network namespaces. Only the supervisor opens the role policy and provider
 login during dispatch. The Herdr environment contains paths and launch
 settings. Pi and fj see dummy keys. The installed model is zai/glm-5.4 with
-requested thinking medium. Check the effective level in the running Pi
-version.
+requested thinking medium. In the offline Pi 1.6.0 test with the custom
+model registry, Pi reported medium and sent enabled thinking with
+clear_thinking false. The SDK omitted reasoning_effort on the wire.
+This differs from a registry mapping medium to high. Verify provider
+support before rollout. The test makes no claim about server-side effort.
+
+The foreground supervisor publishes its Pi process name upon a validated
+native report. The relay preserves Pi's startup or resume reason, session
+reference and sequence. Herdr still owns interactive readiness. Require the
+matching native session before submitting a coworker prompt, including
+after recovery. Keep Bubblewrap's separate terminal session enabled.
 
 ## Required host boundary
 

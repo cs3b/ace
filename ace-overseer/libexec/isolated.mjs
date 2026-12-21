@@ -39,6 +39,12 @@ function report(client, sessions) {
         if (!['working','blocked','idle'].includes(p.state)) fail()
         params.state = p.state
       }
+      // The native lifecycle gate requires the actual Pi start reason
+      // before it anchors a new foreground generation to the session.
+      if (p.session_start_source !== undefined) {
+        if (method !== 'pane.report_agent_session' || !['startup','resume'].includes(p.session_start_source)) fail()
+        params.session_start_source = p.session_start_source
+      }
       if (p.agent_session_path) {
         const file = p.agent_session_path
         if (typeof file !== 'string' || path.resolve(file) !== file || !file.startsWith(sessions + '/') ||
@@ -47,6 +53,11 @@ function report(client, sessions) {
       } else if (typeof p.agent_session_id === 'string' && /^[a-f0-9-]{36}$/.test(p.agent_session_id)) {
         params.agent_session_id = p.agent_session_id
       } else if (method === 'pane.report_agent_session') fail()
+      // Herdr identifies the foreground Pi owner by process name. The
+      // interactive child deliberately lives in a separate session. Publish
+      // that name only on a validated native report from inside the sandbox,
+      // never on wrapper startup. Herdr still owns readiness and identity.
+      process.title = 'pi'
       const socket = net.connect(env.HERDR_SOCKET_PATH)
       socket.on('error', () => client.destroy())
       socket.setTimeout(2000, () => socket.destroy())

@@ -28,6 +28,7 @@ class CoworkerLauncherTest < AceOverseerTestCase
     end
 
     def agent_start(**values)
+      @name = values.fetch(:name)
       @starts << values
       @dead = false
       raise "environment file missing at launch" unless File.file?(values.fetch(:env_file))
@@ -37,7 +38,18 @@ class CoworkerLauncherTest < AceOverseerTestCase
     def pane_get(pane)
       raise Ace::Herdr::PaneNotFoundError, "gone" unless @closes.empty?
       Result.new({"result" => {"pane" => {"pane_id" => pane, "terminal_id" => terminal_id,
-        "agent" => "pi", "agent_session" => (dead ? nil : session), "cwd" => cwd}}})
+        "agent" => (dead ? nil : "pi"), "agent_session" => (dead ? nil : session), "cwd" => cwd}}})
+    end
+
+    def agent_list
+      Result.new({"result" => {"agents" => []}})
+    end
+
+    def pane_process_info(pane)
+      Result.new({"result" => {"process_info" => {"pane_id" => pane, "shell_pid" => 42,
+        "foreground_process_group_id" => 42, "foreground_processes" => [{"pid" => 42}],
+        "guarded_prompt" => true, "guarded_input_drain" => true,
+        "guarded_prompt_origin" => {"terminal_id" => terminal_id}}}})
     end
 
     def agent_get(pane)
@@ -302,6 +314,64 @@ class CoworkerLauncherTest < AceOverseerTestCase
     @state.state = "running"
     @executor.dead = true
     transcript
+  end
+
+  def retained_name
+    interrupted_worker
+    row = @executor.pane_get("w1:p1").parsed_json.dig("result", "pane").compact.merge(
+      "name" => @executor.name, "agent_status" => "idle", "interactive_ready" => true)
+    @executor.define_singleton_method(:agent_get) do |pane|
+      dead ? Result.new({"result" => {"agent" => row}}) : super(pane)
+    end
+    @executor.define_singleton_method(:agent_list) { Result.new({"result" => {"agents" => [row]}}) }
+    row
+  end
+
+  def test_retained_native_name_is_replaced_only_after_shell_and_inventory_proof
+    row = retained_name
+    original = row.fetch("name")
+    row["name"] = "foreign"
+    assert_raises(Ace::Overseer::Error) { launch }
+    row["name"] = original
+    @executor.define_singleton_method(:pane_process_info) { |_| Result.new({}) }
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.singleton_class.remove_method(:pane_process_info)
+    live = row.merge("name" => "other", "agent" => "pi", "agent_session" => Session, "pane_id" => "w1:p2")
+    @executor.define_singleton_method(:agent_list) { Result.new({"result" => {"agents" => [row, live]}}) }
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_equal 1, @executor.starts.size
+    @executor.define_singleton_method(:agent_list) { Result.new({"result" => {"agents" => [row]}}) }
+    resumed = launch
+    assert_equal original, resumed.fetch("previous_agent")
+    refute_equal original, resumed.fetch("agent")
+    assert_equal @executor.name, YAML.safe_load_file(@path).dig("execution", "agent")
+    assert_equal Session, resumed.fetch("agent_session")
+    launch
+    assert_equal 2, @executor.starts.size
+  end
+
+  def test_lost_resume_reply_requires_exact_saved_process_and_session
+    retained_name
+    @executor.define_singleton_method(:agent_start) do |**args|
+      super(**args)
+      raise Ace::Herdr::ExecutorTimeoutError, "reply lost"
+    end
+    assert_raises(Ace::Overseer::Error) { launch }
+    saved = YAML.safe_load_file(@path).fetch("execution")
+    assert_equal "resuming", saved["state"]
+    assert_equal @executor.name, saved["agent"]
+    @executor.name = saved["previous_agent"]
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.name = saved["agent"]
+    @executor.terminal_id = "another"
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.terminal_id = saved["terminal_id"]
+    @executor.session = Session.merge("value" => "f2345678-1234-1234-1234-123456789abc")
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.session = Session
+    assert launch["resumed"]
+    assert_equal 2, @executor.starts.size
+    assert_equal 2, @executor.prompts.size
   end
 
   def test_uncertain_resume_start_adopts_same_live_session_without_second_start
@@ -584,6 +654,7 @@ class CoworkerLauncherTest < AceOverseerTestCase
 
   def test_real_child_receives_worktree_and_environment_and_is_retired_once
     @executor = ProcessExecutor.new
+    @executor.cwd = @root
     @environment.variables = {"ACE_TOOLCHAIN" => "installed", "ACE_TEST_ROLE_VALUE" => "scoped-fixture",
       "ACE_TEST_ASSIGNMENT" => "assignment-1"}
     previous = ENV["ACE_TEST_AMBIENT_SECRET"]

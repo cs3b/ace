@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "shellwords"
+require "securerandom"
 require "ace/coworker/molecules/execution_binding"
 require "ace/herdr"
 require "ace/herdr/atoms/native_agent_session"
@@ -201,6 +202,9 @@ module Ace::Overseer::Molecules
         identity = Ace::Herdr::Atoms::NativeAgentSession.normalize(pane["agent_session"], agent: "pi")
         if identity
           raw = pane["agent_session"]
+          if execution["session_path"] && raw["value"] != execution["session_path"]
+            raise Ace::Overseer::Error, "native executor transcript changed"
+          end
           execution["session_path"] = raw["value"] if raw.is_a?(Hash) && raw["kind"] == "path"
           return identity
         end
@@ -312,20 +316,39 @@ module Ace::Overseer::Molecules
       rescue Ace::Herdr::AgentNotFoundError
         return resume_dead(execution, brief, worktree_path, pane, save)
       end
-      unless agent.is_a?(Hash) && agent["interactive_ready"] == true && same_executor?(agent, execution)
+      if retained_shell?(agent, execution, worktree_path)
+        return resume_dead(execution, brief, worktree_path, pane, save)
+      end
+      unless agent.is_a?(Hash) && agent["interactive_ready"] == true && same_executor?(agent, execution) &&
+          agent["name"] == execution["agent"] && agent["cwd"] == worktree_path
         raise Ace::Overseer::Error, "recorded executor is not a live interactive agent"
       end
       execution.reject { |key, _| key == "credentials_directory" }.merge("reused" => true)
+    end
+
+    # Herdr 0.9.3 retains a terminal's name after Pi exits. Its idle
+    # status alone proves neither process death nor a reusable session.
+    def retained_shell?(agent, execution, worktree_path)
+      agent.is_a?(Hash) && !agent["agent"] && !agent["agent_session"] &&
+        agent["pane_id"] == execution["pane"] && agent["terminal_id"] == execution["terminal_id"] &&
+        agent["cwd"] == worktree_path && [execution["agent"], execution["previous_agent"]].compact.include?(agent["name"])
     end
 
     def resume_dead(execution, brief, worktree_path, pane, save)
       unless brief.assignment_snapshot&.state.to_s == "running" && pane["cwd"] == worktree_path
         raise Ace::Overseer::Error, "dead executor recovery requires its running assignment and original directory"
       end
+      shell = confirmed_resume_shell(execution, worktree_path)
+      unless !shell["agent"] && !shell["agent_session"] && replacement_matches(execution, shell_root: worktree_path).empty?
+        raise Ace::Overseer::Error, "original executor absence is unconfirmed"
+      end
       transcript = resume_transcript(execution, worktree_path)
       SessionEnvironment.cleanup(execution["credentials_directory"])
       @environment.with_environment(root: worktree_path, role: brief.config.role, assignment: brief.config.assignment) do |file, directory, args|
-        execution.merge!("state" => "resuming", "resume_transcript" => transcript,
+        # A fresh native name avoids the old terminal reservation. Persist
+        # it before start so a lost response can only adopt this attempt.
+        execution.merge!("previous_agent" => execution.fetch("agent"), "agent" => "coworker-r-#{SecureRandom.hex(10)}",
+          "state" => "resuming", "resume_transcript" => transcript,
           "credentials_directory" => directory)
         save.call # An uncertain native start must be inspected, never repeated.
         @executor.agent_start(name: execution.fetch("agent"), kind: "pi", pane: execution.fetch("pane"),
@@ -355,6 +378,9 @@ module Ace::Overseer::Molecules
         pane = confirmed_resume_shell(execution, worktree_path)
         return resume_dead(execution, brief, worktree_path, pane, save)
       end
+      if execution["state"] == "resuming" && retained_shell?(agent, execution, worktree_path)
+        return resume_dead(execution, brief, worktree_path, pane_identity(execution.fetch("pane")), save)
+      end
       unless agent.is_a?(Hash) && same_executor?(agent, execution) && agent["cwd"] == worktree_path &&
           agent["name"] == execution["agent"] && agent["interactive_ready"] == true && %w[idle done].include?(agent["agent_status"])
         raise Ace::Overseer::Error, "resumed executor is not the expected idle session; inspect before retrying"
@@ -371,8 +397,11 @@ module Ace::Overseer::Molecules
       execution.reject { |key, _| key == "credentials_directory" }.merge("reused" => true, "resumed" => true)
     end
 
-    def resume_inventory
+    def resume_inventory(shell: nil, shell_root: nil)
       rows = @executor.agent_list.parsed_json&.dig("result", "agents")
+      if shell && rows.is_a?(Array)
+        rows = rows.reject { |row| retained_shell?(row, shell, shell_root) }
+      end
       unless rows.is_a?(Array) && rows.all? { |row| row.is_a?(Hash) && row["name"].is_a?(String) && row["pane_id"].is_a?(String) &&
           Ace::Herdr::Atoms::NativeAgentSession.normalize(row["agent_session"], agent: row["agent"]) }
         raise Ace::Overseer::Error, "native executor inventory is incomplete"
@@ -380,8 +409,8 @@ module Ace::Overseer::Molecules
       rows
     end
 
-    def replacement_matches(execution)
-      resume_inventory.select do |row|
+    def replacement_matches(execution, shell_root: nil)
+      resume_inventory(shell: shell_root && execution, shell_root: shell_root).select do |row|
         row["name"] == execution["agent"] ||
           Ace::Herdr::Atoms::NativeAgentSession.normalize(row["agent_session"], agent: "pi") == execution["agent_session"]
       end
@@ -484,7 +513,9 @@ module Ace::Overseer::Molecules
     end
 
     def same_executor?(pane, execution)
-      pane["terminal_id"] == execution["terminal_id"] && session_identity(pane) == execution["agent_session"]
+      pane["pane_id"] == execution["pane"] && pane["terminal_id"] == execution["terminal_id"] &&
+        session_identity(pane) == execution["agent_session"] &&
+        (!execution["session_path"] || pane.dig("agent_session", "value") == execution["session_path"])
     end
 
     def check_eyes!

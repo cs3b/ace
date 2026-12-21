@@ -190,9 +190,13 @@ class SessionEnvironmentTest < AceOverseerTestCase
     server = UNIXServer.new(socket)
     @document["session_runtime"]["herdr"]["socket"] = socket
     reports = Thread.new do
-      2.times.map do
+      4.times.map do
         peer = server.accept
         request = JSON.parse(peer.gets)
+        supervisor = peer.getsockopt(Socket::SOL_SOCKET, Socket::SO_PEERCRED).data.unpack1("i")
+        # Herdr 0.9.3 inspects the foreground host process name while the
+        # actual Pi child remains in the private PID and terminal namespaces.
+        request["host_owner"] = File.read("/proc/#{supervisor}/comm").strip
         peer.puts JSON.generate("id" => request.fetch("id"), "result" => {"private" => "withheld"})
         peer.close
         request
@@ -230,17 +234,25 @@ class SessionEnvironmentTest < AceOverseerTestCase
       assert.throws(() => execFileSync('/usr/bin/git',['ls-remote','https://forge.invalid/other/private.git'],{stdio:'pipe'}),err=>err.stderr.toString().includes('403'))
       assert.equal(process.env.HERDR_SOCKET_PATH,'/run/reports')
       assert.equal(fs.existsSync(#{JSON.generate(socket)}),false)
-      async function report(method,pane_id) {
+      async function report(method,pane_id,extra={}) {
         const client=net.connect('/run/reports')
         let data=''
         client.on('data',chunk=>data+=chunk)
-        client.write(JSON.stringify({id:'herdr:pi:1:x',method,params:{pane_id,agent:'pi',source:'herdr:pi',seq:1,state:'idle'}})+'\\n')
+        client.write(JSON.stringify({id:'herdr:pi:1:x',method,params:{pane_id,agent:'pi',source:'herdr:pi',seq:1,state:'idle',...extra}})+'\\n')
         await once(client,'close')
         return data
       }
       assert.equal(await report('agent.start','pane'),'')
       assert.equal(await report('pane.report_agent','other'),'')
-      assert.equal(JSON.parse(await report('pane.report_agent','pane')).result,true)
+      const previous = process.argv.indexOf('--session')
+      const sessionRoot = previous === -1 ? process.env.PI_CODING_AGENT_DIR+'/sessions' :
+        process.argv[previous+1].split('/sessions/')[0]+'/sessions'
+      const ref = {agent_session_path:sessionRoot+'/test/probe_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl'}
+      const start = 'pane.report_agent_session'
+      assert.equal(await report(start,'pane',{...ref,session_start_source:'fork'}),'')
+      assert.equal(await report('pane.report_agent','pane',{session_start_source:'startup'}),'')
+      assert.equal(JSON.parse(await report(start,'pane',{...ref,session_start_source:previous === -1?'startup':'resume'})).result,true)
+      assert.equal(JSON.parse(await report('pane.report_agent','pane',{...ref,seq:2})).result,true)
       assert.equal(process.env.ACE_ISOLATED_LAUNCHER,undefined)
       assert.equal(process.env.ACE_TOOLCHAIN,'installed')
       assert.equal(fs.existsSync('/proc/1/root' + #{JSON.generate(@auth)}),false)
@@ -256,6 +268,17 @@ class SessionEnvironmentTest < AceOverseerTestCase
         const registry = new ModelRegistry(runtime)
         assert.equal(registry.find('zai','glm-5.4').baseUrl,'http://127.0.0.1:19081/v4')
         assert.equal(await registry.getApiKeyForProvider('zai'),'isolated')
+        const {streamSimple} = await import(sdk+'/@earendil-works/pi-ai/dist/api/openai-completions.js')
+        let captured
+        const stream = streamSimple(registry.find('zai','glm-5.4'),
+          {messages:[{role:'user',content:'synthetic test',timestamp:Date.now()}]},
+          {apiKey:'isolated',reasoning:'medium',fetch:async(url, options)=>{
+            captured = JSON.parse(options.body)
+            return new Response('data: [DONE]\\n\\n',{headers:{'Content-Type':'text/event-stream'}})
+          }})
+        await stream.result()
+        assert.deepEqual([captured.model,captured.reasoning_effort,captured.thinking],
+          ['glm-5.4',undefined,{type:'enabled',clear_thinking:false}])
       }
       const resume = process.argv.indexOf('--session')
       if (sdk) {
@@ -302,7 +325,9 @@ class SessionEnvironmentTest < AceOverseerTestCase
     assert_equal "retired", File.read(commission)
     assert_equal lock_identity, File.stat(lock).ino
     assert reports.join(2)
-    assert_equal ["pane.report_agent"] * 2, reports.value.map { |report| report["method"] }
+    assert_equal %w[pi pi pi pi], reports.value.map { |report| report["host_owner"] }
+    assert_equal %w[startup resume], reports.value.filter_map { |report| report.dig("params", "session_start_source") }
+    assert_equal ["pane.report_agent_session", "pane.report_agent"] * 2, reports.value.map { |report| report["method"] }
   ensure
     reports&.kill
     server&.close
