@@ -75,7 +75,8 @@ No background intake receiver is installed.
 
 Each commission binds one goal, role sequence, owner and project.
 During first provisioning the locked transition accepts only the new
-Git worktree at .ace-wt/t.<suffix>, verifies its reverse registration
+Git worktree at the configured .ace-wt/t.<suffix> or .ace-wt/ace-t.<suffix>
+path, verifies its reverse registration
 and branch and binds its metadata. Other layouts need reconciliation.
 A changed goal, hold, foreign checkout, expired decision or missing
 authorization blocks effects. The manager never receives approval or

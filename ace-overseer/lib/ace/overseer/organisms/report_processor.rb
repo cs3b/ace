@@ -31,6 +31,10 @@ module Ace
         # @param on_progress [#call] progress sink
         # @return [Hash] {dry_run:, outcomes: [...], counts: {...}}
         def call(dry_run: false, on_progress: nil)
+          if !dry_run && ENV.key?("ACE_MANAGER_POLICY")
+            Molecules::ManagerOperations.active_policy!
+            Molecules::CoworkerLauncher.new.ready!
+          end
           progress = on_progress || ->(_msg) {}
           events = timed(progress, "collect reports") { @inbox.incoming_events }
           @manager_snapshot = timed(progress, "read private tasks") { @task_manager.list(in_folder: "_overseer") }

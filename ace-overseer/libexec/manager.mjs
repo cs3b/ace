@@ -3,7 +3,7 @@ import net from 'node:net'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {once} from 'node:events'
-import {spawn} from 'node:child_process'
+import {spawn,spawnSync} from 'node:child_process'
 import {createInterface} from 'node:readline'
 
 const refuse = () => { throw new Error('manager request refused') }
@@ -102,6 +102,12 @@ export async function managerServer(dir, config, policy, key, read) {
             effect:['delegate','handoff'].includes(request.action)}
         }
         if (command.effect && policy.hold !== false) refuse()
+        if (watch && command.effect) {
+          const check = spawnSync('/usr/bin/ruby',[import.meta.dirname+'/manager-operation.rb'],{
+            cwd:root,env:host,input:'{"action":"ready"}',timeout:15000})
+          if (check.status !== 0 || check.stdout.toString() !== 'true') refuse()
+          current()
+        }
         const child = spawn(command.file,command.argv,{cwd:root,env:host,stdio:['pipe','pipe','ignore']})
         socket.once('close',()=>{child.stdin.end(); if (child.exitCode === null) child.kill()})
         child.stdin.on('error',()=>socket.destroy())

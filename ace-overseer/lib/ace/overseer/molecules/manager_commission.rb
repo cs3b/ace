@@ -70,6 +70,7 @@ module Ace::Overseer::Molecules
     def provision(manager, task)
       refuse! unless actions(manager, task).include?("delegate")
       verify_checkout!(manager, task, expected(task)) if task.metadata.key?("worktree")
+      expected(task) # reject unsupported layouts before provisioning
       worktree = yield
       fresh = project_task(manager)
       refuse! unless fresh && fresh.id == task.id && allowed?(manager, fresh)
@@ -104,7 +105,16 @@ module Ace::Overseer::Molecules
 
     private def expected(task)
       refuse! unless task.id.match?(/\A[a-z0-9]{3}\.t\.[a-z0-9]{3}\z/)
-      File.join(@policy.fetch("root"), ".ace-wt", task.id[4..])
+      root = @policy.fetch("root")
+      refuse! unless Dir.pwd == root
+      source = File.join(root, ".ace/git/worktree.yml")
+      refuse! if File.symlink?(source)
+      data = File.file?(source) ? YAML.safe_load_file(source, aliases: false) : {}
+      config = Ace::Git::Worktree::Models::WorktreeConfig.new(data, root)
+      refuse! unless config.root_path == ".ace-wt" && %w[t.{task_id} ace-t.{task_id}].include?(config.directory_format)
+      parent = File.join(root, ".ace-wt")
+      refuse! if File.symlink?(parent)
+      File.join(parent, config.format_directory(id: task.id, title: task.title))
     end
 
     def actions(manager, task)

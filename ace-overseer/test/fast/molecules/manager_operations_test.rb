@@ -122,31 +122,43 @@ class ManagerOperationsTest < AceOverseerTestCase
   end
 
   def test_only_a_trusted_new_git_checkout_can_extend_a_commission
-    Dir.mktmpdir("checkout") do |root|
-      system("git", "init", "-q", root, exception: true)
-      system("git", "-C", root, "-c", "user.email=t@example.org", "-c", "user.name=T", "commit",
-        "-qm", "base", "--allow-empty", exception: true)
-      path = File.join(root, ".ace-wt/t.123")
-      system("git", "-C", root, "worktree", "add", "-q", "-b", "123-goal", path, exception: true)
-      @policy["root"] = root
-      @private << @manager
-      Ace::Task::Molecules::GitIgnoredPath.stub(:ignored_task?, true) do
-        Dir.stub(:pwd, root) { commission }
-        prior = @task.dup
-        @task.metadata = @task.metadata.merge("worktree" => {"branch" => "123-goal", "path" => ".ace-wt/t.123"})
-        result = {worktree_path: path, branch: "123-goal", created: true}
-        assert_raises(Ace::Overseer::Error) { @owner.provision(@manager, prior) { result.merge(created: false) } }
-        assert_raises(Ace::Overseer::Error) { @owner.provision(@manager, prior) { result.merge(worktree_path: root) } }
-        @task.content = "substitute"
-        assert_raises(Ace::Overseer::Error) { @owner.provision(@manager, prior) { result } }
-        @task.content = prior.content
-        assert_equal result, @owner.provision(@manager, prior) { result }
-        assert intake["tasks"].first["eligible"]
-        system("git", "-C", path, "switch", "-qc", "foreign", exception: true)
-        assert_raises(Ace::Overseer::Error) { @owner.verify_checkout!(@manager, @task, path) }
-        @task.metadata["worktree"]["branch"] = "foreign"
-        refute intake["tasks"].first["eligible"]
+    %w[t ace-t].each do |prefix|
+      Dir.mktmpdir("checkout") do |root|
+        Dir.chdir(root) { verify_worktree(root, prefix) }
       end
+    end
+  end
+
+  def verify_worktree(root, prefix)
+    @task.metadata = {"roles" => Operations::ROLES.first}
+    @private.clear
+    FileUtils.mkdir_p(".ace/git")
+    File.write(".ace/git/worktree.yml", "git:\n  worktree:\n    task:\n      directory_format: '#{prefix}.{task_id}'\n")
+
+    system("git", "init", "-q", root, exception: true)
+    system("git", "-C", root, "-c", "user.email=t@example.org", "-c", "user.name=T", "commit",
+      "-qm", "base", "--allow-empty", exception: true)
+    path = File.join(root, ".ace-wt/#{prefix}.123")
+    system("git", "-C", root, "worktree", "add", "-q", "-b", "123-goal", path, exception: true)
+    @policy["root"] = root
+    assert_equal path, @owner.send(:expected, @task)
+    @private << @manager
+    Ace::Task::Molecules::GitIgnoredPath.stub(:ignored_task?, true) do
+      Dir.stub(:pwd, root) { commission }
+      prior = @task.dup
+      @task.metadata = @task.metadata.merge("worktree" => {"branch" => "123-goal", "path" => ".ace-wt/#{prefix}.123"})
+      result = {worktree_path: path, branch: "123-goal", created: true}
+      assert_raises(Ace::Overseer::Error) { @owner.provision(@manager, prior) { result.merge(created: false) } }
+      assert_raises(Ace::Overseer::Error) { @owner.provision(@manager, prior) { result.merge(worktree_path: root) } }
+      @task.content = "substitute"
+      assert_raises(Ace::Overseer::Error) { @owner.provision(@manager, prior) { result } }
+      @task.content = prior.content
+      assert_equal result, @owner.provision(@manager, prior) { result }
+      assert intake["tasks"].first["eligible"]
+      system("git", "-C", path, "switch", "-qc", "foreign", exception: true)
+      assert_raises(Ace::Overseer::Error) { @owner.verify_checkout!(@manager, @task, path) }
+      @task.metadata["worktree"]["branch"] = "foreign"
+      refute intake["tasks"].first["eligible"]
     end
   end
 
