@@ -26,8 +26,16 @@ module LabTestHelper
   # dir (dir/runtime), offline, so gem-set tests parse REAL rubygems
   # output. The install strips the invoking process's bundler context
   # (nil unsets in spawn env) so the gem lands in the tmpdir runtime,
-  # never the bundle. Returns the gem_home path; skips when the gem
-  # toolchain is unavailable.
+  # never the bundle, and names the install dir explicitly: a RubyGems
+  # whose operating-system defaults make `gem install` a --user-install
+  # (Debian) would otherwise ignore GEM_HOME and land the gem in the
+  # invoking user's gem directory. Returns the gem_home path; skips when
+  # the gem toolchain is unavailable.
+  #
+  # The runtime also carries the bundle tooling the interpreter ships
+  # none with (see non_default_gem): the real-bundle paths converge through
+  # the `bundle` executable the runtime's own GEM_HOME/GEM_PATH resolve, and
+  # Bundler's binstub generation needs erb.
   # dependencies: {"name" => "requirement"} runtime dependencies baked
   # into the fixture gem; ignore_dependencies installs with RubyGems'
   # --ignore-dependencies so a closure gap can be staged offline.
@@ -62,14 +70,65 @@ module LabTestHelper
     FileUtils.mkdir_p(gem_home)
     install_argv = ["gem", "install", "--local", gem_file, "--no-document"]
     install_argv << "--ignore-dependencies" if ignore_dependencies
-    installed = system({"GEM_HOME" => gem_home, "GEM_PATH" => gem_home,
+    installed = install_gem_into(gem_home, *install_argv)
+    skip "gem install unavailable" unless installed
+    BUNDLE_TOOLING.each do |tool|
+      spec = non_default_gem(tool)
+      install_bundle_tooling(gem_home, spec) if spec
+    end
+
+    gem_home
+  end
+
+  # Gems the real-bundle paths need resolvable from the runtime alone.
+  BUNDLE_TOOLING = %w[bundler erb].freeze
+
+  # The installed specification of a gem the interpreter does NOT ship as a
+  # default gem, or nil. Bundler is not a locked dependency of a lab runtime:
+  # the gemset provisioner converges it with the `bundle` executable the
+  # runtime's Ruby resolves (and Bundler's binstub generation needs erb), so
+  # where the interpreter ships none, the fixture names the libraries the
+  # test process runs on — never a parent gem home.
+  def non_default_gem(name)
+    spec = Gem::Specification.find_by_name(name)
+    spec.default_gem? ? nil : spec
+  rescue Gem::MissingSpecError
+    nil
+  end
+
+  # The lib directories a child started without the parent's gem selectors
+  # needs on RUBYLIB to `require` the bundle tooling (a generated binstub
+  # does `require "bundler/setup"`): empty where the interpreter ships
+  # them as default gems.
+  def bundle_tooling_libs
+    BUNDLE_TOOLING.filter_map do |tool|
+      spec = non_default_gem(tool)
+      File.join(spec.full_gem_path, "lib") if spec
+    end
+  end
+
+  # Installs an installed gem into the fixture runtime --local, from the
+  # archive RubyGems kept in its cache when it installed the gem.
+  def install_bundle_tooling(gem_home, spec)
+    archive = File.join(spec.base_dir, "cache", "#{spec.full_name}.gem")
+    return unless File.file?(archive)
+
+    installed = install_gem_into(gem_home, "gem", "install", "--local", archive, "--no-document",
+      "--ignore-dependencies")
+    skip "gem install #{spec.full_name} unavailable" unless installed
+  end
+
+  # Runs a `gem install` into gem_home under the hermetic install
+  # environment: the invoking process's bundler/Ruby injection and gem
+  # selectors unset, the runtime pinned, and --no-user-install explicit so
+  # the target is GEM_HOME even where the RubyGems operating-system
+  # defaults say otherwise.
+  def install_gem_into(gem_home, *argv)
+    system({"GEM_HOME" => gem_home, "GEM_PATH" => gem_home,
       "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLER_SETUP" => nil,
       "BUNDLE_BIN_PATH" => nil, "BUNDLE_GEMFILE" => nil,
       "BUNDLER_VERSION" => nil, "BUNDLE_BUNDLER_VERSION" => nil},
-      *install_argv, out: File::NULL, err: File::NULL)
-    skip "gem install unavailable" unless installed
-
-    gem_home
+      *argv, "--no-user-install", out: File::NULL, err: File::NULL)
   end
 
   def with_local_gem_source(gem_home)

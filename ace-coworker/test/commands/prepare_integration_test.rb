@@ -21,7 +21,7 @@ module Ace
         # ace-hitl instead of overwriting work, dry-run and invalid input.
         class PrepareIntegrationTest < AceCoworkerTestCase
           REPO_ROOT = File.expand_path("../../..", __dir__)
-          COWORKER_BIN = File.join(REPO_ROOT, "bin", "ace-coworker")
+          COWORKER_BIN = AutoToolchain.cli("ace-coworker")
 
           def setup
             super
@@ -49,7 +49,7 @@ module Ace
             settings["bootstrap"] = {"command" => "touch coordinator-ran-bootstrap; exit 1", "policy" => "required"}
             File.write(config_path, YAML.dump(config))
             commit_all("project setup belongs to executor")
-            out, err, status = run_cli(COWORKER_BIN, "prepare", "--task", @task_ref,
+            out, err, status = run_cli(*COWORKER_BIN, "prepare", "--task", @task_ref,
               "--roles", "worker", "--to", "overseer", "--format", "json")
             assert status.success?, "dispatch preparation ran project setup: #{out}#{err}"
             payload = JSON.parse(out)
@@ -62,7 +62,7 @@ module Ace
           end
 
           def test_prepare_sends_readiness_report_to_the_overseer
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker,reviewer", "--to", "overseer", "--format", "json")
             assert status.success?, "prepare failed: #{out}#{err}"
             payload = JSON.parse(out)
@@ -91,7 +91,7 @@ module Ace
           end
 
           def test_prepare_creates_then_reuses_idempotently
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker,reviewer", "--to", "overseer", "--format", "json")
             assert status.success?, "prepare failed: #{out}#{err}"
             payload = JSON.parse(out)
@@ -105,7 +105,7 @@ module Ace
             status_before = run_git("-C", worktree, "status", "--porcelain")[0]
             bytes_before = File.read(task_file)
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker,reviewer", "--to", "overseer", "--format", "json")
             assert status.success?, "re-prepare failed: #{out}#{err}"
             payload = JSON.parse(out)
@@ -121,7 +121,7 @@ module Ace
           end
 
           def test_prepare_composes_the_whole_role_sequence_usable_by_commission
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker,reviewer,integrator",
               "--to", "overseer", "--format", "json")
             assert status.success?, "prepare failed: #{out}#{err}"
@@ -159,7 +159,7 @@ module Ace
 
             # The composed assignment is consumable by the next tool:
             # commission verifies the task match inside the worktree.
-            out, err, status = run_cli(COWORKER_BIN, "commission",
+            out, err, status = run_cli(*COWORKER_BIN, "commission",
               "--role", "worker", "--task", @task_ref, "--assignment", ids[0],
               "--overseer", "overseer", chdir: worktree)
             assert status.success?, "commission rejected the composed assignment: #{out}#{err}"
@@ -188,7 +188,7 @@ module Ace
             File.write(File.join(@dir, "roles", "worker.md"), "# Worker instructions\n")
             commit_all("project worker preset with file instructions")
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker,reviewer", "--to", "overseer", "--format", "json")
             assert status.success?, "prepare failed: #{out}#{err}"
             payload = JSON.parse(out)
@@ -215,14 +215,14 @@ module Ace
 
             # Round-trip guarantee: what prepare writes, start accepts —
             # the next role starts from its own context, no ad-hoc setup.
-            out, err, status = run_cli(COWORKER_BIN, "start",
+            out, err, status = run_cli(*COWORKER_BIN, "start",
               "--config", ".ace-local/coworker/prepare/worker.yml", chdir: worktree)
             assert status.success?, "start rejected the prepared leg config: #{out}#{err}"
             assert_includes out, worker_assignment
           end
 
           def test_prepare_without_overseer_writes_no_start_configs
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker", "--format", "json")
             refute status.success?, "start configs need an overseer address: #{out}#{err}"
             assert_includes err, "preparation conflict: missing_overseer"
@@ -251,7 +251,7 @@ module Ace
             files_before = Dir.glob(File.join(worktree, ".ace-local", "**", "*")).select { |p| File.file?(p) }.sort
             events_before = hitl_events.length
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare", "--task", @task_ref,
+            out, err, status = run_cli(*COWORKER_BIN, "prepare", "--task", @task_ref,
               "--roles", "worker,reviewer", "--to", "overseer", "--dry-run", "--format", "json")
             assert status.success?, "dry-run failed: #{out}#{err}"
             payload = JSON.parse(out)
@@ -286,7 +286,7 @@ module Ace
             YAML
             commit_all("missing instructions fixture")
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare", "--task", @task_ref,
+            out, err, status = run_cli(*COWORKER_BIN, "prepare", "--task", @task_ref,
               "--roles", "worker", "--to", "overseer", "--format", "json")
 
             # Never-ready-on-missing-context: the emitted first-leg start
@@ -331,7 +331,7 @@ module Ace
             YAML
             commit_all("reviewer with missing instructions fixture")
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare", "--task", @task_ref,
+            out, err, status = run_cli(*COWORKER_BIN, "prepare", "--task", @task_ref,
               "--roles", "worker,reviewer", "--to", "overseer", "--format", "json")
 
             refute status.success?, "a broken later leg must block readiness: #{out}#{err}"
@@ -363,15 +363,13 @@ module Ace
               errors:
                 on_failure: report
             YAML
-            nav = File.join(@dir, "bin", "ace-nav")
-            File.write(nav, <<~SH)
-              #!/bin/sh
-              exec "#{File.join(REPO_ROOT, 'bin', 'ace-nav')}" "$@"
-            SH
-            FileUtils.chmod(0o755, nav)
+            # The role resolver prefers a project-root binstub; the wrapper
+            # runs this checkout's ace-nav from source (never a stale
+            # installed gem through a mise shim, never a development binstub).
+            AutoToolchain.write_project_binstub(File.join(@dir, "bin"), "ace-nav", package: "ace-support-nav")
             commit_all("unresolvable protocol instructions fixture")
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare", "--task", @task_ref,
+            out, err, status = run_cli(*COWORKER_BIN, "prepare", "--task", @task_ref,
               "--roles", "worker", "--to", "overseer", "--format", "json")
 
             refute status.success?, "prepare must not report ready: #{out}#{err}"
@@ -401,7 +399,7 @@ module Ace
               "assignment.yaml")).map { |p| File.basename(File.dirname(p)) }
             assert_equal 1, ids.length, "fixture prepare composed the worker assignment"
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker,reviewer", "--to", "overseer", "--format", "json")
             assert status.success?, "re-prepare failed: #{out}#{err}"
             payload = JSON.parse(out)
@@ -435,7 +433,7 @@ module Ace
             YAML
             commit_all("project tailor role preset")
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker,tailor", "--to", "overseer", "--format", "json")
             refute status.success?, "a missing process never exits 0: #{out}#{err}"
             assert_includes err, "preparation conflict: role_sequence"
@@ -462,7 +460,7 @@ module Ace
           end
 
           def test_unknown_role_in_sequence_is_reported
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker,planner", "--format", "json")
             refute status.success?
             assert_includes err, "unknown role 'planner'"
@@ -475,7 +473,7 @@ module Ace
 
             snapshot = worktree_snapshot(worktree)
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker", "--to", "overseer", "--format", "json")
             refute status.success?, "conflict never exits 0: #{out}#{err}"
             assert_includes err, "active_executor"
@@ -506,7 +504,7 @@ module Ace
             FileUtils.mkdir_p(expected)
             File.write(File.join(expected, "occupant"), "foreign worktree data")
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker", "--to", "overseer", "--format", "json")
             refute status.success?, "mismatch conflict never exits 0: #{out}#{err}"
             assert_includes err, "mismatched_worktree"
@@ -523,7 +521,7 @@ module Ace
             FileUtils.remove_entry(worktree)
             refute File.directory?(worktree)
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker", "--dry-run", "--format", "json")
             assert status.success?, "stale dry-run is a would-be recovery: #{out}#{err}"
             payload = JSON.parse(out)
@@ -532,7 +530,7 @@ module Ace
             refute File.directory?(worktree), "dry-run never materializes the worktree"
             assert_equal events_before, hitl_events.length, "dry-run sends no readiness report"
 
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker", "--to", "overseer", "--format", "json")
             assert status.success?, "real prepare recovers stale metadata: #{out}#{err}"
             payload = JSON.parse(out)
@@ -542,7 +540,7 @@ module Ace
           end
 
           def test_dry_run_resolves_without_effects
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "worker", "--dry-run", "--format", "json")
             assert status.success?, "dry-run of a fresh task would create: #{out}#{err}"
             payload = JSON.parse(out)
@@ -553,7 +551,7 @@ module Ace
           end
 
           def test_unknown_task_fails_without_events
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", "8xh.t.zzz", "--roles", "worker")
             refute status.success?
             assert_equal "task '8xh.t.zzz' not found in this worktree", err.strip
@@ -576,7 +574,7 @@ module Ace
 
             # Commission runs inside the worktree and must write to the
             # configured worker.yml, not the default config.yml.
-            out, err, status = run_cli(COWORKER_BIN, "commission",
+            out, err, status = run_cli(*COWORKER_BIN, "commission",
               "--role", "worker", "--task", @task_ref, "--assignment", assignment_id,
               "--overseer", "overseer", chdir: worktree)
             assert status.success?, "commission failed: #{out}#{err}"
@@ -586,7 +584,7 @@ module Ace
 
             # From the project root, prepare must see the commissioned
             # executor through the same configured path.
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", @task_ref, "--roles", "reviewer", "--dry-run", "--format", "json")
             refute status.success?, "commissioned worktree never prepares cleanly: #{out}#{err}"
             assert_includes err, "active_executor"
@@ -616,7 +614,7 @@ module Ace
           end
 
           def prepare_worktree(task_ref)
-            out, err, status = run_cli(COWORKER_BIN, "prepare",
+            out, err, status = run_cli(*COWORKER_BIN, "prepare",
               "--task", task_ref, "--roles", "worker", "--to", "overseer", "--format", "json")
             assert status.success?, "fixture prepare failed: #{out}#{err}"
             JSON.parse(out)["worktree"]["path"]
@@ -702,19 +700,13 @@ module Ace
             Dir.glob(File.join(@dir, ".ace-local", "hitl", "**", "*.hitl.s.md"))
           end
 
-          # The executor/HITL probes prefer a project-root binstub; provide
-          # wrappers delegating to the repo's pinned binstubs so subprocesses
-          # never resolve stale installed gems through mise shims.
+          # The executor/HITL probes prefer a project-root binstub; the
+          # wrappers run this checkout's sibling CLIs from source (see
+          # AutoToolchain.write_project_binstub).
           def copy_binstubs
             bin_dir = File.join(@dir, "bin")
-            FileUtils.mkdir_p(bin_dir)
             %w[ace-assign ace-hitl].each do |name|
-              wrapper = File.join(bin_dir, name)
-              File.write(wrapper, <<~SH)
-                #!/bin/sh
-                exec "#{File.join(REPO_ROOT, 'bin', name)}" "$@"
-              SH
-              FileUtils.chmod(0o755, wrapper)
+              AutoToolchain.write_project_binstub(bin_dir, name)
             end
           end
 
@@ -730,12 +722,10 @@ module Ace
             SiblingCli.run_assign(*argv, chdir: chdir)
           end
 
+          # The package under test runs as a real process from this checkout's
+          # exe/ entry (see AutoToolchain.child_environment).
           def run_cli(*argv, chdir: @dir)
-            previous = ENV["BUNDLE_GEMFILE"]
-            ENV["BUNDLE_GEMFILE"] = File.join(REPO_ROOT, "Gemfile")
-            Open3.capture3(*argv, chdir: chdir)
-          ensure
-            ENV["BUNDLE_GEMFILE"] = previous
+            Open3.capture3(AutoToolchain.child_environment, *argv, chdir: chdir)
           end
 
           def run_git(*argv)

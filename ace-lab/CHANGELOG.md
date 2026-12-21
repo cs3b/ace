@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The package test suite passes on the installed toolchain (`ace-test ace-lab all`, 774 tests, 4 host-condition skips): tests of the project-bundle (auto) branch (extension provisioner, prepare, verify) select it explicitly instead of inheriting the installed runner's `ACE_TOOLCHAIN=installed` surface, the fixture gem runtime is built with an explicit `--no-user-install` so a RubyGems whose operating-system defaults make `gem install` a user install (Debian) still lands the gem in the runtime's GEM_HOME, the fixture runtime carries the Bundler and erb gems the interpreter ships none with (the real-bundle paths converge through the `bundle` executable the runtime's own GEM_HOME/GEM_PATH resolve, and Bundler's binstub generation needs erb), and the real-bundle binstub check names the Bundler library on RUBYLIB where the interpreter ships none. No assertion changed; the installed branch keeps its explicit tests.
+
 ## [0.16.3] - 2026-11-15
 
 ### Fixed
