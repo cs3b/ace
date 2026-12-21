@@ -169,8 +169,10 @@ class CoworkerLauncherTest < AceOverseerTestCase
     super
   end
 
-  def launcher(**kwargs)
-    Ace::Overseer::Molecules::CoworkerLauncher.new(executor: @executor, environment: @environment,
+  # The project executor double reports an ID without a private reservation.
+  # Installed cases explicitly select the supervised session contract.
+  def launcher(env: {"ACE_TOOLCHAIN" => "auto"}, environment: @environment, **kwargs)
+    Ace::Overseer::Molecules::CoworkerLauncher.new(executor: @executor, environment: environment, env: env,
       brief_factory: ->(*) { @brief }, readiness: -> { true }, **kwargs)
   end
 
@@ -429,6 +431,16 @@ class CoworkerLauncherTest < AceOverseerTestCase
     assert_equal 1, @executor.starts.size
     assert launch["resumed"]
     assert_empty @executor.closes
+  end
+
+  def test_installed_retry_rejects_project_session_without_private_launch_record
+    launch
+    env = {"ACE_TOOLCHAIN" => "installed"}
+    installed = Ace::Overseer::Molecules::SessionEnvironment.new(env: env)
+    error = assert_raises(Ace::Overseer::Error) { launch(launcher(env: env, environment: installed)) }
+    assert_equal "configured credential source is unavailable or invalid", error.message
+    assert_equal 1, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
   end
 
   def test_installed_first_start_cannot_prompt_foreign_private_path

@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require_relative "../../support/auto_toolchain"
 require "ace/git/forgejo"
 require "open3"
 require "ace/git/cli"
 require "ace/test_support/cli_helpers"
 
 class IsolatedProviderTest < AceOverseerTestCase
+  # The in-process Git CLI uses checkout sources and the synthetic exchange.
+  include AutoToolchain
   include Ace::TestSupport::CliHelpers
 
   ORIGIN = "https://forge.invalid"
@@ -40,9 +43,11 @@ class IsolatedProviderTest < AceOverseerTestCase
         args = %W[pr create --head candidate --head-repo #{ORIGIN}/builder/project --base main --expected-head #{SHA}
           --title Work --body-file #{body_file} --no-draft --server forge --format json]
         result = invoke_cli(Ace::Git::CLI, args)
+        refute_empty result[:stdout], result[:stderr]
         assert_equal false, JSON.parse(result[:stdout]).fetch("draft"), result.inspect
         @existing_draft = true
         blocked = invoke_cli(Ace::Git::CLI, args)
+        refute_empty blocked[:stdout], blocked[:stderr]
         assert JSON.parse(blocked[:stdout]).key?("error"), blocked.inspect
       end
       client = Ace::Git::Forgejo::HttpClient.new(server: server, timeout: 1, runner: method(:exchange))

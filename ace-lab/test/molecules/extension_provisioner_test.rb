@@ -1,13 +1,19 @@
 # frozen_string_literal: true
 
 require_relative "../test_helper"
+require_relative "../support/auto_toolchain"
 
 module Molecules
   # Task 8xs.t.pu0.0: harness extensions project from the installed
   # gem's EXACT declared version into the manifest-declared directory,
   # with a receipt, an actually-loaded version, and a restart signal —
-  # never a silent restart.
+  # never a silent restart. The projection converges the declared
+  # account's ownership on the project-bundle (auto) branch; the installed
+  # branch (root-owned, root-controlled projections) has its own explicit
+  # test below, every other test selects the auto branch.
   class ExtensionProvisionerTest < Minitest::Test
+    include AutoToolchain
+
     RECEIPT = ".ace-lab-extension-projection.json"
 
     def provisioner(gem_home, dry_run: false)

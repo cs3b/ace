@@ -403,6 +403,11 @@ module Molecules
           lock = File.binread(File.join(root, "Gemfile.lock"))
           clean = ENV.keys.grep(/\A(?:BUNDLE|GEM_|RUBY)/).to_h { |key| [key, nil] }
           clean["PATH"] = "#{section.fetch('bin_dir')}:/usr/bin:/bin"
+          # The binstub resolves the gem from the runtime lock alone. Bundler
+          # is not a locked dependency: where the interpreter does not ship
+          # it as a default gem the fixture names its library, never a
+          # parent gem home.
+          clean["RUBYLIB"] = bundle_tooling_libs.join(File::PATH_SEPARATOR) unless bundle_tooling_libs.empty?
           out, err, status = Open3.capture3(clean, "ace-lab-runtime-probe", chdir: dir)
           assert status.success?, err
           assert_equal "1.0.0\n", out

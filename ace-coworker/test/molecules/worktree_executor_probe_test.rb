@@ -1,7 +1,11 @@
 # frozen_string_literal: true
 
 require_relative "../test_helper"
-require "ace/assign/molecules/assignment_manager"
+# The owner API the probe uses (and autoloads itself): loading the whole
+# gem defines the models assignment_manager.rb references without
+# requiring them; the bare molecule require left that to whichever test
+# happened to load ace/assign first in the seed order.
+require "ace/assign"
 
 module Ace
   module Coworker
