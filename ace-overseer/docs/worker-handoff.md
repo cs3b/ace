@@ -16,13 +16,12 @@ path with unconfined same-UID sessions, an untrusted runtime, writable
 host command paths, shared host sockets in worktrees, shared Git
 metadata in the executor, or a credential in any exposed tree.
 
-The existing Forgejo provider requires a trusted issuer with an
-administrator credential and Sudo. It cannot guarantee native expiry.
-The operator must provide a protected issuer and independently enforced
-deadline revocation before live activation. Local expiry and remote
-revocation are distinct. A dead host process cannot attest remote
-cleanup. No background service or periodic task is installed here.
-Keep access disabled where either prerequisite is missing.
+Install and verify the [protected Forgejo owner](../../ace-lab/docs/protected-forgejo.md)
+before enabling worker commissions. The installed manager refuses the
+legacy password issuer. Local expiry and remote deletion are distinct.
+The operator must demonstrate independent deadline and boot cleanup,
+including failure after a remote create. The worker launcher installs no
+host services. Keep delegation disabled until these checks pass.
 
 The forge must restrict the builder to read access on the canonical
 repository, publishing to its own fork and ordinary PR creation.
@@ -45,8 +44,8 @@ read-only check in the installed Ruby environment with the profile name
 from the manager policy.
 
 ```sh
-ruby -race/lab -race/lab/auth -e '
-  auth = Ace::Lab::Auth::Service.new
+ruby -race/lab -race/lab/auth -race/lab/auth/protected_forgejo/client -e '
+  auth = Ace::Lab::Auth::ProtectedForgejo::Client.new(Ace::Lab::Auth::Service.new.config, ARGV.fetch(0))
   abort "incompatible lease runtime" unless auth.respond_to?(:revocation_evidence) &&
     auth.revocation_evidence(profile_name: ARGV.fetch(0)) == "forgejo-delete-204-v1"
 ' ordinary
@@ -70,8 +69,8 @@ issuance is recorded separately as `not-issued`.
   exactly the canonical and builder fork names, scopes [write:repository],
   expiry_mode host-revoke, and a bounded ttl_minutes. The issuer url and
   account must match the manager's HTTPS origin and builder account.
-  Keep admin_username and password_file in the existing issuer
-  configuration. Protect the file, lease store and handoff directory
+  Set issuer mode to forgejo-owner-v1. Only mode, url and account are
+  accepted. Protect the owner policy, lease store and handoff directory
   outside every project, runtime and slot directory. Do not share a
   profile or issue independently against it.
 * Point the installed project's worker environment file at worker.json

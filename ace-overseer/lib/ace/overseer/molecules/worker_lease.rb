@@ -21,8 +21,8 @@ module Ace::Overseer::Molecules
     end
 
     def initialize(policy:, manifest: Ace::Lab::Molecules::InstallManifestLoader.load,
-      auth: Ace::Lab::Auth::Service.new)
-      @policy, @auth, @root = policy, auth, policy.fetch("root")
+      auth: nil)
+      @policy, @auth, @root = policy, auth || Ace::Lab::Auth::Service.new, policy.fetch("root")
       @settings = policy.fetch("worker_lease")
       scopes = ([manifest["coordinator"]] + manifest.fetch("projects")).compact
       entries = scopes.select { |entry| entry["path"] == @root }
@@ -49,12 +49,20 @@ module Ace::Overseer::Molecules
         @settings.fetch("origin").match?(%r{\Ahttps://[a-zA-Z0-9.-]+(?::[0-9]+)?\z}) &&
         profile.fetch("issuer").values_at("url", "account") == @settings.values_at("origin", "account") &&
         @settings.fetch("base").match?(%r{\A[\w-][\w./-]*\z})
+      if profile.fetch("issuer").key?("mode")
+        require "ace/lab/auth/protected_forgejo/client"
+        @auth = Ace::Lab::Auth::ProtectedForgejo::Client.new(@auth.config, @profile)
+        @protected = true
+      elsif !auth
+        # The installed manager never gets an administrator password.
+        refuse!
+      end
       compatible!
       @ttl = profile.fetch("ttl_minutes")
       protected_paths << @dir
       [@auth.config["credentials_dir"] || Ace::Lab::Auth::Service::DEFAULT_CREDENTIALS_DIR,
        @auth.config["leases_dir"] || Ace::Lab::Auth::Service::DEFAULT_LEASES_DIR,
-       profile.fetch("issuer").fetch("password_file")].each do |source|
+       (@protected ? Ace::Lab::Auth::ProtectedForgejo::Client::ENTRY : profile.fetch("issuer").fetch("password_file"))].each do |source|
         parent = source
         parent = File.dirname(parent) until File.exist?(parent) || File.dirname(parent) == parent
         refuse! unless File.expand_path(source) == source && File.realpath(parent) == parent &&
@@ -112,8 +120,13 @@ module Ace::Overseer::Molecules
         write(@slot, pending) unless record
         write(@claim, pending) unless claim
         git = provision(checkout, scope)
+        authority = if @protected
+          {commission: {"manager" => manager.id, "revision" => grant.fetch("revision"), "role" => config.role}}
+        else
+          {}
+        end
         lease = @auth.request(profile_name: @profile, role: "worker", task: config.task,
-          assignment: config.assignment, repos: @repos, ttl_minutes: @ttl)
+          assignment: config.assignment, repos: @repos, ttl_minutes: @ttl, **authority)
         expiry = Time.iso8601(lease.fetch("use_until")).to_i
         refuse! if expiry > deadline
         active = scope.merge("state" => "active", "lease" => lease.fetch("id"), "git" => git,

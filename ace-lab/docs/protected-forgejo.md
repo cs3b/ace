@@ -1,0 +1,182 @@
+# Protected Forgejo worker issuer
+
+The operator installs this Linux-only capability separately from ordinary
+Auth. Keep worker delegation disabled until acceptance passes. The host
+must be available to delete tokens. Forgejo has no native TTL here.
+A network outage or suspended host can extend remote validity. If that
+risk is unacceptable, keep the profile disabled.
+
+## Authority
+
+Use the [worker handoff](../../ace-overseer/docs/worker-handoff.md) with
+a dedicated profile, explicit private credentials_dir, and exactly
+`issuer: {mode: forgejo-owner-v1, account: builder, url: https://forge.example}`.
+Only the installed host launcher calls this profile. Deny project and
+model access to launcher code, host sockets, the real /proc, the handoff
+directory, and the sudo command. No unconfined untrusted processes may
+share the launcher UID. Prevent ptrace and process injection. Verify the
+trusted manager cannot execute project code, load project dependencies
+or accept arbitrary commands. Do not rely on UID, GID, argv or cgroup
+membership alone.
+
+Start the trusted Node manager supervisor under the runtime UID in a
+dedicated root-controlled, nondelegated system service or scope. A user
+service under user.slice does not qualify. Only the exact installed
+manager-operation.rb Ruby child of this pinned supervisor may issue.
+Keep Herdr and untrusted panes outside this service. A child inheriting
+the unit cannot use this permission through its own descendants.
+Pin the boot ID and supervisor PID plus /proc/PID/stat start ticks
+(field 22) independently before enabling delegation. Recheck startup
+identity after every restart. The installed ace-watch child may inspect
+and retire leases. For separate cancellation, optionally pin a trusted
+direct parent of manager-intake.rb in the same unit via cleanup_parent
+with integer pid and start, and canonical absolute executable path.
+That child can inspect and retire only.
+
+Create /var/lib/ace-lab/worker-issuer as a durable private root directory
+0700. Under /etc/lab/ace-lab/worker-issuer install bearer and owner.json
+as root single-link files 0600. The bearer is a dedicated Forgejo admin
+API credential. Never load it into the runtime account, project,
+environment or command line. Require canonical paths and root ownership
+without group or public write through every parent of code, units,
+configuration, runtime and state. No writable ACLs or symlinks.
+
+Example owner.json with synthetic identifiers. Substitute the actual
+installed paths and active owner-authorized operation before activation.
+
+```json
+{
+  "principal": "runner", "profile": "ordinary",
+  "origin": "https://forge.example", "account": "builder",
+  "repos": ["acme/project", "builder/project"], "ttl_minutes": 10,
+  "boot": "boot-id", "manager_pid": 1234, "manager_start": 5678,
+  "cgroup": "/system.slice/ace-manager-project.service",
+  "operation": "/opt/installed/overseer/libexec/manager-operation.rb",
+  "watch": "/opt/installed/bin/ace-watch",
+  "commissions": [{
+    "manager": "abc.t.123", "task": "abc.t.456", "role": "worker",
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expires_at": 1800000000
+  }]
+}
+```
+
+Pin the sorted canonical and fork names and a TTL of 1–60 minutes.
+Mirror only exact active grants from trusted intake with delegate
+permission, worker or bootstrap-worker role, immutable revision and
+Unix expiry bounded by both policies. Each commission admits one
+assignment and one POST. Hold new requests while changing policy.
+Keep the identity, release and issuer available until all existing
+claims have verified cleanup. Removing a ticket alone cannot revoke
+a live token. Retire it first, or force recovery with workers stopped.
+
+## Fixed entry and independent revocation
+
+Use a frozen, root-controlled installed bundle, including JSON with
+duplicate-key rejection. Example root-owned 0755 operation file.
+Replace all example paths with the same versioned release before use.
+The command accepts no arguments. The only caller data in the clean
+environment is the numeric UID assigned by sudo.
+
+```bash
+#!/usr/bin/bash -p
+set -eu
+test "$#" -eq 0
+cd /
+exec /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin LANG=C.UTF-8 \
+  SUDO_UID="${SUDO_UID:?}" ACE_TOOLCHAIN=installed BUNDLE_FROZEN=true \
+  GEM_HOME=/opt/installed/gems GEM_PATH=/opt/installed/gems \
+  BUNDLE_GEMFILE=/opt/installed/Gemfile \
+  /usr/bin/ruby -rbundler/setup /opt/installed/lab/libexec/worker-issuer.rb operation
+```
+
+Example sudoers for a dedicated runner. Validate with visudo. Refuse
+additional grants, inherited code loading paths, I/O recording, command
+tracing, debugging, core dumps or logging of protocol contents. Only
+the transient worker secret crosses the private response pipe.
+
+```sudoers
+Defaults!/etc/lab/ace-lab/worker-issuer/operation env_reset,!use_pty,!log_input,!log_output
+runner ALL=(root) NOPASSWD: NOSETENV: /etc/lab/ace-lab/worker-issuer/operation ""
+```
+
+Install a separate root-only 0700 service entry named cleanup in that
+directory. Use the same frozen wrapper with these three substitutions.
+Replace the argument count check with the following validation, the
+SUDO_UID assignment with `NOTIFY_SOCKET="${NOTIFY_SOCKET:-}"`, and the
+final argument operation with `"$@"`. Never grant sudo access to cleanup.
+
+```bash
+test "$UID" -eq 0
+case "$#:$1" in
+  1:recover|2:deadline) ;;
+  *) exit 1 ;;
+esac
+```
+
+Install ace-lab-worker-recover.service and enable it at boot. Start it
+before manager activation. Successful startup confirms recovery of
+earlier records. Failed recovery blocks new grants.
+
+```ini
+[Unit]
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/
+LimitCORE=0
+ExecStart=/etc/lab/ace-lab/worker-issuer/cleanup recover
+Restart=on-failure
+RestartSec=10
+[Install]
+WantedBy=multi-user.target
+```
+
+Install ace-lab-worker-deadline@.service. The root issuer checks boot
+recovery and starts one independent instance for the durable lease ID.
+The instance reads the record and signals readiness before the issuer
+can persist POST intent and send the request. It wakes no agent.
+
+```ini
+[Unit]
+StartLimitIntervalSec=0
+[Service]
+Type=notify
+NotifyAccess=main
+WorkingDirectory=/
+LimitCORE=0
+TimeoutStartSec=10
+ExecStart=/etc/lab/ace-lab/worker-issuer/cleanup deadline %i
+Restart=on-failure
+RestartSec=2
+```
+
+## Acceptance and recovery
+
+* Verify the installed archive, service definitions, private files,
+  frozen closure, system trust store and real process lineage. Prove a
+  same-UID sibling, wrong parent, stale start ticks, unauthorized task,
+  alternate scope, missing recovery service and failed readiness cannot
+  issue. Exercise the exact manager launch, watch and cancellation paths.
+* Restrict the dedicated builder to canonical read and fork write.
+  Verify the HTTPS admin token API supports creation (201), exact
+  write:repository scope and repository readback, integer IDs and an
+  empty DELETE 204 followed by absence. Keep the dedicated inventory
+  within one page. No other issuer may create tokens in its namespace.
+* With a disposable grant, demonstrate one handoff, no replay, immediate
+  retirement, interruption after creation, deadline unit restart, issuer
+  death and boot recovery. The earlier wall or boot clock deadline
+  starts cleanup 20 seconds inside TTL. Monitor failures independently.
+  Confirm remote removal before recycling. Verify no secrets in argv,
+  logs, task records, lease files, model output or exported trees.
+* A pre-POST failure may close as not-issued. A lost POST response is
+  reconciled by the unique durable name. Uncertain deletion, a missing
+  remote identity, a 404, damaged records or a lost deletion receipt
+  require operator reconciliation. Stop dispatch, inspect the dedicated
+  inventory, revoke remaining access and retain evidence. Never fabricate
+  deletion proof or reset the ledger. After remote retirement the next
+  launcher status clears the private local handoff. Verify slot and
+  executor closure separately before reactivation.

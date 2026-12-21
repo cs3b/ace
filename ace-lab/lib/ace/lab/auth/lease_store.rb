@@ -46,7 +46,7 @@ module Ace
         #   remote side (the response may never have arrived).
         # @return [Hash] the created (PREPARING) lease record
         def create(profile:, role:, principal:, task:, assignment:, repos:,
-          use_until:, provider_expiry:, token_ref: nil, id: nil)
+          use_until:, provider_expiry:, token_ref: nil, id: nil, owner: nil, commission: nil)
           unless [profile, role, principal, task, assignment].all? { |value| value.is_a?(String) && value.valid_encoding? && !value.strip.empty? }
             raise Error, "lease correlation is incomplete"
           end
@@ -56,6 +56,10 @@ module Ace
                    "state" => "preparing", "requested_at" => now,
                    "use_until" => use_until, "provider_expiry" => provider_expiry,
                    "token_ref" => token_ref, "cleanup" => nil}
+          if owner
+            lease["owner"] = owner
+            lease["commission"] = commission
+          end
           write(lease)
           lease
         end

@@ -92,6 +92,41 @@ class WorkerLeaseTest < AceOverseerTestCase
     JSON.parse(File.read(@slot))
   end
 
+  def test_installed_handoff_requires_protected_owner_and_binds_the_commission
+    require "ace/lab/auth/protected_forgejo/owner"
+    Auth::Service.stub(:new, @auth) do
+      build = -> { WorkerLease.new(policy: @policy, manifest: @manifest) }
+      assert_raises(Ace::Overseer::Error) { build.call }
+      profile = @auth.config.fetch("profiles").fetch("ordinary")
+      profile["issuer"] = {"mode" => "forgejo-owner-v1", "account" => "builder", "url" => "https://forge.invalid"}
+      manager, config, path = work("123")
+      manager.metadata["owner_commission"]["revision"] = "a" * 64
+      ticket = {"manager" => manager.id, "revision" => "a" * 64, "role" => "worker",
+        "task" => config.task, "expires_at" => @policy["expires_at"]}
+      policy = {"profile" => "ordinary", "principal" => Etc.getpwuid.name, "repos" => profile["repos"].sort,
+        "ttl_minutes" => 5, "origin" => "https://forge.invalid", "account" => "builder", "commissions" => [ticket]}
+      admin = Object.new
+      def admin.available!(_name) = true
+      def admin.issue(_name, _repos) = [22, "synthetic-only"]
+      def admin.revoke(_name, _id) = 22
+      store = Auth::LeaseStore.new(File.join(@base, "owner"))
+      Dir.mkdir(store.dir, 0o700)
+      server = Auth::ProtectedForgejo::Owner.new(policy, store: store, admin: admin, guard: ->(*) {})
+      original = Open3.method(:capture3)
+      fake = lambda do |*args, **opts|
+        next original.call(*args, **opts) unless args[1] == "/usr/bin/sudo"
+        [JSON.generate(server.call(JSON.parse(opts[:stdin_data]))), "", Struct.new(:success?).new(true)]
+      end
+      Open3.stub(:capture3, fake) do
+        id = build.call.activate!(manager, config, path)
+        assert_equal ticket.except("task", "expires_at"), store.load(id)["commission"]
+        assert_equal "synthetic-only", File.read(slot["credential"])
+        assert_equal id, build.call.activate!(manager, config, path)
+        assert_equal 1, store.all.size
+      end
+    end
+  end
+
   def test_atomic_handoff_reuse_and_verified_recycling
     first = work("111")
     second = work("222", "bootstrap-worker")
