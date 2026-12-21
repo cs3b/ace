@@ -300,6 +300,29 @@ blocks (work-on is the authority for starting).
 > assignment and start config per role) is delivered by `ace-coworker
 > prepare`; `ace-overseer handoff` walks that sequence leg by leg.
 
+### Executor launch model policy
+
+Every executor start or resumption — first launch, dead-executor resume,
+terminal replacement, reuse of a live receipt and resume prompting, for worker,
+reviewer, integrator, bootstrap-worker, bootstrap-verifier and nested roles —
+applies the **target worktree's own** versioned model policy first
+(`.ace/llm/config.yml` → `llm.policy`; see [ace-llm](../../ace-llm)). The
+worktree's whole `llm` configuration must be exactly the declared policy —
+`llm.policy` present with `planning: inline`, every role a single
+policy-model candidate, only the policy provider active, fallback disabled —
+and the model the installed session runtime resolved must be the policy model
+(`SessionEnvironment` hands it to the policy before a credential directory or
+environment file exists; a development checkout starts the session with an
+explicit `--model <policy model>`). Otherwise `work-on`/`handoff` refuse:
+
+```
+executor launch refused: model policy <worktree>/.ace/llm/config.yml (llm.policy): no model policy is declared for <worktree>; declare llm.policy (model, planning) in the project .ace/llm/config.yml
+executor launch refused: model policy <worktree>/.ace/llm/config.yml (llm.policy): the resolved launch model is pi zai/glm-5.3; every session must start on pi:zai/glm-5.4
+```
+
+A branch that predates the policy section is refused, never grandfathered; no
+credential, environment, agent start or prompt precedes the refusal.
+
 ## `ace-overseer handoff`
 
 Hand the SAME task worktree to the next role in the prepared role sequence

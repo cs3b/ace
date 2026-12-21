@@ -13,6 +13,7 @@ $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
   ace-hitl
   ace-task
   ace-tmux
+  ace-llm
   ace-support-config
   ace-support-core
   ace-support-fs

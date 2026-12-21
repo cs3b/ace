@@ -3,6 +3,7 @@
 require "ace/support/cli"
 require_relative "../../molecules/task_plan_cache"
 require_relative "../../molecules/task_plan_generator"
+require_relative "../../molecules/task_plan_policy"
 require_relative "../../molecules/task_config_loader"
 require_relative "../../organisms/task_manager"
 
@@ -18,6 +19,8 @@ module Ace
             Resolve or generate a task implementation plan
 
             Reuses fresh cached plans when available, otherwise regenerates.
+            Refuses (exit 1, before any model call) when the project model
+            policy declares llm.policy.planning: inline.
           DESC
 
           example [
@@ -44,6 +47,8 @@ module Ace
           end
 
           def call(ref:, **options)
+            Molecules::TaskPlanPolicy.refuse_external_planning!
+
             task = resolve_task(ref)
             cache = Molecules::TaskPlanCache.new(task_id: task.id)
             config = Molecules::TaskConfigLoader.load

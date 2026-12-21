@@ -213,11 +213,32 @@ class CreateCommandTest < AceAssignTestCase
       executor: executor
     )
 
+    Ace::Assign.config["cache_dir"] = File.join(self.class.class_temp_dir, ".ace-local", "assign")
     result = creator.call(task_refs: ["404", "405"])
 
     assert_equal ["404"], result[:skipped_terminal]
     assert_equal ["405"], result[:task_refs]
     assert_match(%r{\.ace-local/assign/jobs/work-on-task-405-[0-9a-f]{8}-job\.yml$}, executor.path)
+  ensure
+    Ace::Assign.reset_config!
+  end
+
+  def test_default_preset_uses_inline_planning_only_when_required
+    Ace::Assign.config["cache_dir"] = self.class.class_temp_dir
+    creator = Ace::Assign::Organisms::TaskAssignmentCreator.new(
+      task_manager: FakeTaskManager.new("405" => {status: "pending"}), executor: FakeExecutor.new
+    )
+    inline = Ace::LLM::Models::Policy.new(provider: "pi", model_id: "zai/glm-5.4", planning: "inline")
+    [inline, nil].each do |policy|
+      result = Ace::LLM::Molecules::ModelPolicy.stub(:for, policy) { creator.call(task_refs: ["405"]) }
+      job = YAML.safe_load_file(result.fetch(:job_path), aliases: true)
+      work = job.fetch("steps").find { |step| step["workflow"] == "wfi://task/work" }
+      expected = %w[onboard-base task-load work-on-task pre-commit-review verify-test release-minor create-retro]
+      expected.insert(2, "plan-task") unless policy
+      assert_equal expected, work.fetch("sub_steps")
+    end
+  ensure
+    Ace::Assign.reset_config!
   end
 
   def test_task_assignment_creator_rejects_all_terminal_refs

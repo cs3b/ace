@@ -39,6 +39,12 @@ product decision is escalated to the overseer instead.
   driven with the pinned `--assignment <id>` in every ace-assign call.
 - Missing or mismatched input (task does not resolve here, assignment id
   mismatch) fails explicitly - never guess or adopt another commission.
+- Read the task spec and, when the task names an approved plan, read that
+  plan file directly. Plan any fix inline in this session - same-agent
+  planning: derive the fix steps yourself inside this assignment (`ace-assign
+  add`); never invoke a planning command or start another model or session to
+  plan for you. When a plan is genuinely missing, write it into the task
+  folder yourself.
 - After an interruption, `ace-coworker resume` renders the preserved state and
   the resume path (same task, same assignment, same worktree).
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "ace/task"
+require "ace/llm"
 require "fileutils"
 require "securerandom"
 require "tempfile"
@@ -48,6 +49,7 @@ module Ace
           validate_parameters!(preset, params)
 
           steps = Atoms::PresetExpander.expand(preset, params)
+          apply_planning_policy(steps) if preset_name == DEFAULT_PRESET
           job_path = write_job_file(
             session_name: "#{preset_name}-#{primary_ref}",
             description: preset["description"],
@@ -66,6 +68,22 @@ module Ace
         end
 
         private
+
+        # The default preset carries an explicit list of substeps, so the
+        # task/work workflow alone cannot remove the external planning step.
+        # Keep custom jobs and already recorded assignments intact.
+        def apply_planning_policy(steps)
+          return unless Ace::LLM::Molecules::ModelPolicy.for&.inline_planning?
+
+          steps.each do |step|
+            next unless step["workflow"] == "wfi://task/work" && step["sub_steps_origin"] == "preset"
+            next unless step["sub_steps"].is_a?(Array) && step["sub_steps"].include?("plan-task")
+
+            step["sub_steps"] = step["sub_steps"] - ["plan-task"]
+          end
+        rescue Ace::LLM::PolicyViolation => e
+          raise Ace::Support::Cli::Error, e.message
+        end
 
         def normalize_requested_refs(task_refs)
           Array(task_refs)

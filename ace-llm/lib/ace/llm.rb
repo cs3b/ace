@@ -21,11 +21,13 @@ require_relative "llm/atoms/error_classifier"
 require_relative "llm/models/execution_evidence"
 require_relative "llm/models/fallback_config"
 require_relative "llm/models/role_config"
+require_relative "llm/models/policy"
 
 require_relative "llm/molecules/file_io_handler"
 require_relative "llm/molecules/llm_alias_resolver"
 require_relative "llm/molecules/role_resolver"
 require_relative "llm/molecules/provider_model_parser"
+require_relative "llm/molecules/model_policy"
 require_relative "llm/molecules/model_limit_resolver"
 require_relative "llm/molecules/format_handlers"
 require_relative "llm/molecules/client_registry"
@@ -63,6 +65,12 @@ module Ace
 
     class ConfigurationError < Error; end
     class AuthenticationError < Error; end
+
+    # A declared project model policy (llm.policy) refuses the selection:
+    # another provider or model, an enabled fallback, a non-compliant
+    # checkout or an external planner under inline planning. Raised before
+    # any provider request or subprocess; callers hold only that call.
+    class PolicyViolation < Error; end
 
     SUCCESSFUL_FINISH_REASONS = %w[success stop end_turn complete completed stop_sequence].freeze
 
