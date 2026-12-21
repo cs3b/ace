@@ -97,7 +97,9 @@ false "work done".
      commissioned target branch. Use the worker's scoped access and the
      configured forge. For managed Forgejo sessions use the commissioned
      fork from `ACE_LAB_FORGEJO_FORK`. Stop if it is missing or disagrees
-     with the assignment. Push to that fork and run
+     with the assignment. The issued URL has no suffix. Append `.git` for
+     Git transport with `git push "${ACE_LAB_FORGEJO_FORK}.git" HEAD:refs/heads/BRANCH`.
+     Use the unsuffixed URL for the Forgejo request. Run
      `ace-git pr create --head BRANCH --head-repo "$ACE_LAB_FORGEJO_FORK" --base TARGET --expected-head SHA --title TITLE --body-file BODY --no-draft`
      with the retained server selection. Other sessions use their commissioned
      source URL with `--head-repo`, omitting it only for same-repository work.
