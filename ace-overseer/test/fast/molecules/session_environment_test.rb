@@ -121,6 +121,34 @@ class SessionEnvironmentTest < AceOverseerTestCase
     end
   end
 
+  def test_leased_worker_isolated_from_credential_and_refuses_missing_handoff
+    prepare_managed("worker")
+    credential = File.join(@root, "lease")
+    File.write(credential, "synthetic-worker-credential", perm: 0o400)
+    write_private(@role, @policy.except("token").merge("lease" => "lease-123", "credential" => credential, "state" => "active"))
+    probe = File.join(@work, "leased.mjs")
+    File.write(probe, <<~JS)
+      import fs from 'node:fs'
+      if (fs.existsSync(#{credential.inspect}) || fs.existsSync(#{@role.inspect}) ||
+          JSON.stringify(process.env).includes('synthetic-worker')) process.exit(1)
+      console.log('isolated')
+    JS
+    File.chmod(0o700, probe)
+    @document["session_runtime"]["pi"] = probe
+    environment.with_environment(root: @work, assignment: "task", role: "worker") do |file, directory, args|
+      @directories << directory
+      env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane")
+      invoke = -> { Open3.capture3(env, "pi", *args, chdir: @work, unsetenv_others: true) }
+      out, err, status = invoke.call
+      assert status.success?, err
+      assert_equal "isolated\n", out
+      File.unlink(credential)
+      _, err, status = invoke.call
+      refute status.success?
+      refute_includes err, "synthetic-worker"
+    end
+  end
+
   def test_managed_roles_receive_only_their_issuer_binding
     {"worker" => "builder", "reviewer" => "reviewer", "integrator" => "merger", "bootstrap-worker" => "builder"}.each do |role, expected|
       prepare_managed(role)

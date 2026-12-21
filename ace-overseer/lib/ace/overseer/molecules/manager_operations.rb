@@ -43,6 +43,7 @@ module Ace::Overseer::Molecules
       operations = new(policy: active_policy!)
       owner = operations.authorize!(manager_id, config, action)
       operations.verify_checkout!(owner, config, worktree_path) if config
+      owner
     end
 
     def authorize!(manager_id, config, action = "process-reports")

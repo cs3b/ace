@@ -121,6 +121,18 @@ function report(client, expected) {
   })
 }
 
+function leasedToken(policy) {
+  if (policy.state !== 'active' || policy.role !== 'worker' || !['worker','bootstrap-worker'].includes(policy.commission) ||
+      fs.realpathSync(policy.credential) !== policy.credential) fail()
+  const fd = fs.openSync(policy.credential,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK)
+  try {
+    const stat = fs.fstatSync(fd)
+    if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid() ||
+        stat.size > 4096 || (stat.mode & 0o777) !== 0o400) fail()
+    return fs.readFileSync(fd,'utf8')
+  } finally { fs.closeSync(fd) }
+}
+
 async function start() {
   const config = read(dir + '/launch.json')
   const {root, role, runtime, gems, project} = config
@@ -146,7 +158,7 @@ async function start() {
     return launch(managerFlags(dir,config,env,expected))
   }
   const exposed = [root, policy.git, gems, '/usr', ...runtime.path]
-  for (const source of [config.policy, runtime.credentials, dir]) {
+  for (const source of [config.policy, runtime.credentials, dir,...(policy.lease ? [policy.credential] : [])]) {
     const real = fs.realpathSync(source)
     if (exposed.some(base => real === base || real.startsWith(base + '/'))) fail()
   }
@@ -164,7 +176,7 @@ async function start() {
     const stat = fs.lstatSync(prepare + '/' + name)
     if (!stat.isFile() || stat.nlink !== 1) fail()
   }
-  const keys = {model:read(runtime.credentials).zai.key, forge:policy.token}
+  const keys = {model:read(runtime.credentials).zai.key, forge:policy.lease ? leasedToken(policy) : policy.token}
   if (!Object.values(keys).every(k => typeof k === 'string' && /^[a-zA-Z0-9._~-]{12,}$/.test(k))) fail()
   const args = process.argv.slice(2)
   let sessions = dir + '/sessions'
@@ -179,7 +191,13 @@ async function start() {
         JSON.stringify(read(previous + '/launch.json')) !== JSON.stringify(config)) fail()
   }
   if (!Number.isSafeInteger(policy.expires_at) || policy.expires_at <= Date.now() / 1000) fail()
-  const ops = http.createServer((req,res) => relay(policy, keys, req, res))
+  const ops = http.createServer((req,res) => {
+    try {
+      if (policy.lease && (createHash('sha256').update(JSON.stringify(read(config.policy))).digest('hex') !== config.digest ||
+          leasedToken(policy) !== keys.forge)) fail()
+      relay(policy, keys, req, res)
+    } catch { res.writeHead(403); res.end() }
+  })
   if (!args.includes('--session')) args.unshift('--session',reserveSession(root))
   const expected = args[args.indexOf('--session')+1]
   verifyHeader(expected)
