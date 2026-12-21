@@ -193,6 +193,28 @@ class ProtectedForgejoTest < Minitest::Test
     end
   end
 
+  def test_readiness_rollback_cannot_extend_the_original_boot_deadline
+    start = Process.clock_gettime(Process::CLOCK_BOOTTIME)
+    armed = nil
+    @guard = lambda do |id|
+      armed = @store.load(id).fetch("boot_deadline")
+      @now -= 600
+    end
+    owner.call(@input)
+    assert_equal armed, @store.all.first.fetch("boot_deadline")
+    assert_operator armed - start, :<=, 41
+    assert_operator armed - start, :>=, 40
+  end
+
+  def test_post_intent_cannot_be_relabelled_not_issued
+    id = owner.call(@input).fetch("record").fetch("id")
+    @store.update(id) do |row|
+      row["state"] = "revoked"
+      row["cleanup"] = {"result" => "not-issued"}
+    end
+    assert_raises(Auth::Refusal) { owner.call(@identity.merge("action" => "status", "protocol" => Protected::PROTOCOL)) }
+  end
+
   def test_host_boot_deadline_survives_wall_clock_rollback
     id = @owner.call(@input).fetch("record").fetch("id")
     @now -= 10_000

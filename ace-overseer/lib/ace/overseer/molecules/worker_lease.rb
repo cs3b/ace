@@ -204,6 +204,12 @@ module Ace::Overseer::Molecules
         refuse! if record["lease"] && leases.none? { |row| row["id"] == record["lease"] }
         leases.each do |row|
           refuse! unless row["principal"] == @principal && row["repos"] == @repos
+          # A failed guard can close an unallocated preparing claim before
+          # POST. Never accept this outcome for a lease or an executor.
+          if @protected && row.dig("cleanup", "result") == "not-issued"
+            refuse! unless !execution && !record["lease"] && record["state"] == "preparing" && confirmed?(row)
+            next
+          end
           result = @auth.revoke(lease_id: row.fetch("id"))
           status = @auth.status(lease_id: row["id"])
           refuse! unless result == :revoked && confirmed?(status)
@@ -242,7 +248,8 @@ module Ace::Overseer::Molecules
         refuse! unless receipt.values_at("assignment", "role", "state") == [step.metadata["assignment"], role, "retired"]
         if receipt["lease"]
           row = @auth.status(lease_id: receipt["lease"])
-          refuse! unless confirmed?(row) && row["assignment"] == receipt["assignment"] && row["profile"] == @profile
+          refuse! unless confirmed?(row) && row.dig("cleanup", "result") == "revoked" &&
+            row["assignment"] == receipt["assignment"] && row["profile"] == @profile
         end
       end
       nil

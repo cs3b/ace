@@ -92,7 +92,7 @@ class WorkerLeaseTest < AceOverseerTestCase
     JSON.parse(File.read(@slot))
   end
 
-  def test_installed_handoff_requires_protected_owner_and_binds_the_commission
+  def with_protected_handoff(guard: ->(*) {})
     require "ace/lab/auth/protected_forgejo/owner"
     Auth::Service.stub(:new, @auth) do
       build = -> { WorkerLease.new(policy: @policy, manifest: @manifest) }
@@ -111,19 +111,43 @@ class WorkerLeaseTest < AceOverseerTestCase
       def admin.revoke(_name, _id) = 22
       store = Auth::LeaseStore.new(File.join(@base, "owner"))
       Dir.mkdir(store.dir, 0o700)
-      server = Auth::ProtectedForgejo::Owner.new(policy, store: store, admin: admin, guard: ->(*) {})
+      server = Auth::ProtectedForgejo::Owner.new(policy, store: store, admin: admin, guard: guard)
       original = Open3.method(:capture3)
       fake = lambda do |*args, **opts|
         next original.call(*args, **opts) unless args[1] == "/usr/bin/sudo"
         [JSON.generate(server.call(JSON.parse(opts[:stdin_data]))), "", Struct.new(:success?).new(true)]
       end
       Open3.stub(:capture3, fake) do
-        id = build.call.activate!(manager, config, path)
-        assert_equal ticket.except("task", "expires_at"), store.load(id)["commission"]
-        assert_equal "synthetic-only", File.read(slot["credential"])
-        assert_equal id, build.call.activate!(manager, config, path)
-        assert_equal 1, store.all.size
+        yield build, manager, config, path, ticket, store
       end
+    end
+  end
+
+  def test_installed_handoff_requires_protected_owner_and_binds_the_commission
+    with_protected_handoff do |build, manager, config, path, ticket, store|
+      id = build.call.activate!(manager, config, path)
+      assert_equal ticket.except("task", "expires_at"), store.load(id)["commission"]
+      assert_equal "synthetic-only", File.read(slot["credential"])
+      assert_equal id, build.call.activate!(manager, config, path)
+      assert_equal 1, store.all.size
+    end
+  end
+
+  def test_installed_handoff_can_cancel_unallocated_claim_after_guard_failure
+    ready = false
+    with_protected_handoff(guard: ->(*) { raise IOError unless ready }) do |build, manager, config, path, ticket, store|
+      assert_raises(Ace::Overseer::Error) { build.call.activate!(manager, config, path) }
+      assert_equal "not-issued", store.all.first.dig("cleanup", "result")
+      assert_equal "preparing", slot["state"]
+      2.times { assert_nil build.call.cancel!(manager) }
+      refute File.exist?(@slot)
+      refute File.exist?(File.join(File.dirname(@slot), "worker-owner.json"))
+      ready = true
+      manager.metadata["owner_commission"]["revision"] = ticket["revision"] = "b" * 64
+      config.assignment = "fresh-assignment"
+      id = build.call.activate!(manager, config, path)
+      assert_equal "issued", store.load(id)["state"]
+      assert_equal 2, store.all.size
     end
   end
 

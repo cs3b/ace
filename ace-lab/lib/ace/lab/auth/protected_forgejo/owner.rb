@@ -99,6 +99,9 @@ module Ace::Lab::Auth::ProtectedForgejo
         row["owner"] == @identity && row["role"] == "worker" &&
         row["profile"] == @identity["profile"] && row["principal"] == @identity["principal"] &&
         row["repos"] == @repos && row["commission"].is_a?(Hash)
+      if row.dig("cleanup", "result") == "not-issued"
+        raise Ace::Lab::Auth::Refusal if row.key?("post_intent") || row.key?("remote_id")
+      end
       row
     end
 
@@ -139,7 +142,10 @@ module Ace::Lab::Auth::ProtectedForgejo
 
       id = "lease-#{SecureRandom.hex(8)}"
       name = "ace-lab-#{id}"
-      until_at = @now.call.to_i + @identity["ttl_minutes"] * 60
+      # Anchor both deadlines before any provider or readiness delay.
+      ttl = @identity["ttl_minutes"] * 60
+      boot_deadline = Process.clock_gettime(Process::CLOCK_BOOTTIME) + ttl - MARGIN
+      until_at = @now.call.to_i + ttl
       raise Ace::Lab::Auth::Refusal if until_at > expires
       Timeout.timeout(10) { @admin.available!(name) }
       # Persist all evidence in the first atomic write, including the
@@ -148,14 +154,16 @@ module Ace::Lab::Auth::ProtectedForgejo
         principal: @identity["principal"], task: task, assignment: assignment,
         repos: @repos, use_until: Time.at(until_at - MARGIN).utc.iso8601,
         provider_expiry: nil, token_ref: name,
-        owner: @identity, commission: commission)
+        owner: @identity, commission: commission, boot_deadline: boot_deadline)
       begin
+        raise Ace::Lab::Auth::Refusal unless remaining(row) > 15
         @guard.call(id)
-        seconds = Time.iso8601(row["use_until"]) - @now.call
-        raise Ace::Lab::Auth::Refusal unless seconds > 15
-        row = @store.update(id) do |r|
-          r["post_intent"] = true
-          r["boot_deadline"] = Process.clock_gettime(Process::CLOCK_BOOTTIME) + seconds
+        raise Ace::Lab::Auth::Refusal unless remaining(row) > 15
+        row = @store.update(id) { |r| r["post_intent"] = true }
+        # Persistence may have stalled. Check both clocks at dispatch too.
+        unless remaining(row) > 15
+          row = @store.update(id) { |r| r.delete("post_intent") }
+          raise Ace::Lab::Auth::Refusal
         end
         remote_id, token = Timeout.timeout(15) { @admin.issue(name, @repos) }
         raise Ace::Lab::Auth::Refusal unless remaining(row).positive?
