@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../test_helper"
+require_relative "../support/auto_toolchain"
 require "shellwords"
 
 module Organisms
@@ -15,8 +16,13 @@ module Organisms
   # stubbed, mirroring install_resume_test) and prove: a fresh install
   # verifies ready, a RESUMED install verifies with no hidden gaps,
   # and failures sit beside healthy data without hiding it or
-  # blocking the remaining checks.
+  # blocking the remaining checks. The fixture lab is owned by the test
+  # account: every test selects the project-bundle (auto) branch; the
+  # installed branch (root-controlled projections, installed ace-nav
+  # launcher) has its own explicit tests below.
   class VerifyTest < Minitest::Test
+    include AutoToolchain
+
     class StubResolver
       def initialize(documents)
         @documents = documents
@@ -1168,7 +1174,12 @@ end
 
 # --- review round 2: probe posture under unset PATH, root nav trust ----
 
+# The nav resolution tests select their branch explicitly (ENV or stubbed
+# Toolchain seams); the binstub-posture test below is written for the
+# project-bundle (auto) branch.
 class VerifyProbeTest < Minitest::Test
+  include AutoToolchain
+
   def test_route_failure_is_not_masked_by_unset_path
     manifest = {
       "projects" => [{"id" => "atlas", "path" => "/nonexistent/atlas", "remote" => nil}],
