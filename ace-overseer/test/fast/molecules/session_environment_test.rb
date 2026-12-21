@@ -2,6 +2,7 @@
 require_relative "../../test_helper"
 require "ace/overseer/molecules/session_environment"
 require "open3"
+require "socket"
 require "rbconfig"
 
 class SessionEnvironmentTest < AceOverseerTestCase
@@ -43,39 +44,309 @@ class SessionEnvironmentTest < AceOverseerTestCase
     File.chmod(0o600, path)
   end
 
-  def test_installed_child_receives_only_selected_credentials_and_runtime
-    file_path = nil
-    environment.with_environment(root: "/lab/ace/.ace-wt/task", role: "worker") do |file, directory, args|
+  def prepare_managed(role)
+    @project = File.join(@root, "project")
+    @work = File.join(@project, ".ace-wt/task")
+    @git = File.join(@root, "task", "git")
+    FileUtils.mkdir_p(File.join(@work, ".ace-local/coworker/prepare"))
+    FileUtils.mkdir_p(@git)
+    # Simulate the separately provisioned common directory for one linked worktree.
+    File.write(File.join(@work, ".git"), "gitdir: #{@project}/.git/worktrees/task\n")
+    output, status = Open3.capture2e({"HOME" => @root, "PATH" => "/usr/bin"}, "/usr/bin/git", "init", "--bare", @git, unsetenv_others: true)
+    assert status.success?, output
+    File.open(File.join(@git, "config"), "a") { |f| f.puts %[\n[remote "origin"]\n  url = https://forge.invalid/owner/project.git] }
+    linked = File.join(@git, "worktrees/task")
+    FileUtils.mkdir_p(linked)
+    File.write(File.join(linked, "commondir"), "../..\n")
+    File.write(File.join(linked, "HEAD"), "ref: refs/heads/candidate\n")
+    File.write(File.join(linked, "gitdir"), "#{@work}/.git\n")
+    @document["projects"][0].merge!("path" => @project,
+      "environment_files" => {"worker" => @role, "verifier" => @role, "integrator" => @role})
+    @document["roles"] << {"id" => "integrator", "instructions" => "wfi://coworker/integrator"}
+    @document["session_runtime"].merge!("node" => "/usr/bin/node", "provider" => "zai",
+      "model" => "glm-5.4", "pi" => "/usr/bin/true")
+    write_private(@auth, "zai" => {"type" => "api_key", "key" => "synthetic-model-secret"})
+    @policy = {"assignment" => "task", "expires_at" => Time.now.to_i + 600, "origin" => "https://forge.invalid", "provider" => "https://provider.invalid",
+      "repo" => "owner/project", "fork" => "builder/project", "account" => "builder",
+      "worktree" => @work, "git" => @git, "commission" => role, "token" => "synthetic-forge-secret",
+      "role" => Ace::Overseer::Molecules::SessionEnvironment::ENVIRONMENT_ROLES.fetch(role, role)}
+    @policy["account"] = {"worker" => "builder", "verifier" => "reviewer", "integrator" => "merger"}.fetch(@policy.fetch("role"))
+    write_private(@role, @policy)
+  end
+
+  def test_installed_child_receives_only_isolated_launcher
+    prepare_managed("worker")
+    environment.with_environment(root: @work, assignment: "task", role: "worker") do |file, directory, args|
       @directories << directory
-      file_path = file
-      assert_equal 0o600, File.stat(file).mode & 0o777
       values = JSON.parse(File.read(file))
       assert_equal "installed", values["ACE_TOOLCHAIN"]
       assert_equal "/tmp/configured-herdr.sock", values["HERDR_SOCKET_PATH"]
-      assert_equal "/installed/gems", values["GEM_HOME"]
-      assert_equal "project-token", values["FORGEJO_TOKEN"]
-      refute values.key?("BUNDLE_GEMFILE")
-      refute values.key?("GH_TOKEN")
-      refute values.key?("ADMIN_TOKEN")
-      refute_includes values.fetch("PATH"), "/wrong/source/bin"
-      assert_equal ["--model", "test/local"], args
-      assert_equal ["test"], JSON.parse(File.read(File.join(directory, "auth.json"))).keys
-      out, err, status = Open3.capture3(values, RbConfig.ruby, "-rjson", "-e", "puts JSON.generate(ENV.to_h)", unsetenv_others: true)
-      assert status.success?, err
-      child = JSON.parse(out)
-      assert_equal "project-token", child["FORGEJO_TOKEN"]
-      refute child.key?("ADMIN_TOKEN")
+      assert_equal ["--model", "zai/glm-5.4", "--thinking", "medium"], args
+      assert_equal [values.fetch("PATH")], values.fetch("PATH").split(":")
+      refute File.exist?(File.join(directory, "auth.json"))
+      [file, *Dir.glob("#{directory}/**/*.json")].each do |path|
+        assert_equal 0o600, File.stat(path).mode & 0o777
+        refute_match(/synthetic-|must-not-leak/, File.read(path))
+      end
     end
-    refute File.exist?(file_path)
   end
 
   def test_logical_review_and_bootstrap_roles_select_explicit_environment_role
-    %w[reviewer bootstrap-verifier bootstrap-worker].each do |role|
-      environment.with_environment(root: "/lab/ace", role: role) do |file, directory, _|
+    %w[worker reviewer verifier integrator bootstrap-verifier bootstrap-worker].each do |role|
+      prepare_managed(role)
+      environment.with_environment(root: @work, assignment: "task", role: role) do |file, directory, _|
         @directories << directory
-        assert_equal "project-token", JSON.parse(File.read(file))["FORGEJO_TOKEN"]
+        launch = JSON.parse(File.read(File.join(directory, "launch.json")))
+        assert_equal role, launch["commission"]
+        assert_equal @policy["role"], launch["role"]
+        refute_match(/synthetic-|XDG_DATA_HOME/, File.read(file))
+      end
+      write_private(@role, @policy.merge("commission" => "another"))
+      assert_raises(Ace::Overseer::Error) { environment.with_environment(root: @work, assignment: "task", role: role) { flunk } }
+    end
+  end
+
+  def test_no_legacy_reuse_or_recovery_after_policy_change
+    prepare_managed("worker")
+    assert_raises(Ace::Overseer::Error) { environment.verify_isolation!({}, @work, "worker", "task") }
+    assert_raises(Ace::Overseer::Error) do
+      environment.with_environment(root: @work, assignment: "other", role: "worker") { flunk }
+    end
+    environment.with_environment(root: @work, assignment: "task", role: "worker") do |_, directory, _|
+      @directories << directory
+      execution = {"credentials_directory" => directory}
+      environment.verify_isolation!(execution, @work, "worker", "task")
+      write_private(@role, @policy.merge("expires_at" => 1))
+      assert_raises(Ace::Overseer::Error) { environment.verify_isolation!(execution, @work, "worker", "task") }
+    end
+  end
+
+  def test_managed_roles_receive_only_their_issuer_binding
+    {"worker" => "builder", "reviewer" => "reviewer", "integrator" => "merger", "bootstrap-worker" => "builder"}.each do |role, expected|
+      prepare_managed(role)
+      write_private(@role, @policy.except("fork")) if role == "bootstrap-worker"
+      probe = File.join(@work, "binding.mjs")
+      File.write(probe, <<~JS)
+        const {ACE_LAB_FORGEJO_ORIGIN, ACE_LAB_FORGEJO_ACCOUNT} = process.env
+        console.log(JSON.stringify([ACE_LAB_FORGEJO_ORIGIN,ACE_LAB_FORGEJO_ACCOUNT,process.env.ACE_LAB_FORGEJO_FORK]))
+      JS
+      File.chmod(0o700, probe)
+      @document["session_runtime"]["pi"] = probe
+      environment.with_environment(root: @work, assignment: "task", role: role) do |file, directory, args|
+        @directories << directory
+        env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane",
+          "ACE_LAB_FORGEJO_ORIGIN" => "https://other.invalid", "ACE_LAB_FORGEJO_ACCOUNT" => "foreign")
+        out, err, status = Open3.capture3(env, "pi", *args, chdir: @work, unsetenv_others: true)
+        assert status.success?, err
+        fork = "https://forge.invalid/builder/project" if role == "worker"
+        assert_equal ["https://forge.invalid", expected, fork], JSON.parse(out)
       end
     end
+  end
+
+  def test_rejects_non_dedicated_git_sources
+    prepare_managed("worker")
+    [@work, @project, File.dirname(@project), @root, File.join(@root, "empty/task/git")].each do |bad|
+      FileUtils.mkdir_p(bad)
+      write_private(@role, @policy.merge("git" => bad))
+      assert_raises(Ace::Overseer::Error) { environment.with_environment(root: @work, assignment: "task", role: "worker") { flunk } }
+    end
+    write_private(@role, @policy)
+    @document["projects"] << {"id" => "other", "path" => File.dirname(@git)}
+    assert_raises(Ace::Overseer::Error) { environment.with_environment(root: @work, assignment: "task", role: "worker") { flunk } }
+    @document["projects"].pop
+    File.write(File.join(@git, "objects/info/alternates"), @project)
+    assert_raises(Ace::Overseer::Error) { environment.with_environment(root: @work, assignment: "task", role: "worker") { flunk } }
+  end
+
+  def test_real_git_http_backend_in_an_offline_namespace
+    libexec = File.expand_path("../../../libexec", __dir__)
+    out, status = Open3.capture2e("/usr/bin/bwrap", "--unshare-all", "--die-with-parent",
+      "--new-session", "--cap-drop", "ALL", "--clearenv", "--proc", "/proc", "--dev", "/dev",
+      "--tmpfs", "/tmp", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
+      "--symlink", "usr/lib", "/lib", "--symlink", File.readlink("/lib64"), "/lib64",
+      "--ro-bind", File.join(libexec, "git-remote-https"), "/run/git/git-remote-https",
+      "--ro-bind", File.join(libexec, "routes.mjs"), "/run/routes.mjs",
+      "--ro-bind", File.join(__dir__, "isolated_git.mjs"), "/run/isolated_git.mjs",
+      "--chdir", "/tmp", "--", "/usr/bin/node", "/run/isolated_git.mjs")
+    assert status.success?, out
+  end
+
+  def test_broker_operation_matrix_and_response_filter
+    output, status = Open3.capture2e("/usr/bin/node", File.join(__dir__, "isolated_routes.mjs"))
+    assert status.success?, output
+  end
+
+  def test_real_namespace_cannot_read_host_credentials_or_escape_via_symlink
+    prepare_managed("reviewer")
+    File.symlink(@role, File.join(@work, "linked"))
+    prepare = File.join(@work, ".ace-local/coworker/prepare")
+    commission = File.join(prepare, "reviewer.yml")
+    lock = "#{commission}.lock"
+    File.write(commission, "running")
+    File.write(lock, "")
+    lock_identity = File.stat(lock).ino
+    socket = File.join(@root, "native.sock")
+    server = UNIXServer.new(socket)
+    @document["session_runtime"]["herdr"]["socket"] = socket
+    reports = Thread.new do
+      4.times.map do
+        peer = server.accept
+        request = JSON.parse(peer.gets)
+        supervisor = peer.getsockopt(Socket::SOL_SOCKET, Socket::SO_PEERCRED).data.unpack1("i")
+        # Herdr 0.9.3 inspects the foreground host process name while the
+        # actual Pi child remains in the private PID and terminal namespaces.
+        request["host_owner"] = File.read("/proc/#{supervisor}/comm").strip
+        peer.puts JSON.generate("id" => request.fetch("id"), "result" => {"private" => "withheld"})
+        peer.close
+        request
+      end
+    end
+    sdk = File.expand_path("../../../../.ace-local/sdk/node_modules", __dir__)
+    sdk = nil unless File.directory?(sdk)
+    @document["session_runtime"]["path"] << sdk if sdk
+    probe = File.join(@work, "probe.mjs")
+    File.write(probe, <<~JS)
+      import fs from 'node:fs'
+      import net from 'node:net'
+      import {once} from 'node:events'
+      import assert from 'node:assert/strict'
+      import {execFileSync} from 'node:child_process'
+      for (const name of ['.ace-local','.ace-local/coworker','.ace-local/coworker/prepare']) {
+        assert.throws(() => fs.renameSync(name,name+'.moved'), {code:'EBUSY'})
+      }
+      assert.throws(() => fs.writeFileSync('.git','changed'), {code:'EROFS'})
+      for (const name of ['reviewer.yml','reviewer.yml.lock']) {
+        assert.throws(() => fs.writeFileSync('.ace-local/coworker/prepare/'+name,'changed'), {code:'EROFS'})
+      }
+      const sdk = #{JSON.generate(sdk)}
+      const core = sdk + '/@earendil-works/pi-coding-agent/dist/core/'
+      const tool = sdk && (await import(core+'tools/read.js')).createReadToolDefinition(process.cwd())
+      for (const file of #{JSON.generate([@role, @auth, "linked", @manifest])}) {
+        if (tool) await assert.rejects(tool.execute('probe',{path:file}), /ENOENT|not found|does not exist/i)
+        assert.throws(() => fs.readFileSync(file), {code:'ENOENT'})
+        execFileSync('/bin/sh',['-c','test ! -r "$1"','probe',file])
+      }
+      assert.equal(execFileSync('/usr/bin/git',['symbolic-ref','HEAD']).toString().trim(),'refs/heads/candidate')
+      assert.equal(execFileSync('/usr/bin/git',['remote','get-url','origin']).toString().trim(),'https://forge.invalid/owner/project.git')
+      // A nonexistent repository must reach the narrow HTTP relay and be
+      // denied there. A DNS failure would mean Git bypassed its helper.
+      assert.throws(() => execFileSync('/usr/bin/git',['ls-remote','https://forge.invalid/other/private.git'],{stdio:'pipe'}),err=>err.stderr.toString().includes('403'))
+      assert.equal(process.env.HERDR_SOCKET_PATH,'/run/reports')
+      assert.equal(fs.existsSync(#{JSON.generate(socket)}),false)
+      async function report(method,pane_id,extra={}) {
+        const client=net.connect('/run/reports')
+        let data=''
+        client.on('data',chunk=>data+=chunk)
+        client.write(JSON.stringify({id:'herdr:pi:1:x',method,params:{pane_id,agent:'pi',source:'herdr:pi',seq:1,state:'idle',...extra}})+'\\n')
+        await once(client,'close')
+        return data
+      }
+      assert.equal(await report('agent.start','pane'),'')
+      assert.equal(await report('pane.report_agent','other'),'')
+      const selected = process.argv[process.argv.indexOf('--session')+1]
+      const fresh = selected.startsWith(process.env.PI_CODING_AGENT_DIR+'/sessions/')
+      const ref = {agent_session_path:selected}
+      const other = selected.replace(/[^/]+$/, 'probe_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl')
+      const start = 'pane.report_agent_session'
+      const original = fs.readFileSync(selected,'utf8')
+      const [first,...rest] = original.split('\\n')
+      for (const change of [{id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'},{cwd:'/other'}]) {
+        fs.writeFileSync(selected,[JSON.stringify({...JSON.parse(first),...change}),...rest].join('\\n'))
+        assert.equal(await report(start,'pane',{...ref,session_start_source:'startup'}),'')
+        assert.equal(await report('pane.report_agent','pane',ref),'')
+      }
+      fs.writeFileSync(selected,original)
+      assert.equal(await report('pane.report_agent','pane'),'')
+      assert.equal(await report('pane.report_agent','pane',ref),'')
+      assert.equal(await report(start,'pane',ref),'')
+      assert.equal(await report(start,'pane',{agent_session_path:other,session_start_source:'startup'}),'')
+      if (fresh) assert.equal(await report(start,'pane',{...ref,session_start_source:'resume'}),'')
+      assert.equal(await report(start,'pane',{...ref,session_start_source:'fork'}),'')
+      assert.equal(await report('pane.report_agent','pane',{session_start_source:'startup'}),'')
+      assert.equal(JSON.parse(await report(start,'pane',{...ref,session_start_source:fresh?'startup':'resume'})).result,true)
+      assert.equal(await report('pane.report_agent','pane',{agent_session_path:other}),'')
+      assert.equal(JSON.parse(await report('pane.report_agent','pane',{...ref,seq:2})).result,true)
+      assert.equal(process.env.ACE_ISOLATED_LAUNCHER,undefined)
+      assert.equal(process.env.ACE_TOOLCHAIN,'installed')
+      assert.equal(fs.existsSync('/proc/1/root' + #{JSON.generate(@auth)}),false)
+      const dir = process.env.PI_CODING_AGENT_DIR
+      assert.equal(JSON.parse(fs.readFileSync(dir+'/auth.json')).zai.key, 'isolated')
+      assert.equal(fs.existsSync(dir+'/launch.json'),false)
+      assert.equal((await fetch('http://127.0.0.1:19081/api/v1/admin')).status,403)
+      assert.equal((await fetch('http://127.0.0.1:19081/owner/project.git/info/refs?service=git-receive-pack')).status,403)
+      if (sdk) {
+        const {ModelRuntime} = await import(core+'model-runtime.js')
+        const {ModelRegistry} = await import(core+'model-registry.js')
+        const runtime = await ModelRuntime.create({authPath:dir+'/auth.json',modelsPath:dir+'/models.json',modelsStorePath:dir+'/store'})
+        const registry = new ModelRegistry(runtime)
+        assert.equal(registry.find('zai','glm-5.4').baseUrl,'http://127.0.0.1:19081/v4')
+        assert.equal(await registry.getApiKeyForProvider('zai'),'isolated')
+        const {streamSimple} = await import(sdk+'/@earendil-works/pi-ai/dist/api/openai-completions.js')
+        let captured
+        const stream = streamSimple(registry.find('zai','glm-5.4'),
+          {messages:[{role:'user',content:'synthetic test',timestamp:Date.now()}]},
+          {apiKey:'isolated',reasoning:'medium',fetch:async(url, options)=>{
+            captured = JSON.parse(options.body)
+            return new Response('data: [DONE]\\n\\n',{headers:{'Content-Type':'text/event-stream'}})
+          }})
+        await stream.result()
+        assert.deepEqual([captured.model,captured.reasoning_effort,captured.thinking],
+          ['glm-5.4',undefined,{type:'enabled',clear_thinking:false}])
+      }
+      if (sdk) {
+        const {SessionManager} = await import(core+'session-manager.js')
+        const session = SessionManager.open(selected)
+        assert.equal(session.getSessionFile(),selected)
+        assert(selected.endsWith('_'+session.getSessionId()+'.jsonl'))
+        if (fresh) {
+          session.appendMessage({role:'user',content:'fixture',timestamp:Date.now()})
+          session.appendMessage({role:'assistant',content:[{type:'text',text:'safe'}],provider:'zai',model:'glm-5.4',api:'openai-completions',stopReason:'stop',timestamp:Date.now()})
+        } else {
+          assert.equal(session.getEntries()[0].message.content,'fixture')
+          assert.equal(session.getEntries()[1].message.model,'glm-5.4')
+        }
+      } else {
+        const header = JSON.parse(fs.readFileSync(selected,'utf8').trim())
+        assert.equal(header.cwd, process.cwd())
+        assert(selected.endsWith('_'+header.id+'.jsonl'))
+      }
+      console.log("isolated")
+    JS
+    File.chmod(0o700, probe)
+    @document["session_runtime"]["pi"] = probe
+    previous = nil
+    2.times do
+      environment.with_environment(root: @work, assignment: "task", role: "reviewer") do |file, directory, args|
+        args += ["--session", Ace::Overseer::Molecules::SessionEnvironment.reserved_session(previous)] if previous
+        previous = directory
+        @directories << directory
+        env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane")
+        out, err, status = Open3.capture3(env, "pi", *args, chdir: @work, unsetenv_others: true)
+        assert status.success?, err
+        assert_equal "isolated\n", out
+        assert_equal lock_identity, File.stat(lock).ino
+        assert_equal "running", File.read(commission)
+        File.write(commission + ".new", "running")
+        File.rename(commission + ".new", commission)
+      end
+    end
+    File.write(commission, "retired")
+    assert_equal "retired", File.read(commission)
+    assert_equal lock_identity, File.stat(lock).ino
+    assert reports.join(2)
+    reports.value.each_slice(2) do |start, status|
+      refute_equal "pi", start.fetch("host_owner")
+      assert_equal "pi", status.fetch("host_owner")
+    end
+    file = reports.value.first.dig("params", "agent_session_path")
+    assert_equal [file], reports.value.map { |report| report.dig("params", "agent_session_path") }.uniq
+    assert file.end_with?("_#{JSON.parse(File.open(file, &:readline).strip).fetch('id')}.jsonl")
+    assert_equal %w[startup resume], reports.value.filter_map { |report| report.dig("params", "session_start_source") }
+    assert_equal ["pane.report_agent_session", "pane.report_agent"] * 2, reports.value.map { |report| report["method"] }
+  ensure
+    reports&.kill
+    server&.close
   end
 
   def test_advisor_launches_in_both_scopes_without_inheriting_worker_credentials
@@ -115,7 +386,8 @@ class SessionEnvironmentTest < AceOverseerTestCase
   end
 
   def test_cleanup_removes_auth_but_keeps_session_evidence
-    environment.with_environment(root: "/lab/ace", role: "worker") do |_file, directory, _|
+    prepare_managed("worker")
+    environment.with_environment(root: @work, assignment: "task", role: "worker") do |_file, directory, _|
       @directories << directory
       File.write(File.join(directory, "transcript.jsonl"), "evidence")
       Ace::Overseer::Molecules::SessionEnvironment.cleanup(directory)

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Preserve the canonical remote for ACE's server selection. Only the smart
+# HTTP transport sees loopback. The broker still authorizes each operation.
+set -eu
+url=${2:-$1}
+case "$url" in
+  "$ACE_FORGEJO_RELAY/"*)
+    exec /usr/lib/git-core/git-remote-http "$1" "http://127.0.0.1:19081/${url#"$ACE_FORGEJO_RELAY/"}"
+    ;;
+  *) exit 1 ;;
+esac

@@ -28,6 +28,7 @@ class CoworkerLauncherTest < AceOverseerTestCase
     end
 
     def agent_start(**values)
+      @name = values.fetch(:name)
       @starts << values
       @dead = false
       raise "environment file missing at launch" unless File.file?(values.fetch(:env_file))
@@ -37,7 +38,18 @@ class CoworkerLauncherTest < AceOverseerTestCase
     def pane_get(pane)
       raise Ace::Herdr::PaneNotFoundError, "gone" unless @closes.empty?
       Result.new({"result" => {"pane" => {"pane_id" => pane, "terminal_id" => terminal_id,
-        "agent" => "pi", "agent_session" => (dead ? nil : session), "cwd" => cwd}}})
+        "agent" => (dead ? nil : "pi"), "agent_session" => (dead ? nil : session), "cwd" => cwd}}})
+    end
+
+    def agent_list
+      Result.new({"result" => {"agents" => []}})
+    end
+
+    def pane_process_info(pane)
+      Result.new({"result" => {"process_info" => {"pane_id" => pane, "shell_pid" => 42,
+        "foreground_process_group_id" => 42, "foreground_processes" => [{"pid" => 42}],
+        "guarded_prompt" => true, "guarded_input_drain" => true,
+        "guarded_prompt_origin" => {"terminal_id" => terminal_id}}}})
     end
 
     def agent_get(pane)
@@ -157,8 +169,10 @@ class CoworkerLauncherTest < AceOverseerTestCase
     super
   end
 
-  def launcher(**kwargs)
-    Ace::Overseer::Molecules::CoworkerLauncher.new(executor: @executor, environment: @environment,
+  # The project executor double reports an ID without a private reservation.
+  # Installed cases explicitly select the supervised session contract.
+  def launcher(env: {"ACE_TOOLCHAIN" => "auto"}, environment: @environment, **kwargs)
+    Ace::Overseer::Molecules::CoworkerLauncher.new(executor: @executor, environment: environment, env: env,
       brief_factory: ->(*) { @brief }, readiness: -> { true }, **kwargs)
   end
 
@@ -274,6 +288,7 @@ class CoworkerLauncherTest < AceOverseerTestCase
     FileUtils.mkdir_p(File.dirname(transcript))
     File.write(transcript, JSON.generate("type" => "session", "id" => Session.fetch("value"), "cwd" => @root) + "\n")
     @state.state = "running"
+    @executor.session = Session.merge("kind" => "path", "value" => transcript)
     @executor.dead = true
     result = launch
     assert_equal "running", result.fetch("state")
@@ -301,7 +316,240 @@ class CoworkerLauncherTest < AceOverseerTestCase
     File.write(transcript, JSON.generate("type" => "session", "id" => Session.fetch("value"), "cwd" => @root) + "\n")
     @state.state = "running"
     @executor.dead = true
+    @executor.session = Session.merge("kind" => "path", "value" => transcript)
     transcript
+  end
+
+  def retained_name
+    interrupted_worker
+    row = @executor.pane_get("w1:p1").parsed_json.dig("result", "pane").compact.merge(
+      "name" => @executor.name, "agent_status" => "idle", "interactive_ready" => true)
+    @executor.define_singleton_method(:agent_get) do |pane|
+      dead ? Result.new({"result" => {"agent" => row}}) : super(pane)
+    end
+    @executor.define_singleton_method(:agent_list) { Result.new({"result" => {"agents" => [row]}}) }
+    row
+  end
+
+  def test_retained_native_name_is_replaced_only_after_shell_and_inventory_proof
+    row = retained_name
+    original = row.fetch("name")
+    row["name"] = "foreign"
+    assert_raises(Ace::Overseer::Error) { launch }
+    row["name"] = original
+    @executor.define_singleton_method(:pane_process_info) { |_| Result.new({}) }
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.singleton_class.remove_method(:pane_process_info)
+    live = row.merge("name" => "other", "agent" => "pi", "agent_session" => Session, "pane_id" => "w1:p2")
+    @executor.define_singleton_method(:agent_list) { Result.new({"result" => {"agents" => [row, live]}}) }
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_equal 1, @executor.starts.size
+    @executor.define_singleton_method(:agent_list) { Result.new({"result" => {"agents" => [row]}}) }
+    resumed = launch
+    assert_equal original, resumed.fetch("previous_agent")
+    refute_equal original, resumed.fetch("agent")
+    assert_equal @executor.name, YAML.safe_load_file(@path).dig("execution", "agent")
+    assert_equal Session, resumed.fetch("agent_session")
+    launch
+    assert_equal 2, @executor.starts.size
+  end
+
+  def test_lost_resume_reply_requires_exact_saved_process_and_session
+    retained_name
+    @executor.define_singleton_method(:agent_start) do |**args|
+      super(**args)
+      raise Ace::Herdr::ExecutorTimeoutError, "reply lost"
+    end
+    assert_raises(Ace::Overseer::Error) { launch }
+    saved = YAML.safe_load_file(@path).fetch("execution")
+    assert_equal "resuming", saved["state"]
+    assert_equal @executor.name, saved["agent"]
+    @executor.name = saved["previous_agent"]
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.name = saved["agent"]
+    @executor.terminal_id = "another"
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.terminal_id = saved["terminal_id"]
+    @executor.session = Session.merge("value" => "f2345678-1234-1234-1234-123456789abc")
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.session = Session.merge("kind" => "path", "value" => saved["resume_transcript"])
+    assert launch["resumed"]
+    assert_equal 2, @executor.starts.size
+    assert_equal 2, @executor.prompts.size
+  end
+
+  def test_wrong_transcript_with_same_uuid_cannot_continue
+    interrupted_worker
+    @executor.session = Session.merge("kind" => "path", "value" => "/elsewhere/other_#{Session.fetch('value')}.jsonl")
+    2.times { assert_raises(Ace::Overseer::Error) { launch } }
+    assert_equal 2, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
+  def test_saved_path_checked_before_adoption_or_restart
+    path = interrupted_worker
+    document = YAML.safe_load_file(@path)
+    document.fetch("execution").merge!("state" => "started", "session_path" => path)
+    File.write(@path, YAML.safe_dump(document))
+    other = File.join(File.dirname(path), "other_#{Session.fetch('value')}.jsonl")
+    File.rename(path, other)
+    @state.state = "paused"
+    @executor.dead = false
+    @executor.session = Session.merge("kind" => "path", "value" => other)
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_equal path, YAML.safe_load_file(@path).dig("execution", "session_path")
+    document.fetch("execution")["state"] = "running"
+    File.write(@path, YAML.safe_dump(document))
+    @state.state = "running"
+    @executor.dead = true
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_equal 1, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
+  def test_unrelated_native_history_needs_both_distinct_identity_and_proven_absence
+    retained = retained_name
+    other = Session.merge("kind" => "path", "value" => "/elsewhere/test_f2345678-1234-1234-1234-123456789abc.jsonl")
+    history = Array.new(12) do |index|
+      {"agent_status" => "unknown", "agent_session" => other, "name" => "old-#{index}", "cwd" => "/different",
+       "pane_id" => "w2:p#{index}", "terminal_id" => "old_#{index}"}
+    end
+    @executor.define_singleton_method(:agent_list) { Result.new({"result" => {"agents" => [retained, *history]}}) }
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.define_singleton_method(:pane_process_info) do |pane|
+      raise Ace::Herdr::PaneNotFoundError, "gone" if pane.start_with?("w2:")
+      super(pane)
+    end
+    row = history.first
+    original = row.dup
+    [{"name" => retained["name"]}, {"cwd" => @root}, {"terminal_id" => "term_123"},
+      {"agent_session" => @executor.session}, {"agent_session" => nil}, {"interactive_ready" => true}].each do |change|
+      row.replace(original.merge(change))
+      assert_raises(Ace::Overseer::Error) { launch }
+    end
+    row.replace(original)
+    assert_equal 1, @executor.starts.size
+    assert launch["resumed"]
+    assert_empty @executor.closes
+  end
+
+  def test_installed_retry_rejects_project_session_without_private_launch_record
+    launch
+    env = {"ACE_TOOLCHAIN" => "installed"}
+    installed = Ace::Overseer::Molecules::SessionEnvironment.new(env: env)
+    error = assert_raises(Ace::Overseer::Error) { launch(launcher(env: env, environment: installed)) }
+    assert_equal "configured credential source is unavailable or invalid", error.message
+    assert_equal 1, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
+  def test_installed_first_start_cannot_prompt_foreign_private_path
+    @executor.session = Session.merge("kind" => "path", "value" => "/elsewhere/f_#{Session.fetch('value')}.jsonl")
+    assert_raises(Ace::Overseer::Error) { launch(launcher(env: {"ACE_TOOLCHAIN" => "installed"})) }
+    assert_empty @executor.prompts
+    refute YAML.safe_load_file(@path).fetch("execution").key?("session_path")
+  end
+
+  def test_installed_private_path_must_match_supervisor_reservation
+    @executor.define_singleton_method(:agent_start) do |**args|
+      super(**args)
+      directory = JSON.parse(File.read(args.fetch(:env_file))).fetch("PI_CODING_AGENT_DIR")
+      approved = File.join(directory, "sessions", "owner", "time_#{Session.fetch('value')}.jsonl")
+      File.write(File.join(directory, "session.json"), JSON.generate("file" => approved), perm: 0o600)
+      self.session = Session.merge("kind" => "path", "value" => approved.sub("time_", "other_"))
+    end
+    assert_raises(Ace::Overseer::Error) { launch(launcher(env: {"ACE_TOOLCHAIN" => "installed"})) }
+    assert_empty @executor.prompts
+  end
+
+  %w[id cwd].each do |field|
+    %w[first resume replacement].each do |phase|
+      define_method("test_#{phase}_refuses_changed_session_header_#{field}_before_prompt") do
+        interrupted_worker if phase == "resume"
+        replaced_resume_terminal if phase == "replacement"
+        root = @root
+        @executor.define_singleton_method(:agent_start) do |**args|
+          super(**args)
+          directory = JSON.parse(File.read(args.fetch(:env_file))).fetch("PI_CODING_AGENT_DIR")
+          if phase == "first"
+            path = File.join(directory, "sessions", "owner", "time_#{Session.fetch('value')}.jsonl")
+            FileUtils.mkdir_p(File.dirname(path))
+            File.write(File.join(directory, "session.json"), JSON.generate("file" => path), perm: 0o600)
+            File.write(File.join(directory, "launch.json"), JSON.generate("root" => root), perm: 0o600)
+            self.session = Session.merge("kind" => "path", "value" => path)
+          else
+            path = session.fetch("value")
+          end
+          header = {"type" => "session", "version" => 3, "id" => Session.fetch("value"), "cwd" => root}
+          header[field] = field == "id" ? "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" : "/other"
+          File.write(path, JSON.generate(header) + "\n", perm: 0o600)
+        end
+        count = @executor.prompts.size
+        assert_raises(Ace::Overseer::Error) do
+          phase == "first" ? launch(launcher(env: {"ACE_TOOLCHAIN" => "installed"})) : launch
+        end
+        assert_equal count, @executor.prompts.size
+      end
+    end
+  end
+
+  def test_first_start_requires_ready_owner_before_prompt
+    @executor.interactive_ready = false
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_empty @executor.prompts
+    assert_equal "started", YAML.safe_load_file(@path).dig("execution", "state")
+  end
+
+  def test_terminal_replacement_does_not_clear_uncertain_native_start
+    interrupted_worker
+    @executor.define_singleton_method(:agent_start) do |**args|
+      super(**args)
+      self.dead = true
+      raise Ace::Herdr::ExecutorTimeoutError, "pending"
+    end
+    assert_raises(Ace::Overseer::Error) { launch }
+    @executor.terminal_id = "handoff-terminal"
+    @executor.singleton_class.remove_method(:agent_start)
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_equal 2, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
+  def test_terminal_replacement_refuses_pending_native_launch
+    replaced_resume_terminal
+    @executor.define_singleton_method(:pane_get) do |pane|
+      result = super(pane)
+      result.parsed_json.dig("result", "pane")["launch_pending"] = true
+      result
+    end
+    assert_raises(Ace::Overseer::Error) { launch }
+    assert_equal 2, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
+  def test_timeout_without_native_reply_cannot_repeat_pending_start_even_on_empty_shell
+    interrupted_worker
+    @executor.define_singleton_method(:agent_start) do |**args|
+      super(**args)
+      self.dead = true
+      raise Ace::Herdr::ExecutorTimeoutError, "pending"
+    end
+    2.times { assert_raises(Ace::Overseer::Error) { launch } }
+    assert_equal 2, @executor.starts.size
+    assert_equal 1, @executor.prompts.size
+  end
+
+  def test_timeout_leaving_old_name_cannot_repeat_pending_start
+    retained_name
+    @executor.define_singleton_method(:agent_start) do |**args|
+      super(**args)
+      self.dead = true
+      raise Ace::Herdr::ExecutorTimeoutError, "pending"
+    end
+    2.times { assert_raises(Ace::Overseer::Error) { launch } }
+    assert_equal 2, @executor.starts.size
+    assert_equal "resuming", YAML.safe_load_file(@path).dig("execution", "state")
+    assert_equal 1, @executor.prompts.size
   end
 
   def test_uncertain_resume_start_adopts_same_live_session_without_second_start
@@ -322,9 +570,8 @@ class CoworkerLauncherTest < AceOverseerTestCase
     @executor.define_singleton_method(:agent_start) do |**args|
       super(**args)
       self.dead = true
-      raise Ace::Herdr::ExecutorTimeoutError, "child failed before readiness"
     end
-    assert_raises(Ace::Overseer::Error) { launch }
+    assert_raises(Ace::Overseer::Error) { launch(launcher(identity_timeout: 0)) }
     @executor.singleton_class.remove_method(:agent_start)
     info = {"pane_id" => "w1:p1", "shell_pid" => 42, "foreground_process_group_id" => 42,
       "foreground_processes" => [{"pid" => 42}], "guarded_prompt" => true,
@@ -584,6 +831,7 @@ class CoworkerLauncherTest < AceOverseerTestCase
 
   def test_real_child_receives_worktree_and_environment_and_is_retired_once
     @executor = ProcessExecutor.new
+    @executor.cwd = @root
     @environment.variables = {"ACE_TOOLCHAIN" => "installed", "ACE_TEST_ROLE_VALUE" => "scoped-fixture",
       "ACE_TEST_ASSIGNMENT" => "assignment-1"}
     previous = ENV["ACE_TEST_AMBIENT_SECRET"]
