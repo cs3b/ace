@@ -2,6 +2,7 @@
 
 require "json"
 require "digest"
+require "socket"
 require "fileutils"
 require "tmpdir"
 require "tempfile"
@@ -15,6 +16,7 @@ module Ace::Overseer::Molecules
     BASE_KEYS = %w[HOME USER LOGNAME SHELL TERM LANG LC_ALL TZ TMPDIR PATH GEM_HOME GEM_PATH ACE_TOOLCHAIN
       HERDR_SOCKET_PATH HERDR_WORKSPACE_ID].freeze
     RESERVED = %w[ACE_TOOLCHAIN GEM_HOME GEM_PATH PATH PI_CODING_AGENT_DIR ACE_SESSION_CREDENTIALS_DIRECTORY BUNDLE_GEMFILE RUBYOPT RUBYLIB ACE_OVERSEER_EYES_CONFIG].freeze
+    MANAGERS = %w[lab-overseer project-overseer].freeze
     MANAGED = %w[worker verifier reviewer integrator bootstrap-worker bootstrap-verifier].freeze
     LAUNCHER = File.expand_path("../../../../libexec", __dir__)
     MAX_BYTES = 65_536
@@ -42,7 +44,10 @@ module Ace::Overseer::Molecules
         provider = runtime.fetch("provider")
         auth = read_private_json(runtime.fetch("credentials"))
         raise Ace::Overseer::Error, "model provider credentials are unavailable" unless auth[provider].is_a?(Hash) && !auth[provider].empty?
-        if MANAGED.include?(role)
+        if MANAGERS.include?(role)
+          args.concat(["--thinking", "medium"])
+          environment = manager_environment(selection, directory, root, role, eyes_config)
+        elsif MANAGED.include?(role)
           args.concat(["--thinking", "medium"])
           environment = isolated_environment(selection, directory, root, role, assignment)
         else
@@ -54,7 +59,7 @@ module Ace::Overseer::Molecules
       else
         environment.merge!(ProjectBundle.environment(root, env: @env)).compact!
       end
-      environment["ACE_OVERSEER_EYES_CONFIG"] = eyes_config if eyes_config
+      environment["ACE_OVERSEER_EYES_CONFIG"] = eyes_config if eyes_config && !(@env["ACE_TOOLCHAIN"] == "installed" && MANAGERS.include?(role))
       Tempfile.create(["ace-environment-", ".json"]) do |file|
         file.chmod(0o600)
         file.write(JSON.generate(environment))
@@ -120,6 +125,35 @@ module Ace::Overseer::Molecules
       raise Ace::Overseer::Error, "private session reservation unavailable"
     end
 
+    def verify_manager!(executor, pane, root, role)
+      row = executor.pane_get(pane).parsed_json&.dig("result", "pane")
+      session = row.fetch("agent_session")
+      path = session.fetch("value")
+      directory = File.dirname(path, 3)
+      selection = selection_for(root, role)
+      unless row["pane_id"] == pane && session["kind"] == "path" && session["agent"] == "pi" &&
+          File.realpath(path) == path && File.dirname(directory) == Dir.tmpdir && self.class.reserved_session(directory) == path &&
+          File.basename(directory).start_with?("ace-session-") && path.start_with?("#{directory}/sessions/")
+        raise Ace::Overseer::Error, "manager session has no isolation evidence"
+      end
+      launch = read_private_json(File.join(directory, "launch.json"))
+      policy = read_private_json(selection.environment_file || "")
+      pid = UNIXSocket.open(File.join(directory, "manager")) do |client|
+        client.getsockopt(Socket::SOL_SOCKET, Socket::SO_PEERCRED).data.unpack1("i")
+      end
+      processes = executor.pane_process_info(pane).parsed_json.dig("result", "process_info", "foreground_processes")
+      unless processes.any? { |process| process["pid"] == pid } &&
+          launch["eyesDigest"] == Digest::SHA256.file(launch.fetch("eyes")).hexdigest &&
+          launch["root"] == root && launch["role"] == role && launch["runtime"] == selection.runtime &&
+          launch["policy"] == selection.environment_file && policy.fetch("expires_at") > Time.now.to_i &&
+          launch["digest"] == Digest::SHA256.hexdigest(JSON.generate(policy)) &&
+          File.socket?(File.join(directory, "manager"))
+        raise Ace::Overseer::Error, "manager isolation or policy changed"
+      end
+    rescue KeyError, TypeError, NoMethodError, SystemCallError
+      raise Ace::Overseer::Error, "manager isolation cannot be confirmed"
+    end
+
     def self.cleanup(directory)
       return unless directory
       # Only our exact scratch directory; never a caller's home/config root.
@@ -155,6 +189,16 @@ module Ace::Overseer::Molecules
           File.executable?(File.join(LAUNCHER, "pi"))
         raise Ace::Overseer::Error, "invalid managed session policy or runtime"
       end
+      prepare_private_session(directory)
+      write_private(File.join(directory, "launch.json"), "root" => root, "project" => project, "commission" => role, "assignment" => assignment,
+        "role" => selection.role, "policy" => selection.environment_file, "gems" => selection.gem_home,
+        "runtime" => runtime, "digest" => Digest::SHA256.hexdigest(JSON.generate(policy)))
+      launcher_environment(directory, runtime)
+    rescue KeyError, TypeError, SystemCallError
+      raise Ace::Overseer::Error, "managed session policy is unavailable"
+    end
+
+    def prepare_private_session(directory)
       public_path = File.join(directory, "public")
       Dir.mkdir(public_path, 0o700)
       Dir.mkdir(File.join(directory, "sessions"), 0o700)
@@ -164,12 +208,41 @@ module Ace::Overseer::Molecules
         "baseUrl" => "http://127.0.0.1:19081/v4", "api" => "openai-completions",
         "models" => [{"id" => "glm-5.4", "name" => "GLM 5.4", "reasoning" => true}]
       }})
-      write_private(File.join(directory, "launch.json"), "root" => root, "project" => project, "commission" => role, "assignment" => assignment,
-        "role" => selection.role, "policy" => selection.environment_file, "gems" => selection.gem_home,
-        "runtime" => runtime, "digest" => Digest::SHA256.hexdigest(JSON.generate(policy)))
+    end
+
+    def launcher_environment(directory, runtime)
       {"PATH" => LAUNCHER, "PI_CODING_AGENT_DIR" => directory, "ACE_TOOLCHAIN" => "installed",
        "HERDR_SOCKET_PATH" => runtime.fetch("herdr").fetch("socket"),
        "ACE_ISOLATED_LAUNCHER" => File.join(LAUNCHER, "isolated.mjs")}
+    end
+
+    def manager_environment(selection, directory, root, role, eyes)
+      runtime = selection.runtime
+      policy = read_private_json(selection.environment_file || "")
+      unless selection.path == root && File.realpath(root) == root &&
+          policy["root"] == root && policy["role"] == role && [true, false].include?(policy["hold"]) &&
+          policy["expires_at"].is_a?(Integer) && policy["expires_at"] > Time.now.to_i &&
+          %r{\Ahttps://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9_-]+)*\z}.match?(policy["provider"]) &&
+          runtime.values_at("node", "provider", "model") == ["/usr/bin/node", "zai", "glm-5.4"] &&
+          /\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\z/.match?(policy["recipient"]) &&
+          /\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\z/.match?(policy["captain"]) &&
+          File.directory?(policy.fetch("home")) && File.realpath(policy["home"]) == policy["home"] &&
+          eyes == File.join(root, ".ace-local/overseer/eyes.json") && File.realpath(eyes) == eyes &&
+          File.executable?("/usr/bin/bwrap") && File.executable?(File.join(LAUNCHER, "pi"))
+        raise Ace::Overseer::Error, "invalid manager policy or runtime"
+      end
+      config = read_private_json(eyes)
+      unless config["scope"] == "all" && config["recipient"] == policy["recipient"]
+        raise Ace::Overseer::Error, "wrong manager observation scope"
+      end
+      prepare_private_session(directory)
+      write_private(File.join(directory, "public", "eyes.json"), config.slice("scope", "recipient"))
+      write_private(File.join(directory, "launch.json"), "root" => root, "role" => role,
+        "policy" => selection.environment_file, "gems" => selection.gem_home,
+        "runtime" => runtime, "eyes" => eyes, "eyesDigest" => Digest::SHA256.file(eyes).hexdigest,
+        "prompt" => Ace::Overseer::Atoms::StartContract::FIRST_TURN_PROMPT,
+        "digest" => Digest::SHA256.hexdigest(JSON.generate(policy)))
+      launcher_environment(directory, runtime)
     rescue KeyError, TypeError, SystemCallError
       raise Ace::Overseer::Error, "managed session policy is unavailable"
     end

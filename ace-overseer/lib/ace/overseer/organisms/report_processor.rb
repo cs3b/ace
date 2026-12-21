@@ -76,6 +76,13 @@ module Ace
           verdict = timed(progress, "match #{event['id']}") do
             Atoms::ReportInterpretation.evaluate(event: event, managers: private_managers)
           end
+          if verdict[:manager_ref] && !dry_run
+            begin
+              Molecules::ManagerOperations.guard!(manager_id: verdict[:manager_ref])
+            rescue Ace::Overseer::Error
+              return outcome({status: :unmatched}, event, nil, "commission not active; retained for reconciliation")
+            end
+          end
           if verdict[:status] == :duplicate
             step = @task_manager.show(verdict[:step_ref])
             recorded = step&.metadata&.fetch("processed_report_revision", nil)
@@ -217,6 +224,7 @@ module Ace
           end
 
           begin
+            Molecules::ManagerOperations.guard!(manager_id: manager_ref, action: "handoff")
             if family_worktree(manager)
               project_root = manager.metadata["project_root"].to_s
               result = if @handoff
@@ -232,6 +240,7 @@ module Ace
                next: result[:next], status: result[:status], worktree_path: result[:worktree_path],
                execution: result[:execution], start_command: start_command_of(result[:next])}
             else
+              raise Ace::Overseer::Error, "unbound continuation refused" if ENV.key?("ACE_MANAGER_POLICY")
               result = @work_on.call(task_ref: next_step.id.to_s)
               record_allocation(next_step, result) if result[:execution]
               {action: "work-on", step_ref: next_step.id.to_s,

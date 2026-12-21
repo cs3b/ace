@@ -349,6 +349,73 @@ class SessionEnvironmentTest < AceOverseerTestCase
     server&.close
   end
 
+  def test_manager_launch_and_restart_in_both_scopes_with_real_wake_owner
+    prepare_managed("worker")
+    socket = File.join(@root, "manager.sock")
+    UNIXServer.new(socket).close
+    @document["session_runtime"]["herdr"]["socket"] = socket
+    bin = File.join(@root, "bin")
+    extensions = File.join(@root, "pi-extensions")
+    FileUtils.mkdir_p([bin, File.join(extensions, "ace-wake")])
+    File.write(File.join(extensions, "herdr-agent-state.ts"), "")
+    watch = File.expand_path("../../../../ace-wake/exe/ace-watch", __dir__)
+    runtime = File.expand_path("../../../../ace-runtime/lib", __dir__)
+    File.write(File.join(bin, "ace-watch"), "#!/usr/bin/ruby\n$LOAD_PATH.unshift(#{runtime.inspect})\nload #{watch.inspect}\n")
+    File.chmod(0o700, File.join(bin, "ace-watch"))
+    probe = File.join(@root, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js")
+    FileUtils.mkdir_p(File.dirname(probe))
+    FileUtils.cp(File.join(__dir__, "isolated_manager.mjs"), probe)
+    File.chmod(0o700, probe)
+    @document["session_runtime"].merge!("pi" => probe, "path" => [bin, "/usr/bin"])
+    @document["gemset"]["gem_home"] = @root
+    eyes = Ace::Overseer::Molecules::EyesConfiguration.prepare(root: @project, recipient: "overseer")
+    %w[project-overseer lab-overseer].each do |role|
+      @document["roles"] << {"id" => role, "instructions" => "wfi://overseer/start"}
+      scope = role == "lab-overseer" ? @document["coordinator"] : @document["projects"].first
+      scope.merge!("path" => @project, "environment_files" => {role => @role})
+      policy = {"root" => @project, "home" => @root, "role" => role, "provider" => "https://provider.invalid",
+        "recipient" => "overseer", "captain" => "captain", "hold" => true, "expires_at" => Time.now.to_i + 600}
+      write_private(@role, policy)
+      environment.with_environment(root: @project, role: role, eyes_config: eyes) do |file, directory, args|
+        @directories << directory
+        env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane")
+        out, err, status = Open3.capture3(env, "pi", *args, "--session", @auth, chdir: @project, unsetenv_others: true)
+        assert status.success?, err
+        assert JSON.parse(out)["pid"].positive?
+        refute_match(/synthetic-|must-not-leak/, out + err + File.read(file))
+      end
+      cli = File.expand_path("../../../../.ace-local/sdk/node_modules/@earendil-works/pi-coding-agent/dist/cli.js", __dir__)
+      if File.executable?(cli)
+        @document["session_runtime"]["pi"] = cli
+        FileUtils.cp(File.expand_path("../../../../ace-wake/handbook/extensions/ace-wake/index.js", __dir__), File.join(extensions, "ace-wake"))
+        File.write(File.join(extensions, "herdr-agent-state.ts"), <<~JS)
+          import {writeSync} from "node:fs"
+          export default function(pi) {
+            pi.on('session_start', async (_,ctx) => {
+              setImmediate(() => {
+                writeSync(1,JSON.stringify({active:pi.getActiveTools().sort(),model:ctx.model.id,level:pi.getThinkingLevel()}))
+                process.exit(0)
+              })
+            })
+          }
+        JS
+        environment.with_environment(root: @project, role: role, eyes_config: eyes) do |file, directory, args|
+          @directories << directory
+          env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane")
+          out, err, status = Open3.capture3(env, "/usr/bin/bwrap", "--unshare-net", "--bind", "/", "/", "--",
+            "pi", *args, Ace::Overseer::Atoms::StartContract::FIRST_TURN_PROMPT, chdir: @project, unsetenv_others: true)
+          assert status.success? && !out.empty?, err + out
+          assert_equal({"active" => %w[ace_eyes ace_manage], "model" => "glm-5.4", "level" => "medium"}, JSON.parse(out))
+        end
+        @document["session_runtime"]["pi"] = probe
+      end
+      write_private(@role, policy.merge("recipient" => "other"))
+      assert_raises(Ace::Overseer::Error) do
+        environment.with_environment(root: @project, role: role, eyes_config: eyes) { flunk }
+      end
+    end
+  end
+
   def test_advisor_launches_in_both_scopes_without_inheriting_worker_credentials
     @document["roles"] << {"id" => "second-captain", "instructions" => "wfi://coworker/second-captain"}
     %w[/lab/.ace-wt/decision /lab/ace/.ace-wt/decision].each do |root|

@@ -14,6 +14,7 @@ require "ace/lab"
 require "ace/support/cli/toolchain"
 require "json"
 require "digest"
+require "securerandom"
 require "open3"
 
 module Ace
@@ -117,6 +118,7 @@ module Ace
             if state
               # A live process does not prove that its first prompt was
               # delivered. Never repeat an uncertain submission on reuse.
+              Molecules::SessionEnvironment.new(env: @env).verify_manager!(@executor, owner["id"], root, "project-overseer") if @env["ACE_TOOLCHAIN"] == "installed"
               warning = reused_session_warning(state, pane: owner["id"], root: root)
               return report.merge("status" => "reused", "pane" => owner["id"],
                 "workspace" => owner["workspace_id"] || owner["workspace"],
@@ -367,6 +369,7 @@ module Ace
             end
             state = agent_state(owner["id"])
             if state
+              Molecules::SessionEnvironment.new(env: @env).verify_manager!(@executor, owner["id"], lab_root, "lab-overseer") if @env["ACE_TOOLCHAIN"] == "installed"
               warning = reused_session_warning(state, pane: owner["id"], root: lab_root)
               return {"status" => "reused", "pane" => owner["id"], "replaced_pane" => nil,
                       "prompt_failed" => !warning.nil?, "message" => warning}
@@ -574,9 +577,27 @@ module Ace
           agent = json["result"] if agent.nil? && json["result"].is_a?(Hash)
           raise Ace::Overseer::Error, "herdr returned no agent identity; preserve the existing session" unless agent.is_a?(Hash)
 
+          if @env["ACE_TOOLCHAIN"] == "installed" && !agent["agent"] && !agent["agent_session"]
+            return nil if exited_manager?(pane, agent)
+            raise Ace::Overseer::Error, "manager exit is unconfirmed; preserve the owner pane"
+          end
           agent["agent_status"].to_s
         rescue Ace::Herdr::AgentNotFoundError
           nil
+        end
+
+        # Herdr preserves the name on a shell after Pi exits. Never
+        # relaunch on an unknown session or a pending native request.
+        def exited_manager?(pane, agent)
+          return false unless agent["pane_id"] == pane && agent["terminal_id"] && !agent["launch_pending"] &&
+            agent["name"].to_s.match?(/\Aace-overseer-[0-9a-f]{12}(?:-[0-9a-f]{6})?\z/)
+          info = @executor.pane_process_info(pane).parsed_json.dig("result", "process_info")
+          shell = info && info["shell_pid"]
+          shell.is_a?(Integer) && shell.positive? && info["pane_id"] == pane &&
+            info["foreground_process_group_id"] == shell && info["guarded_prompt"] == true &&
+            info["guarded_input_drain"] == true && info.dig("guarded_prompt_origin", "terminal_id") == agent["terminal_id"] &&
+            info["foreground_processes"].is_a?(Array) && info["foreground_processes"].size == 1 &&
+            info.dig("foreground_processes", 0, "pid") == shell
         end
 
         # Boots the session: one herdr tab labeled with the owner
@@ -631,10 +652,14 @@ module Ace
 
         def start_installed_agent(pane, root, role, plan, args)
           credentials = nil
-          Molecules::SessionEnvironment.new(env: @env).with_environment(root: root, role: role, eyes_config: prepare_eyes(root, plan)) do |file, directory, _profile|
+          raise Ace::Overseer::Error, "installed manager requires Pi" unless plan.dig("profile", "harness") == "pi"
+          environment = Molecules::SessionEnvironment.new(env: @env)
+          environment.with_environment(root: root, role: role, eyes_config: prepare_eyes(root, plan)) do |file, directory, _profile|
             credentials = directory
-            @executor.agent_start(name: "#{AGENT_NAME}-#{Digest::SHA256.hexdigest(root)[0, 12]}", kind: plan["profile"]["harness"],
+            name = "#{AGENT_NAME}-#{Digest::SHA256.hexdigest(root)[0, 12]}-#{SecureRandom.hex(3)}"
+            @executor.agent_start(name: name, kind: plan["profile"]["harness"],
               pane: pane, timeout_ms: START_TIMEOUT_MS, args: args, env_file: file)
+            environment.verify_manager!(@executor, pane, root, role)
           end
         rescue StandardError, Interrupt
           begin

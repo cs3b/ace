@@ -9,11 +9,13 @@ for (const name of ['models.json','auth.json','settings.json']) {
 }
 // The installed CLI checks its account list before invoking the API.
 // This entry has no authority. The outer relay never consumes its token.
-const data = process.env.XDG_DATA_HOME + '/forgejo-cli'
-fs.mkdirSync(data, {recursive:true, mode:0o700})
-fs.writeFileSync(data + '/keys.json', JSON.stringify({
-  hosts:{[new URL(process.env.ACE_FORGEJO_RELAY).host]:{type:'Application',token:'isolated'}}, aliases:{}, default_ssh:[]
-}), {mode:0o600})
+if (process.env.ACE_FORGEJO_RELAY) {
+  const data = process.env.XDG_DATA_HOME + '/forgejo-cli'
+  fs.mkdirSync(data, {recursive:true, mode:0o700})
+  fs.writeFileSync(data + '/keys.json', JSON.stringify({
+    hosts:{[new URL(process.env.ACE_FORGEJO_RELAY).host]:{type:'Application',token:'isolated'}}, aliases:{}, default_ssh:[]
+  }), {mode:0o600})
+}
 const gateway = net.createServer(client => {
   const broker = net.connect('/run/operations')
   client.on('error', () => broker.destroy())
