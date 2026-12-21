@@ -1,4 +1,5 @@
 name: verify-test-suite
+description: Verify each modified package and the full deterministic suite.
 workflow: wfi://assign/verify-test-suite
 render: step_template
 

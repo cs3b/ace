@@ -707,7 +707,6 @@ class AssignmentExecutorTest < AceAssignTestCase
             expected_child_names = %w[
               onboard-base
               task-load
-              plan-task
               work-on-task
               pre-commit-review
               verify-test
@@ -722,7 +721,7 @@ class AssignmentExecutorTest < AceAssignTestCase
               assert_equal name, step.name
             end
 
-            work_step = result[:state].find_by_number("011.04")
+            work_step = result[:state].find_by_number("011.03")
             refute_nil work_step
             assert_includes File.read(work_step.file_path), "source_skill: as-task-work"
             assert_includes File.read(work_step.file_path), "source_workflow: wfi://task/work"
