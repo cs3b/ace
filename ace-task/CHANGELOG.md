@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ace-task plan` refuses with exit 1 — before the task is resolved, before the plan cache is read and before any model is selected — when the project model policy declares `llm.policy.planning: inline` (`.ace/llm/config.yml`, read through the configuration cascade from the project root). The refusal names the policy file and tells the caller to plan inline in its own session. `Molecules::TaskPlanPolicy` owns the check; no planning subprocess, no provider request.
+
+### Changed
+
+- Shipped workflow text: `task/work` plans inline (same-agent planning) and no longer runs or retrieves a plan through a planning command; the `Plan Retrieval Guard` is replaced by `Same-Agent Inline Planning` and the workflow's assign sub-steps compose no `plan-task` step. `task/plan` states its inline mode: under the inline-planning policy the executing agent follows it in its own session, writes the plan into the task folder and never invokes a plan generator or another model.
+
 ## [0.42.2] - 2026-12-20
 
 ### Changed

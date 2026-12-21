@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Project model policy on every executor launch and resumption path (`CoworkerLauncher`: first launch, dead-executor resume, terminal replacement, reuse of a live receipt and resume prompting; worker, reviewer, integrator, bootstrap and nested roles). The target worktree's own versioned `llm` configuration must be exactly the declared policy — `llm.policy` present with inline planning, every role a single policy-model candidate, only the policy provider active, no fallback — and the resolved launch model must be the policy model (`SessionEnvironment#with_environment` hands the model to a `verify` hook before any credential directory or environment exists; development launches start with explicit policy-model arguments). A checkout that predates the policy is refused, never grandfathered; the refusal precedes any credential, environment, agent start or prompt. Requires ace-llm 0.43.0 or later at release.
+
 ### Fixed
 
 - Managed worker handoff requires an ACE Lab runtime with explicit Forgejo deletion evidence. Incompatible providers cannot issue or retire workers, and legacy unverified cleanup cannot release a role.

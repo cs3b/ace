@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+
 ### Added
+- **Captain policy process enforcement (8zi.t.m4v; 8zhsjs/8zilvs)**: the versioned project policy `.ace/llm/config.yml` → `llm.policy` (`model: pi:zai/glm-5.4`, `planning: inline`) is now enforced before any model call can start — ace-llm refuses non-policy selectors and any enabled fallback at the query; `ace-task plan` refuses under inline planning; `ace-assign fork-run` refuses non-policy providers and planner subtrees; ace-overseer refuses to launch or resume any executor in a checkout whose `llm` configuration is not exactly the policy or whose resolved launch model differs (no grandfathering of prior branches). Shipped worker/reviewer/integrator/bootstrap and `task/work` workflows instruct same-agent inline planning and no longer route through a planning command. Regression coverage: `ace-monorepo-e2e/test/fast/model_policy_enforcement_test.rb` plus the owning packages' suites.
 - **ace-support-config v0.20.0 and ace-handbook v0.39.0** order [unread suggestions](docs/modernization.md#review-order) across gems and draft timestamped tips without resetting project history.
 - **ace-bundle v0.47.0** offers a [read-only project map proposal](ace-bundle/docs/usage.md#review-a-proposal). **ace-assign v0.74.3** selects the compatible bundle version. **ace-docs v0.34.7** helps projects keep [tools guidance](ace-docs/migrations/8zitz7-tools-index.md) easy to find. Both suggestions are available through `ace-config modernize`.
 - **ace-support-config v0.19.0 and ace-handbook v0.38.0** bring [optional project tips](docs/modernization.md) to `ace-config modernize` and `$as-ace-modernize`. Each project decides what helps and records only which revisions it considered.

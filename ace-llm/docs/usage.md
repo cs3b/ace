@@ -256,6 +256,40 @@ Temporary override via environment variable:
 ACE_LLM_PROVIDERS_ACTIVE=google,anthropic ace-llm --list-providers
 ```
 
+### Project model policy
+
+A project may declare one model policy in `.ace/llm/config.yml`. When declared
+(`policy.model` present) it is enforced completely, before any provider request
+or subprocess:
+
+```yaml
+llm:
+  policy:
+    model: pi:zai/glm-5.4   # the single provider:model every selection may resolve to
+    planning: inline        # inline: same-agent planning; external (default)
+```
+
+- Every query — `ace-llm`, and every tool that selects through `QueryInterface`
+  (`ace-review`, `ace-task doctor`, `ace-git-commit`, …) — refuses a selector,
+  or any role fallback candidate, that resolves to another provider or model:
+  `Ace::LLM::PolicyViolation` (`model policy <file> (llm.policy): "codex:gpt"
+  resolves to "codex:gpt"; every model call must run on pi:zai/glm-5.4`).
+  Thinking level and preset stay the caller's.
+- A query is refused while fallback is enabled — by configuration, by
+  `ACE_LLM_FALLBACK_ENABLED=true` or by a per-call `fallback:` override.
+- `planning: inline` makes `ace-task plan` refuse (same-agent planning) and
+  makes `ace-assign fork-run` refuse to fork a planner subtree.
+- Owners that launch a model outside `QueryInterface` reuse the same molecule
+  (`Ace::LLM::Molecules::ModelPolicy`): `verify_selector!`, `verify_launch!`,
+  `verify_project!` (the whole `llm` configuration must be exactly the policy)
+  and `launch_arguments` (explicit `--model` for a launcher that resolved none).
+  ace-overseer refuses to launch or resume an executor in a checkout whose
+  policy is missing or differs.
+
+Without a declared policy nothing is enforced; the gem defaults ship
+`policy: {}`. A malformed policy (`Ace::LLM::Models::Policy`) is a
+`PolicyViolation`, never a silent pass.
+
 ## Error Messages
 
 ### Unknown provider

@@ -6,7 +6,7 @@ description: Create a cache-backed implementation plan with freshness checks and
 doc-type: workflow
 purpose: Create implementation plans with caching and execution checklists
 ace-docs:
-  last-updated: '2026-03-21'
+  last-updated: '2026-12-19'
 ---
 
 # Plan Task Workflow Instruction
@@ -14,6 +14,17 @@ ace-docs:
 ## Goal
 
 Create a JIT (just-in-time) implementation plan for a pending task. The plan is returned as inline output. The calling system handles caching and persistence. It does NOT modify task spec files or change task status. Focus exclusively on the HOW (technical implementation approach) rather than the WHAT (behavioral requirements).
+
+## Planning Mode
+
+Under the project model policy (`llm.policy.planning: inline`) this workflow
+is same-agent planning: the executing agent follows it in its own session and
+then executes the plan itself. Never invoke a plan generator and never start
+another model or session to plan for you - the policy refuses both before any
+model call. In that mode the plan is your own working plan: write it into the
+task folder (for example `<task>/implementation-plan.md`) so it survives the
+session and later steps can read it. Without that policy the workflow keeps
+its original contract below (inline output persisted by the calling system).
 
 ## Planning Phase Context
 

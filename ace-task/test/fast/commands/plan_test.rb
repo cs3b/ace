@@ -5,6 +5,8 @@ require "ace/task/cli"
 require "stringio"
 
 class TaskPlanCommandTest < AceTaskTestCase
+  include Ace::TestSupport::ConfigHelpers
+
   class FakeGenerator
     class << self
       attr_accessor :last_init_kwargs
@@ -124,6 +126,64 @@ class TaskPlanCommandTest < AceTaskTestCase
 
     assert_equal 1, result[:exit_code]
     assert_includes result[:stderr], "not found"
+  end
+
+  # Captain 8zhsjs/8zilvs (8zi.t.m4v): under llm.policy.planning: inline the
+  # plan command is the forbidden external planner. It refuses before the
+  # task is resolved, before the plan cache is read and before a model is
+  # selected, so no planner subprocess and no provider request can start.
+  #
+  # The refusal is driven through the command class itself (what dry-cli
+  # dispatches): the installed CLI runner's closure guard is a separate
+  # concern with its own tests, and the refusal precedes it in practice
+  # because it is the first statement of the command.
+  def run_plan_command(ref:, **options)
+    Ace::Task::CLI::Commands::Plan.new.call(ref: ref, **options)
+    nil
+  rescue Ace::Support::Cli::Error => e
+    e
+  end
+
+  def test_refuses_before_any_model_call_when_the_project_requires_inline_planning
+    require "ace/llm"
+    original = Ace::LLM::QueryInterface.method(:query)
+    Ace::LLM::QueryInterface.define_singleton_method(:query) { |*| raise "provider request attempted under the inline-planning policy" }
+    with_test_config({"llm" => {"policy" => {"model" => "pi:zai/glm-5.4", "planning" => "inline"}}}) do
+      error = run_plan_command(ref: "q7w", refresh: true)
+
+      refute_nil error, "the command refuses"
+      assert_equal 1, error.exit_code
+      assert_match(/\Aace-task plan refused:/, error.message)
+      assert_includes error.message, "llm.policy.planning: inline"
+      assert_includes error.message, "same-agent planning"
+      assert_includes error.message, "inline in your own session"
+      assert_nil FakeGenerator.last_init_kwargs, "no generator is built: no model selection, no subprocess"
+      refute File.exist?(File.join(@tmpdir, ".ace-local", "task")), "no plan cache is touched"
+      refute_match(/provider request attempted/, error.message)
+    end
+  ensure
+    Ace::LLM::QueryInterface.define_singleton_method(:query, original) if original
+  end
+
+  def test_inline_planning_refusal_wins_over_task_resolution_and_names_the_policy_file
+    with_test_config({"llm" => {"policy" => {"model" => "pi:zai/glm-5.4", "planning" => "inline"}}}) do
+      error = run_plan_command(ref: "zzz")
+
+      refute_nil error
+      assert_match(/\Aace-task plan refused:/, error.message)
+      refute_includes error.message, "not found", "the refusal precedes task resolution"
+      assert_includes error.message, "#{File.join(@tmpdir, '.ace', 'llm', 'config.yml')} declares llm.policy.planning: inline"
+    end
+  end
+
+  def test_inline_planning_refusal_ignores_model_and_refresh_overrides
+    with_test_config({"llm" => {"policy" => {"model" => "pi:zai/glm-5.4", "planning" => "inline"}}}) do
+      error = run_plan_command(ref: "q7w", refresh: true, model: "codex:gpt", timeout: 5)
+
+      refute_nil error
+      assert_match(/\Aace-task plan refused:/, error.message)
+      assert_nil FakeGenerator.last_init_kwargs
+    end
   end
 
   def test_plans_custom_folder_task_from_subdirectory_using_project_root

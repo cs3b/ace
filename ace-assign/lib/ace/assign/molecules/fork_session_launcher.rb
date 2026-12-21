@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "ace/llm"
+require_relative "fork_policy"
 require "fileutils"
 
 module Ace
@@ -49,22 +50,10 @@ module Ace
           ensure_not_same_scoped_refork!(assignment_id: assignment_id, fork_root: fork_root)
           resolved_provider = provider || config.dig("execution", "provider") || DEFAULT_PROVIDER
           resolved_timeout = timeout || config.dig("execution", "timeout") || DEFAULT_TIMEOUT
-          resolved_mode = resolve_launch_mode(launch_mode)
-
-          # Driver startup participates in prune exclusion: prune holds the
-          # exclusive side from final evidence reads through removal; a removed
-          # marker fails the launch closed instead of writing into a deleted
-          # assignment.
-          lifecycle_exclusion.with_shared(lifecycle_exclusion.assignment_key(assignment_id)) do
+          with_verified_assignment(assignment_id, fork_root, cache_dir, resolved_provider, cli_args) do
+            resolved_mode = resolve_launch_mode(launch_mode)
             if resolved_mode == "headless"
-              launch_provider_session(
-                assignment_id: assignment_id,
-                fork_root: fork_root,
-                provider: resolved_provider,
-                cli_args: cli_args,
-                timeout: resolved_timeout,
-                cache_dir: cache_dir
-              )
+              run_provider_session(assignment_id, fork_root, resolved_provider, cli_args, resolved_timeout, cache_dir)
             else
               launch_in_runtime(
                 runtime: resolved_mode,
@@ -89,6 +78,26 @@ module Ace
           ensure_not_same_scoped_refork!(assignment_id: assignment_id, fork_root: fork_root)
           resolved_provider = provider || config.dig("execution", "provider") || DEFAULT_PROVIDER
           resolved_timeout = timeout || config.dig("execution", "timeout") || DEFAULT_TIMEOUT
+          with_verified_assignment(assignment_id, fork_root, cache_dir, resolved_provider, cli_args) do
+            run_provider_session(assignment_id, fork_root, resolved_provider, cli_args, resolved_timeout, cache_dir,
+              last_message_file: last_message_file, session_meta_file: session_meta_file)
+          end
+        end
+
+        private
+
+        # Both entry points re-read the current queue under prune exclusion
+        # before any runtime detection, pane creation or provider request.
+        def with_verified_assignment(assignment_id, fork_root, cache_dir, provider, cli_args)
+          ForkPolicy.refuse_non_policy_provider!(provider, cli_args: cli_args)
+          lifecycle_exclusion.with_shared(lifecycle_exclusion.assignment_key(assignment_id)) do
+            ForkPolicy.verify_assignment!(assignment_id, fork_root, cache_dir)
+            yield
+          end
+        end
+
+        def run_provider_session(assignment_id, fork_root, resolved_provider, cli_args, resolved_timeout, cache_dir,
+          last_message_file: nil, session_meta_file: nil)
           scoped_assignment = "#{assignment_id}@#{fork_root}"
           prompt = "/as-assign-drive #{scoped_assignment}"
           last_msg_file = last_message_file || build_last_message_file(cache_dir, fork_root)
@@ -118,8 +127,6 @@ module Ace
         rescue Ace::LLM::Error => e
           raise Error, "Fork session execution failed via #{resolved_provider}: #{e.message}"
         end
-
-        private
 
         attr_reader :config, :query_interface, :runner, :interactive_builder
 

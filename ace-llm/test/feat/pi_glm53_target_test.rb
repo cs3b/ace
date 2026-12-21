@@ -9,9 +9,18 @@ module Ace
     # - unknown models fail closed
     # - --no-fallback preserves exactly one provider/model target
     class PiGlm53TargetTest < AceLlmTestCase
+      # Test the provider package defaults independently of this project's
+      # deliberate GLM 5.4 override. Use the actual packaged registry.
+      def with_bundled_pi(&block)
+        require "ace/support/models"
+        pi = Ace::Support::Models::Atoms::ProviderConfigReader.bundled_config("pi")
+        refute_nil pi
+        Ace::LLM.stub(:providers, {"pi" => pi}, &block)
+      end
+
       def real_parser
-        registry = Molecules::ClientRegistry.new
-        Molecules::ProviderModelParser.new(registry: registry)
+        registry = with_bundled_pi { Molecules::ClientRegistry.new }
+        Molecules::ProviderModelParser.new(registry: registry, alias_resolver: Molecules::LlmAliasResolver.new(registry: registry))
       end
 
       def assert_resolves_to(input, provider, model)
@@ -136,7 +145,7 @@ module Ace
             {text: "ok", metadata: {}}
           }
         ) do
-          QueryInterface.query("pi:glmflash", "test prompt", fallback: false)
+          with_bundled_pi { QueryInterface.query("pi:glmflash", "test prompt", fallback: false) }
         end
 
         assert_equal "pi", captured[:provider]

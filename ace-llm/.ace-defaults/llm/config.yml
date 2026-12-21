@@ -11,6 +11,19 @@ llm:
   #     - anthropic
   providers: {}
 
+  # Optional project model policy. Leave unset (or empty) for no enforcement.
+  # When declared it is enforced completely, before any provider request or
+  # subprocess, by every owner that selects a model (ace-llm queries,
+  # ace-task plan, ace-assign fork execution, ace-overseer executor launches):
+  #   model:    the single `provider:model` every selector, every role
+  #             candidate and every launched session must resolve to
+  #             (thinking level and preset stay the caller's)
+  #   planning: `inline` (same-agent planning; ace-task plan refuses and a
+  #             planner subtree cannot be forked) or `external` (default)
+  # A declared policy also requires fallback to be disabled
+  # (fallback.enabled: false) and refuses while it is enabled.
+  policy: {}
+
   # Default timeout in seconds for LLM requests
   # CLI providers (opencode, claude, codex, gemini) may need longer
   # due to subprocess overhead and "thinking" phases

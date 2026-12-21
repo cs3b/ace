@@ -26,11 +26,36 @@
 #   selections through the installed cascade (including a conflicting
 #   user-tier override). Readback: see .ace/README.md#model-policy.
 #
-# Per-invocation overrides (CLI flags, ACE_LLM_PROVIDERS_ACTIVE,
-# ACE_LLM_FALLBACK_ENABLED) remain the caller's explicit responsibility; they
-# are not part of this versioned policy.
+# Process enforcement (Captain 8zhsjs/8zilvs, 2026-12-19; 8zi.t.m4v). The
+# `policy` section below is the same order stated so that the tools refuse
+# before a non-compliant call can start, instead of relying on callers to
+# select correctly: every Lab model call runs on Pi zai/glm-5.4 only, with
+# same-agent inline planning — no external planner, no ace-task plan, no
+# fallback; when a selection is unresolved, only that call is held.
+#
+# - ace-llm refuses a query whose selector (or any role fallback candidate)
+#   resolves to another provider or model, and refuses while fallback is
+#   enabled (configuration, environment or per-call override), before any
+#   provider request or subprocess. Per-invocation overrides are therefore
+#   refusals under this policy, not exemptions.
+# - ace-task plan refuses under `planning: inline` before touching the plan
+#   cache or a model; agents plan inline in their own session and read the
+#   plan the task names.
+# - ace-assign fork-run refuses a non-policy provider and refuses to fork a
+#   planner subtree (as-task-plan / wfi://task/plan) under inline planning.
+# - ace-overseer refuses to launch or resume any executor (worker, reviewer,
+#   integrator, bootstrap and nested roles) in a checkout whose llm
+#   configuration is not exactly this policy — every role a single
+#   policy-model candidate, Pi the only active provider, no fallback — or
+#   whose resolved launch model differs. Prior branches that predate the
+#   policy section are not grandfathered.
+# - Regression coverage: ace-monorepo-e2e/test/fast/model_policy_enforcement_test.rb.
 
 llm:
+  policy:
+    model: pi:zai/glm-5.4
+    planning: inline
+
   providers:
     active:
       - pi

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Project model policy (`llm.policy` in the `.ace` cascade: `model` — the single `provider:model` every selection may resolve to — and `planning`: `inline` or `external`). `Ace::LLM::Molecules::ModelPolicy` owns the enforcement and `Ace::LLM::PolicyViolation` carries the refusal: `QueryInterface.query` refuses, before any client is obtained, a selector or role fallback candidate that is not the policy model, and refuses while fallback is enabled (configuration, `ACE_LLM_FALLBACK_ENABLED` or a per-call `fallback:` override). Owners that select a model outside QueryInterface reuse the same molecule: `verify_selector!` (forked sessions), `verify_launch!` (resolved launch model), `verify_project!` (a checkout whose whole `llm` configuration must be exactly the policy) and `launch_arguments` (explicit `--model` for a launcher that resolved none). A checkout that declares no policy is unchanged; the gem defaults document the `policy` section undeclared.
+- Test helper: coverage (`simplecov`) is optional so the package suite loads on the installed toolchain, whose gem closure ships none.
+
 ## [0.42.2] - 2026-12-20
 
 ### Changed

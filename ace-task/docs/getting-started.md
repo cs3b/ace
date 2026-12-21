@@ -101,6 +101,8 @@ ace-task plan abc --timeout 30         # Fail fast if generation stalls
 
 `ace-task plan` uses `role:planner` by default. Pass `--model provider:model` to override it for a specific run.
 
+When the project declares `llm.policy.planning: inline` in `.ace/llm/config.yml` (same-agent planning; see [ace-llm](../../ace-llm)), `ace-task plan` refuses with exit 1 before any model call and you plan inline instead.
+
 ## 6) Keep task health in check
 
 ```bash

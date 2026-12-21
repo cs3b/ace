@@ -6,7 +6,6 @@ assign:
   sub-steps:
   - onboard-base
   - task-load
-  - plan-task
   - work-on-task
   - pre-commit-review
   - verify-test
@@ -26,22 +25,26 @@ ace-docs:
 You have context sources already loaded from prior sub-steps:
 - **Project** (`project-base`) — vision, architecture, CLI tools, conventions, and repo-level onboarding context
 - **Task** (`ace-bundle task://<ref>`) — behavioral spec, success criteria, interface contract
-- **Plan** (`ace-task plan <ref> --content`) — implementation checklist with steps, file paths, verification commands
+- **Plan** — derived inline in this session (same-agent planning; see below) from the task spec and the approved plan file the task names, when it names one
 - **Pre-commit review** runs after implementation and before verification when enabled
 - **Verification** runs in-tree per-package only via `verify-test` before subtree release; no full suite is executed at this level
 
-If the plan is missing or stale: run `ace-task plan <ref> --content` and wait before proceeding.
+### Same-Agent Inline Planning
 
-### Plan Retrieval Guard
+Plan in this session, yourself. There is no external planner and no planning
+command: never run a plan generator and never start another model or session
+to plan for you — the project model policy refuses both before any model call.
 
-To avoid known `--content` stalls in some environments:
-1. Prefer `ace-task plan <ref>` first and read the returned plan path.
-2. Use `ace-task plan <ref> --content` only when inline output is explicitly required.
-3. If `--content` shows no progress after about 3 minutes, stop it and fall back to:
-   - `ace-task plan <ref>` (path mode, reuse cached plan when available)
-   - The most recent plan artifact plus current task spec, documented in the step report
-4. If stalls repeat, add a follow-up fix task and capture evidence in the retrospective.
-5. If implementation reveals the spec is materially wrong, stale, or missing an adoption path, stop and either update the spec or add a follow-up task before continuing.
+1. Read the task spec (`ace-bundle task://<ref>`). When the task names an
+   approved plan file, read that file directly and follow it.
+2. Otherwise derive the implementation checklist here: concrete steps with
+   `path:line` anchors, dependencies between steps, per-step verification
+   commands, and any behavioral gap in the spec. Write it into the task
+   folder (for example `<task>/implementation-plan.md`) so it survives the
+   session and later steps can read it.
+3. When implementation reveals the spec is materially wrong, stale, or
+   missing an adoption path, stop and either update the spec or add a
+   follow-up task before continuing.
 
 ## Primary Directive
 
