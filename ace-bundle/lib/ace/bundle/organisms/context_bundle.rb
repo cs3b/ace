@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "yaml"
+require_relative "../molecules/local_context"
 require "json"
 require_relative "../molecules/context_selector"
 require_relative "../atoms/section_validator"
@@ -11,6 +11,8 @@ module Ace
       # An opt-in local section catalog. Plan first, then open the selected sources.
       # Never compose presets, interpolate templates or resolve protocols during discovery.
       class ContextBundle
+        include Molecules::LocalContext
+
         MAP = ".ace/bundle/context.yml"
         SOURCES = %w[files commands].freeze
 
@@ -57,27 +59,13 @@ module Ace
 
         def read_config
           path = local_file(MAP)
-          # A duplicate YAML key would silently discard a required section.
-          yaml = File.read(path, encoding: "UTF-8")
-          raise PresetLoadError, "Invalid UTF-8 in #{MAP}" unless yaml.valid_encoding?
-          tree = Psych.parse_stream(yaml)
-          raise PresetLoadError, "Expected one document in #{MAP}" unless tree.children.one?
-          tree.each do |node|
-            next unless node.mapping?
-
-            keys = node.children.each_slice(2).map { |key, _| key.value if key.scalar? }
-            raise PresetLoadError, "YAML merge keys are not supported in #{MAP}" if keys.include?("<<")
-            raise PresetLoadError, "Duplicate or invalid key in #{MAP}" if keys.include?(nil) || keys.uniq != keys
-          end
-          document = YAML.safe_load(yaml)
+          document = parse_document(File.read(path, encoding: "UTF-8"), MAP)
           config = document["bundle"] if document.is_a?(Hash) && document.keys == ["bundle"]
           unless config.is_a?(Hash) && config.keys.sort_by(&:to_s) == %w[map sections] && config["sections"].is_a?(Hash)
             raise PresetLoadError, "#{MAP} requires bundle.map and bundle.sections"
           end
           validate_sections(config["sections"])
           config
-        rescue Psych::Exception => e
-          raise PresetLoadError, "Invalid YAML in #{MAP} (#{e.class})"
         end
 
         # The trusted map uses the file and command subset of bundle sections.
@@ -95,28 +83,6 @@ module Ace
           end
           validator = Atoms::SectionValidator.new
           raise PresetLoadError, validator.errors.join(", ") unless validator.validate_sections(sections)
-        end
-
-        def local_file(path)
-          if path.start_with?("/", "~") || path.include?("\\") || path.split("/").include?("..") ||
-              path.match?(/\A[A-Za-z][\w+.-]*:/)
-            raise PresetLoadError, "Expected a project-relative file: #{path}"
-          end
-          real = File.realpath(path, @root)
-          unless real.start_with?(File.join(@root, "")) && File.file?(real) && File.readable?(real)
-            raise PresetLoadError, "Not a readable file inside the project: #{path}"
-          end
-          real
-        rescue SystemCallError => e
-          raise PresetLoadError, "Cannot access required file #{path} (#{e.class})"
-        end
-
-        # Navigation is advisory. Check metadata only, never open a linked body.
-        def available_link?(path)
-          local_file(path)
-          true
-        rescue PresetLoadError
-          false
         end
 
         def collect(plan, sections)

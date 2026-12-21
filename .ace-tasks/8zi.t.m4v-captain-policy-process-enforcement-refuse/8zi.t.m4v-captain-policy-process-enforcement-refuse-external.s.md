@@ -3,7 +3,7 @@ id: 8zi.t.m4v
 status: in-progress
 priority: critical
 created_at: "2026-12-19 14:45:25"
-estimate: 
+estimate:
 dependencies: []
 tags: [ace-task, ace-coworker, ace-assign, policy-enforcement, glm-5.4, p0]
 roles: [worker, reviewer, integrator]

@@ -7,11 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.6] - 2026-12-20
+
+### Changed
+
+- Ship timestamped advice while preserving existing review history.
+
 ## [0.12.5] - 2026-12-19
 
 ### Technical
 
-- Include [Keep local model choices during catalog refresh](migrations/baseline.md) in the gem for existing projects.
+- Include [Keep local model choices during catalog refresh](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.12.4] - 2026-09-13
 

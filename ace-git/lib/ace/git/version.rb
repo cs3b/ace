@@ -2,6 +2,6 @@
 
 module Ace
   module Git
-    VERSION = "0.34.1"
+    VERSION = "0.34.2"
   end
 end

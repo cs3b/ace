@@ -29,7 +29,7 @@ module Ace
           end
 
           def capabilities
-            {"expiry_mode" => "host-revoke"}
+            {"expiry_mode" => "host-revoke", "revocation_evidence" => "forgejo-delete-204-v1"}
           end
 
           # Deterministic remote identity: the Forgejo token name is
@@ -118,25 +118,22 @@ module Ace
           # The lease token is revoked by its server id (the
           # deterministic token NAME) with the issuer's admin
           # credential; the secret value is not part of this wire
-          # contract. 404 is the idempotent already-invalid result —
-          # deterministic recovery of an interrupted issue.
+          # contract. Require an empty 204. A 404 can hide an issuer
+          # refusal or a still-pending issue, even for a known token.
           def revoke(profile:, token_ref:, token: nil)
             issuer = profile["issuer"]
             url = issuer_origin!(issuer).to_s.chomp("/")
             account = issuer["account"] or raise Providers::RefusedError, "forgejo profile has no role account"
-            _out, err, status = with_secret_header(issuer_header(issuer)) do |header|
+            out, _, status = with_secret_header(issuer_header(issuer)) do |header|
               @capture.call(
-                ["curl", "-q", "--connect-timeout", "5", "--max-time", "20", "-sS", "-f", "-X", "DELETE",
+                ["curl", "-q", "--connect-timeout", "5", "--max-time", "20", "-sS", "-f", "-X", "DELETE", "--write-out", "%{http_code}",
                   "#{url}/api/v1/users/#{account}/tokens/#{token_ref}",
                   *header]
               )
             end
-            return :revoked if status.success?
-            return :already_invalid if status.exitstatus == 22 &&
-              err.to_s.match?(/(?:\A|\n)curl: \(22\) The requested URL returned error: 404\s*(?:\n|\z)/)
+            return :revoked if status.success? && out == "204"
 
-            raise Providers::TransientError,
-              "forgejo revoke failed: #{err.to_s.lines.first&.strip}"
+            raise Providers::TransientError, "forgejo revoke failed to confirm deletion"
           end
 
           private

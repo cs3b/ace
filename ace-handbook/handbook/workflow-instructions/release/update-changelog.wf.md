@@ -72,7 +72,7 @@ Use Keep a Changelog categories when applicable:
 - Keep bullets user-facing and scoped; mention package/module names in monorepos.
 - Incorporate any explicit change-description argument from the skill invocation.
 - For ACE gems, consider what existing projects could adopt and link any relevant
-  `migrations/<topic>.md` in the entry. Missing advice is only a suggestion for the author.
+  `migrations/<b36ts>-<topic>.md` (draft with `ace-config modernize new GEM TOPIC`) in the entry. Missing advice is only a suggestion for the author.
 
 ### 5. Commit locally
 

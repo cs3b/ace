@@ -21,6 +21,7 @@ module Ace
             @packages = specs.select { |spec| spec.name.start_with?("ace-") }.sort_by(&:name).to_h { |s| [s.name, s] }
             @documents = {}
             @skipped = []
+            @paths = {}
             packages.each_value do |spec|
               Dir.glob(File.join(spec.full_gem_path, "migrations", "*.md")).each { |path| read(spec, path) }
             end
@@ -55,7 +56,11 @@ module Ace
             id = data.fetch("id")
             revision = data.fetch("revision")
             raise Error, "expected #{spec.name}.<topic>" unless /\A#{Regexp.escape(spec.name)}\.[a-z0-9_-]+\z/.match?(id.to_s)
-            raise Error, "duplicate ID #{id}" if documents.key?(id)
+            if @paths.key?(id)
+              documents.delete(id)
+              raise Error, "duplicate ID #{id} also in #{@paths[id]}"
+            end
+            @paths[id] = path
             raise Error, "expected a positive revision" unless revision.is_a?(Integer) && revision.positive?
 
             introduced, published = data.fetch_values("introduced_in", "published_in").map do |value|
@@ -65,8 +70,17 @@ module Ace
             end
             raise Error, "inconsistent versions" unless published.between?(introduced, spec.version)
 
+            name = File.basename(path, ".md")
+            stamp = name[/\A([0-9a-z]{2}[0-9a-u][0-9a-z]{3})-/, 1] unless name == id.split(".").last
+            after = data.fetch("after", [])
+            unless after.is_a?(Array) && after.all? { |ref| ref.is_a?(String) }
+              warn "#{path}: ignoring invalid after (expected a list of IDs)"
+              after = []
+            end
             documents[id] = {gem: spec.name, id: id, revision: revision, title: data.fetch("title", id),
               introduced_in: introduced.to_s, published_in: published.to_s, path: path}
+            documents[id][:b36ts] = stamp if stamp
+            documents[id][:after] = after.uniq unless after.empty?
           rescue Error, Psych::Exception, ArgumentError, KeyError, SystemCallError => e
             @skipped << spec.name
             warn "Skipping #{path}: #{e.message}"

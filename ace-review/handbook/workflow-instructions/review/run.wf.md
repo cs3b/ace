@@ -101,7 +101,7 @@ ace-review-feedback list --session .ace-local/review/sessions/review-8p2pk3
 
 ### Step 3: Verify Feedback Items
 
-For ACE gems, mention gaps in useful advice for existing projects (`migrations/<topic>.md`) only as optional suggestions. They never block approval.
+For ACE gems, mention gaps in useful advice for existing projects (`migrations/<b36ts>-<topic>.md`) only as optional suggestions. They never block approval.
 
 **For thorough verification**, use the dedicated verification workflow:
 

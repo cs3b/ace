@@ -7,11 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.5] - 2026-12-20
+
+### Changed
+
+- Ship timestamped advice while preserving existing review history.
+
 ## [0.28.4] - 2026-12-19
 
 ### Technical
 
-- Include [Make fixture dependencies explicit](migrations/baseline.md) in the gem for existing projects.
+- Include [Make fixture dependencies explicit](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.28.3] - 2026-11-17
 

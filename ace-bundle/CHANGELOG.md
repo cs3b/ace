@@ -6,12 +6,24 @@ The format is based on [Keep a Changelog][1], and this project adheres to [Seman
 
 ## [Unreleased]
 
+## [0.47.1] - 2026-12-20
+
+### Changed
+
+- Review baseline context before the map tip. Distinguish denied workspace discovery from mandatory map access and report unsupported legacy metadata.
+
+## [0.47.0] - 2026-12-19
+
+### Added
+
+- Preview a [context map proposal](migrations/8zimby-module-context.md) with `--propose-map`. Review the legacy sources, required files, optional links and gaps without executing commands or changing onboarding.
+
 ## [0.46.1] - 2026-12-19
 
 ### Added
 
-- Explain when a module map helps and how to keep explicit presets in [the module context tip](migrations/module-context.md).
-- Include [Keep project context proportional to the task](migrations/baseline.md) in the gem for existing projects.
+- Explain when a module map helps and how to keep explicit presets in [the module context tip](migrations/8zimby-module-context.md).
+- Include [Keep project context proportional to the task](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.46.0] - 2026-12-18
 

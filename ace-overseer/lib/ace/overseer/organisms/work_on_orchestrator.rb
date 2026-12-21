@@ -157,8 +157,14 @@ module Ace
           lifecycle_exclusion.with_shared(lifecycle_exclusion.task_key(ref), reset_removed: true) do
             lifecycle_exclusion.with_exclusive("delegate:#{ref}") do
               binding = Molecules::ManagerBinding.new(task_manager: @task_manager) if manager_ref
-              binding&.validate!(manager_ref: manager_ref, task: task, roles: roles)
-              worktree = @worktree_provisioner.provision(ref)
+              manager = binding&.validate!(manager_ref: manager_ref, task: task, roles: roles)
+              worktree = if ENV.key?("ACE_MANAGER_POLICY")
+                policy = Molecules::ManagerOperations.active_policy!
+                commission = Molecules::ManagerCommission.new(policy: policy, tasks: @task_manager)
+                commission.provision(manager, task) { @worktree_provisioner.provision(ref) }
+              else
+                @worktree_provisioner.provision(ref)
+              end
               root = worktree.fetch(:worktree_path)
               sequence = Ace::Coworker::Molecules::RoleSequenceComposer.new(project_root: root).call(task: task.id, roles: roles)
               configs = Ace::Coworker::Organisms::StartConfigWriter.new(worktree_path: root).call(

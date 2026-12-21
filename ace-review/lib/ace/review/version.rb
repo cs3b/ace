@@ -2,6 +2,6 @@
 
 module Ace
   module Review
-    VERSION = "0.62.4"
+    VERSION = "0.62.5"
   end
 end

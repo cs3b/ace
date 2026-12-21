@@ -3,7 +3,7 @@
 module Ace
   module Support
     module Cli
-      VERSION = "0.6.12"
+      VERSION = "0.6.13"
     end
   end
 end

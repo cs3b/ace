@@ -2,11 +2,17 @@
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-20
+
+### Changed
+
+- Ship timestamped advice while preserving existing review history.
+
 ## [0.3.1] - 2026-12-19
 
 ### Technical
 
-- Include [Keep delivery addresses paired](migrations/baseline.md) in the gem for existing projects.
+- Include [Keep delivery addresses paired](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.3.0] - 2026-10-16
 

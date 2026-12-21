@@ -1,6 +1,6 @@
 # Reviewing ACE updates
 
-ACE gems ship short tips for existing projects. For example, a team can [try a module map](../ace-bundle/migrations/module-context.md) or keep its current onboarding preset. Either choice completes the review of that tip.
+ACE gems ship short tips for existing projects. For example, a team can [try a module map](../ace-bundle/migrations/8zimby-module-context.md) or keep its current onboarding preset. Either choice completes the review of that tip.
 
 ## Start in a project
 
@@ -35,16 +35,25 @@ Use the revision you read. `list --json` returns the short headers. `status --js
 - The last tip for a gem advances its reviewed version. `finish` also records versions with no new advice. Unread tips stay on the list.
 - Commit `.ace/config/modernization.yml` with the project. Git keeps the history. Changing `Gemfile.lock` alone leaves this file untouched.
 
+## Review order
+
+The CLI orders unread tips across installed gems. It considers `after` first, then the oldest available six-character B36TS (UTC, 2sec, year zero 2000), then the full ID. Older unprefixed files sort first among independent tips. Parallel branches may share timestamps. A rename or tie never changes review history.
+
+Use `after` only when reading another tip first helps. A review counts even if the project keeps everything unchanged. Missing references are advisory. A cycle is listed together in timestamp and ID order. Duplicate IDs are ambiguous and skipped with a warning until corrected. Other tips remain available. A new revision only resurfaces its own ID.
+
 ## Writing a tip
 
-While implementing a change, consider what another project could do with it. If there is a useful suggestion, put one independent topic in `migrations/<topic>.md` inside the gem. A stable ID starts with the gem name.
+While implementing a change, consider what another project could do with it. If there is a useful suggestion, put one independent topic in `migrations/<b36ts>-<topic>.md` inside the gem. A stable ID starts with the gem name.
+
+From a local package or the monorepo, run `ace-config modernize new ace-bundle module-context` for a new topic (this example already exists). The authoring bundle needs `ace-b36ts`. Fill the placeholders before release. Keep the original timestamp on later revisions. Each revision should make sense to projects that skipped releases. Optionally add `after` as a list of full IDs from any gem.
 
 ```markdown
 ---
 id: ace-bundle.module-context
-revision: 1
+revision: 2
+after: [ace-bundle.baseline]
 introduced_in: "0.46.0"
-published_in: "0.46.1"
+published_in: "0.47.0"
 title: Offer module context without changing onboarding defaults
 ---
 

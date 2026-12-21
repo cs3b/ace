@@ -1,0 +1,3 @@
+#!/bin/sh
+# The PATH of a managed Herdr launch contains only this directory.
+exec /usr/bin/node "$ACE_ISOLATED_LAUNCHER" "$@"

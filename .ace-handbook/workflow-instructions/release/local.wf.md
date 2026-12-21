@@ -163,6 +163,8 @@ For each package, in package order:
    follower package, bump it by `patch` unless explicitly selected otherwise, and give it its own package
    changelog entry.
 
+Check the built gem for the expected timestamped tips and review any ordering warnings from `ace-config modernize list`. These checks are advisory. Preserve older tips and their timestamps.
+
 For new or revised advice in `migrations/*.md`, check that the gemspec ships it.
 Keep the `id` stable and increment `revision` only when the recommendation changes.
 `introduced_in` identifies the original feature version (the snapshot version for a baseline).

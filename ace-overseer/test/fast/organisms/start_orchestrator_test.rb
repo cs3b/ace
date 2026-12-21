@@ -145,6 +145,26 @@ module Organisms
         "--append-system-prompt", File.join(@root, "guide.md")], start[:args]
     end
 
+    def test_installed_manager_restart_requires_a_confirmed_exit
+      row = {"pane_id" => "p1", "name" => "ace-overseer-aaaaaaaaaaaa-111111", "terminal_id" => "t1",
+        "interactive_ready" => true, "agent_status" => "idle"}
+      info = {"pane_id" => "p1", "shell_pid" => 21, "foreground_process_group_id" => 21,
+        "foreground_processes" => [{"pid" => 21}], "guarded_prompt" => true, "guarded_input_drain" => true,
+        "guarded_prompt_origin" => {"terminal_id" => "t1"}}
+      executor = FakeExecutor.new
+      executor.define_singleton_method(:agent_get) { |_| FakePaneResult.new("result" => {"agent" => row}) }
+      executor.define_singleton_method(:pane_process_info) { |_| FakePaneResult.new("result" => {"process_info" => info}) }
+      subject = Ace::Overseer::Organisms::StartOrchestrator.new(config: @config, executor: executor,
+        nav_runner: @nav_runner, cwd: @root, env: {"ACE_TOOLCHAIN" => "installed"})
+      assert_nil subject.send(:agent_state, "p1")
+      row["launch_pending"] = true
+      assert_raises(Ace::Overseer::Error) { subject.send(:agent_state, "p1") }
+      row.delete("launch_pending")
+      info["guarded_input_drain"] = false
+      assert_raises(Ace::Overseer::Error) { subject.send(:agent_state, "p1") }
+      assert_empty executor.prompts
+    end
+
     def test_failed_installed_agent_start_closes_pane_before_removing_credentials
       credentials = Dir.mktmpdir("ace-session-")
       File.write(File.join(credentials, "auth.json"), "{}")

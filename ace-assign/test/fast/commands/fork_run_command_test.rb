@@ -1283,4 +1283,3 @@ class ForkRunCommandTest < AceAssignTestCase
     end
   end
 end
-

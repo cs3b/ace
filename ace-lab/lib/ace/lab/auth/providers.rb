@@ -31,9 +31,8 @@ module Ace
       #     (`token` is the issued secret from the handoff — providers
       #     that revoke BY the token value, e.g. GitHub's installation
       #     token endpoint, require it; providers revoking by a server
-      #     id ignore it; a 404-shaped unknown id settles as
-      #     :already_invalid so interrupted issues recover
-      #     deterministically)
+      #     id ignore it. Only explicit provider evidence can settle
+      #     a cleanup. Forgejo 404 does not establish invalidity.)
       #   with_exec_environment(profile:, credential:) { |env| ... }
       #     optional scoped child-environment projection. Raise RefusedError
       #     before dispatch on failure; clean up temporary secrets when the

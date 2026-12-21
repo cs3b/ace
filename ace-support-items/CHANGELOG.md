@@ -7,11 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.19] - 2026-12-20
+
+### Changed
+
+- Ship timestamped advice while preserving existing review history.
+
 ## [0.15.18] - 2026-12-19
 
 ### Technical
 
-- Include [Account for incomplete item inventories](migrations/baseline.md) in the gem for existing projects.
+- Include [Account for incomplete item inventories](migrations/8zimby-baseline.md) in the gem for existing projects.
 
 ## [0.15.17] - 2026-11-10
 

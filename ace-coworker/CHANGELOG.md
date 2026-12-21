@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Shipped role workflow text: worker, reviewer, integrator, bootstrap-worker and bootstrap-verifier instruct same-agent inline planning (derive the steps yourself inside the assignment; never invoke a planning command or start another model or session to plan for you; read the approved plan file the task names). No role workflow names the plan command.
 
+### Fixed
+
+- The package test suite passes on the installed toolchain (`ace-test ace-coworker all`, 433 tests, no skips): every test selects the project-bundle (auto) branch explicitly instead of inheriting the installed runner's `ACE_TOOLCHAIN=installed` surface, CLI children run this checkout's `exe/` entry from source on the test load path instead of requiring a development bundle through the `bin/` binstub, and the fixture projects' `bin/` wrappers for the sibling CLIs (ace-assign, ace-hitl, ace-nav) run this checkout's `exe/` entries too, so the status, report and resume fixtures read the assignment through the same ace-assign that drove it instead of an installed gem whose verdict rules may differ. No assertion changed; the installed branch keeps its explicit tests.
+
 ## [0.10.2] - 2026-12-18
 
 ### Fixed

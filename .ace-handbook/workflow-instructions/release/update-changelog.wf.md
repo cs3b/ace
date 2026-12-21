@@ -79,7 +79,7 @@ Review every commit and assign exactly one category using this decision tree:
 - New skill files are **Added**
 
 While drafting each entry, consider what an existing project could improve after updating.
-If there is a useful suggestion, link the gem's `migrations/<topic>.md` from the package
+If there is a useful suggestion, link the gem's `migrations/<b36ts>-<topic>.md` (draft with `ace-config modernize new GEM TOPIC`) from the package
 changelog. A missing tip can go in the same PR (see `docs/modernization.md#writing-a-tip`).
 Changes with no useful advice need no file or declaration. Continue the release either way.
 

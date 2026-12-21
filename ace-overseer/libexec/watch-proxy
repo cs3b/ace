@@ -1,0 +1,13 @@
+#!/usr/bin/node
+const net = require('node:net')
+const socket = net.connect('/run/manager')
+const watch = process.argv.slice(2)
+const attached = watch.at(-1) === '--attached'
+let received = false
+socket.on('error',()=>process.exit(1))
+socket.on('data',()=>{ received = true })
+socket.on('end',()=>{ if (attached || !received) process.exitCode = 1 })
+socket.pipe(process.stdout)
+socket.write(JSON.stringify({watch})+'\n')
+if (attached) process.stdin.on('end',()=>process.exit(0)).resume()
+else if (watch.at(-1) === 'import') process.stdin.resume()
