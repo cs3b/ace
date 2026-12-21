@@ -32,7 +32,8 @@ module Ace
         # @return [Hash] {dry_run:, outcomes: [...], counts: {...}}
         def call(dry_run: false, on_progress: nil)
           if !dry_run && ENV.key?("ACE_MANAGER_POLICY")
-            Molecules::ManagerOperations.active_policy!
+            policy = Molecules::ManagerOperations.active_policy!
+            Molecules::WorkerLease.new(policy: policy) if policy.key?("worker_lease")
             Molecules::CoworkerLauncher.new.ready!
           end
           progress = on_progress || ->(_msg) {}

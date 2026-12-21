@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The isolated manager relay accepts up to 32 exact terminal receipt digests on Wake settlement while preserving its target checks.
+- Managed worker handoff requires an ACE Lab runtime with explicit Forgejo deletion evidence. Incompatible providers cannot issue or retire workers, and legacy unverified cleanup cannot release a role.
+- Run the installed isolation launcher unconditionally on executable entry, including on Node versions without import.meta.main.
+
 - The package test suite passes on the installed toolchain (`ace-test ace-overseer all`, 660 tests, no skips): tests of the project-bundle (auto) branch select it explicitly instead of inheriting the installed runner's `ACE_TOOLCHAIN=installed` surface, the installed-consumer probe runs on the installed toolchain (packaged executables skip `bundler/setup`, the loaded closure guard runs in the probe), the project-bundle fixture binstub names its Bundler library where the interpreter ships none, CLI children run this checkout's `exe/` entries from source instead of requiring a development bundle, and the linked-worktree owner assertions run instead of skipping on a `.git` directory test a linked worktree's `.git` file never satisfies. No assertion changed; the installed branch keeps its explicit tests.
 
 ## [0.31.6] - 2026-11-26

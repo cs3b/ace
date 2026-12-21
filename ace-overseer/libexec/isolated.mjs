@@ -3,24 +3,15 @@ import fs from 'node:fs'
 import net from 'node:net'
 import http from 'node:http'
 import path from 'node:path'
-import {spawn} from 'node:child_process'
+import {spawn,spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {managerFlags,managerServer} from './manager.mjs'
 import {relay} from './routes.mjs'
+import {read,leasedToken,workerRelay} from './worker-relay.mjs'
 
 const env = process.env
 const dir = env.PI_CODING_AGENT_DIR
 const fail = () => { throw new Error('managed session refused') }
-function read(file) {
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
-  try {
-    const stat = fs.fstatSync(fd)
-    if (!stat.isFile() || stat.size > 65536 || (stat.mode & 0o777) !== 0o600 ||
-        ![0, process.getuid()].includes(stat.uid)) fail()
-    return JSON.parse(fs.readFileSync(fd))
-  } finally { fs.closeSync(fd) }
-}
-
 // A supervisor owns exactly one Pi session. Until Herdr acknowledges
 // its startup report, neither status updates nor name publication are valid.
 let sessionPath, pendingSession = false
@@ -134,7 +125,7 @@ async function start() {
     if (typeof key !== 'string' || !/^[a-zA-Z0-9._~-]{12,}$/.test(key)) fail()
     const current = await managerServer(dir,config,policy,key,read)
     const ops = http.createServer((req,res)=>{
-      try { current(); relay(policy,{model:key,forge:'unused-manager-route'},req,res) }
+      try { current(); relay(policy,{model:key,forge:'unused-manager-route'},req,res,undefined,current) }
       catch { res.writeHead(403); res.end() }
     })
     const expected = reserveSession(root)
@@ -146,7 +137,7 @@ async function start() {
     return launch(managerFlags(dir,config,env,expected))
   }
   const exposed = [root, policy.git, gems, '/usr', ...runtime.path]
-  for (const source of [config.policy, runtime.credentials, dir]) {
+  for (const source of [config.policy, runtime.credentials, dir,...(policy.lease ? [policy.credential] : [])]) {
     const real = fs.realpathSync(source)
     if (exposed.some(base => real === base || real.startsWith(base + '/'))) fail()
   }
@@ -164,7 +155,7 @@ async function start() {
     const stat = fs.lstatSync(prepare + '/' + name)
     if (!stat.isFile() || stat.nlink !== 1) fail()
   }
-  const keys = {model:read(runtime.credentials).zai.key, forge:policy.token}
+  const keys = {model:read(runtime.credentials).zai.key, forge:policy.lease ? leasedToken(policy) : policy.token}
   if (!Object.values(keys).every(k => typeof k === 'string' && /^[a-zA-Z0-9._~-]{12,}$/.test(k))) fail()
   const args = process.argv.slice(2)
   let sessions = dir + '/sessions'
@@ -179,7 +170,7 @@ async function start() {
         JSON.stringify(read(previous + '/launch.json')) !== JSON.stringify(config)) fail()
   }
   if (!Number.isSafeInteger(policy.expires_at) || policy.expires_at <= Date.now() / 1000) fail()
-  const ops = http.createServer((req,res) => relay(policy, keys, req, res))
+  const ops = http.createServer(workerRelay(config,policy,keys))
   if (!args.includes('--session')) args.unshift('--session',reserveSession(root))
   const expected = args[args.indexOf('--session')+1]
   verifyHeader(expected)
@@ -227,11 +218,23 @@ async function start() {
     '--ro-bind',import.meta.dirname + '/git-remote-https','/run/git/git-remote-https',
     '--ro-bind',import.meta.dirname + '/inside.mjs','/run/inside.mjs',
     '--chdir',root,'--',runtime.node,'/run/inside.mjs',runtime.pi,...args)
-  launch(flags)
+  if (!policy.lease) return launch(flags)
+  // The host descriptor never enters Pi. Bubblewrap keeps its lock
+  // until the sandbox exits, including after a lost Herdr receipt.
+  const file = path.dirname(config.policy)+'/worker.lock'
+  const fd = fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK)
+  try {
+    const stat = fs.fstatSync(fd,{bigint:true})
+    if (!stat.isFile() || stat.nlink !== 1n || policy.lifetime !== stat.dev+':'+stat.ino ||
+        spawnSync('/usr/bin/flock',['-xn','3'],{stdio:['ignore','ignore','ignore',fd],env:{}}).status !== 0 ||
+        createHash('sha256').update(JSON.stringify(read(config.policy))).digest('hex') !== config.digest ||
+        leasedToken(policy) !== keys.forge || policy.expires_at <= Date.now()/1000) fail()
+    launch(['--sync-fd','3',...flags],['inherit','inherit','inherit',fd])
+  } finally { fs.closeSync(fd) }
 }
 
-function launch(flags) {
-  const child = spawn('/usr/bin/bwrap',flags,{stdio:'inherit',env:{}})
+function launch(flags,stdio='inherit') {
+  const child = spawn('/usr/bin/bwrap',flags,{stdio,env:{}})
   child.once('error', () => process.exit(1))
   child.once('exit', code => process.exit(code ?? 1))
 }

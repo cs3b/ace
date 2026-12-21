@@ -70,8 +70,9 @@ No background intake receiver is installed.
    seconds within the policy lifetime. Retain the returned receipt.
 3. Revoke using owner, manager, operation `revoke` and the active receipt
    revision. A fresh decision requires a fresh inspection. Revocation
-   blocks future actions and does not terminate an already running
-   process or revoke a remote credential. Retire those separately.
+   blocks future actions. With [ordinary worker handoff](worker-handoff.md)
+   enabled it also revokes and retires the bound ordinary worker.
+   Retire separately provisioned credentials and executors separately.
 
 Each commission binds one goal, role sequence, owner and project.
 During first provisioning the locked transition accepts only the new

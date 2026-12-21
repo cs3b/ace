@@ -3,6 +3,7 @@
 require_relative "../../test_helper"
 require "ace/lab/auth"
 require "base64"
+require "socket"
 
 module Ace
   module Lab
@@ -317,7 +318,7 @@ module Ace
         end
 
         def test_revoke_deletes_the_exact_token_name_on_the_user_endpoint
-          responses = [["", "", Status.new(success?: true, exitstatus: 0)]]
+          responses = [["204", "", Status.new(success?: true, exitstatus: 0)]]
           captures = []
           capture = ->(argv) {
             at = argv.index { |part| part.is_a?(String) && part.start_with?("@") }
@@ -332,18 +333,60 @@ module Ace
           assert_includes argv, "https://forge.example.com/api/v1/users/lab-role-dev/tokens/ace-lab-lease-x"
           assert_equal "20", argv[argv.index("--max-time") + 1]
           assert_equal "DELETE", argv[argv.index("-X") + 1]
+          assert_equal "%{http_code}", argv[argv.index("--write-out") + 1]
           assert_equal "Authorization: Basic #{Base64.strict_encode64("forge-admin:ISSUER-SECRET")}\nSudo: lab-role-dev", header
         end
 
-        def test_revoke_settles_a_404_unknown_token_as_already_invalid
-          responses = [["", "curl: (22) The requested URL returned error: 404\n",
-                        Status.new(success?: false, exitstatus: 22)]]
-          capture = ->(_argv) { responses.shift }
-          prov = Plugins::ForgejoProvider.new(capture: capture)
+        def test_revoke_requires_explicit_deletion_even_after_a_lost_issue
+          ["", "200", "202", "302", "body204", "401", "403", "404", "500"].each do |out|
+            capture = ->(_argv) { [out, "", Status.new(success?: true, exitstatus: 0)] }
+            prov = Plugins::ForgejoProvider.new(capture: capture)
+            assert_raises(Providers::TransientError) { prov.revoke(profile: profile, token_ref: "ace-lab-lease-x") }
+          end
+          [nil, "synthetic-only"].each do |token|
+            capture = ->(_argv) { ["404", "curl: (22) The requested URL returned error: 404\n",
+              Status.new(success?: false, exitstatus: 22)] }
+            prov = Plugins::ForgejoProvider.new(capture: capture)
+            assert_raises(Providers::TransientError) do
+              prov.revoke(profile: profile, token_ref: "ace-lab-lease-x", token: token)
+            end
+          end
+        end
 
-          assert_equal :already_invalid,
-            prov.revoke(profile: profile, token_ref: "ace-lab-never-minted"),
-            "404 means the deterministic name never existed remotely — an idempotent result"
+        def test_delete_uses_curl_http_status_over_a_synthetic_unix_socket
+          Dir.mktmpdir do |dir|
+            path = File.join(dir, "server.sock")
+            server = UNIXServer.new(path)
+            capture = lambda do |argv|
+              # Preserve production flags while replacing only the transport.
+              request = argv.map { |arg| arg.sub("https://forge.example.com/", "http://localhost/") }
+              request.insert(2, "--unix-socket", path, "--noproxy", "*")
+              Open3.capture3(*request)
+            end
+            client = Plugins::ForgejoProvider.new(capture: capture)
+            [302, 403, 404, 204].each do |code|
+              responder = Thread.new do
+                server.accept.tap do |peer|
+                  while (line = peer.gets) && line != "\r\n"
+                    next
+                  end
+                  peer.write("HTTP/1.1 #{code} Fixture\r\nLocation: /login\r\nConnection: close\r\n\r\n")
+                  peer.close
+                end
+              end
+              call = -> { client.revoke(profile: profile, token_ref: "ace-lab-lease-x") }
+              if code == 204
+                assert_equal :revoked, call.call
+              else
+                assert_raises(Providers::TransientError, &call)
+              end
+              assert responder.join(1)
+            ensure
+              responder&.kill
+            end
+          ensure
+            server&.close
+          end
         end
 
         def test_revoke_failure_without_404_stays_transient

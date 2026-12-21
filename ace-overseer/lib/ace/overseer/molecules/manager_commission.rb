@@ -2,6 +2,7 @@
 
 require "json"
 require "digest"
+require_relative "worker_lease"
 require "ace/assign/molecules/lifecycle_exclusion"
 require "ace/task/molecules/git_ignored_path"
 
@@ -34,6 +35,7 @@ module Ace::Overseer::Molecules
         refuse! unless input.keys.sort == %w[manager operation owner revision] &&
           manager.metadata.dig(FIELD, "state") == "active" && input["revision"] &&
           input["revision"] == manager.metadata.dig(FIELD, "revision")
+        WorkerLease.new(policy: @policy).cancel!(manager) if @policy.key?("worker_lease")
         record = {"state" => "revoked", "revision" => Digest::SHA256.hexdigest("revoked/" + input["revision"])}
       else
         task = project_task(manager)
@@ -45,6 +47,7 @@ module Ace::Overseer::Molecules
         if input["operation"] == "inspect" && input.keys.sort == %w[manager operation owner]
           return {"manager" => manager.id, "task" => task.id, "revision" => revision}
         end
+        refuse! if @policy.key?("worker_lease") && manager.metadata.dig(FIELD, "state") == "active"
         actions = input["actions"]
         expiry = input["expires_at"]
         refuse! unless input.keys.sort == %w[actions expires_at manager operation owner revision task] &&
@@ -145,6 +148,7 @@ module Ace::Overseer::Molecules
     # authorized handoff. A different goal, project, role, owner or dependency does.
     def digest(manager, task)
       scope = @policy.values_at("root", "recipient", "role", "issuer_uid")
+      scope << @policy["worker_lease"] if @policy.key?("worker_lease")
       immutable = [manager.id, manager.title, manager.content, manager.dependencies, manager.metadata["roles"],
         task.id, task.title, task.content, task.dependencies, task.metadata.reject { |key, _| key == "status" }]
       Digest::SHA256.hexdigest(JSON.generate([scope, immutable]))

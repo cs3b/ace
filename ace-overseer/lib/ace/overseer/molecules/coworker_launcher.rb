@@ -57,7 +57,8 @@ module Ace::Overseer::Molecules
       ready!
       path = File.expand_path(config_path, worktree_path)
       brief = @brief_factory.call(worktree_path, path)
-      ManagerOperations.guard!(config: brief.config, worktree_path: worktree_path)
+      owner = ManagerOperations.guard!(config: brief.config, worktree_path: worktree_path)
+      worker = WorkerLease.current if owner && WorkerLease::ROLES.include?(brief.config.role)
       @bindings.with_lock(path) do |document, save|
         unless document["assignment"] == brief.config.assignment && document["role"] == brief.config.role &&
             document["task"] == brief.config.task
@@ -73,6 +74,7 @@ module Ace::Overseer::Molecules
           execution = document.fetch("execution")
           if @env["ACE_TOOLCHAIN"] == "installed" && SessionEnvironment::MANAGED.include?(brief.config.role) &&
               execution["state"] != "retired"
+            worker&.activate!(owner, brief.config, worktree_path, existing: execution)
             @environment.verify_isolation!(execution, worktree_path, brief.config.role, brief.config.assignment)
           end
           if %w[resuming resumed].include?(execution["state"])
@@ -122,6 +124,7 @@ module Ace::Overseer::Molecules
         execution = {"agent" => name, "assignment" => brief.config.assignment,
           "role" => brief.config.role, "state" => "launching"}
         execution["recovery"] = true if recovery_launch
+        execution["lease"] = worker.activate!(owner, brief.config, worktree_path) if worker
         @environment.with_environment(root: worktree_path, role: brief.config.role, assignment: brief.config.assignment) do |file, directory, profile_args|
           document["execution"] = execution
           execution["credentials_directory"] = directory if directory
@@ -151,6 +154,12 @@ module Ace::Overseer::Molecules
           execution = document["execution"]
           next unless execution
           next if execution["state"] == "retired"
+          worker = if execution["lease"]
+            owner = WorkerLease.current
+            raise Ace::Overseer::Error, "worker lease owner unavailable" unless owner
+            owner.preflight_retirement!(execution)
+            owner
+          end
           begin
             pane = pane_identity(execution.fetch("pane"))
             unless same_executor?(pane, execution)
@@ -159,13 +168,24 @@ module Ace::Overseer::Molecules
             execution["state"] = "retiring"
             save.call
             @executor.pane_close(execution.fetch("pane"))
+            if execution["lease"]
+              pane_identity(execution.fetch("pane"))
+              raise Ace::Overseer::Error, "worker closure unconfirmed"
+            end
           rescue Ace::Herdr::PaneNotFoundError
             # The native owner positively confirms that this panel is gone.
           end
-          SessionEnvironment.cleanup(execution["credentials_directory"])
-          execution.delete("credentials_directory")
-          execution["state"] = "retired"
-          save.call
+          persist = lambda do
+            SessionEnvironment.cleanup(execution["credentials_directory"])
+            execution.delete("credentials_directory")
+            execution["state"] = "retired"
+            save.call
+          end
+          if worker
+            worker.revoke!(execution: execution.merge("state" => "retiring"), &persist)
+          else
+            persist.call
+          end
         end
       end
     end
