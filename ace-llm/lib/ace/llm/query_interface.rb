@@ -102,6 +102,7 @@ module Ace
         # The declared project model policy refuses this selection before any
         # client is obtained: no provider request, no subprocess.
         if (model_policy = Molecules::ModelPolicy.load)
+          model_policy.verify_cli_args!(generation_opts[:cli_args])
           model_policy.verify_query!(provider_model, parse_result, final_model: final_model, fallback_config: fallback_config)
         end
 

@@ -28,6 +28,12 @@ class QueryInterfacePolicyTest < AceLlmTestCase
       @calls = []
     end
 
+    def interactive_supported? = true
+
+    def build_interactive_invocation(messages, **options)
+      {messages: messages, options: options}
+    end
+
     def generate(messages, **options)
       @calls << [messages, options]
       {text: "ok", metadata: {"model" => "zai/glm-5.4", "input_tokens" => 1, "output_tokens" => 1}}
@@ -45,7 +51,7 @@ class QueryInterfacePolicyTest < AceLlmTestCase
       @clients = []
     end
 
-    def get_client(provider, model:, timeout:)
+    def get_client(provider, model:, timeout: nil)
       @clients << [provider, model]
       FakeClient.new
     end
@@ -71,6 +77,27 @@ class QueryInterfacePolicyTest < AceLlmTestCase
   def teardown
     ENV.delete("ACE_LLM_FALLBACK_ENABLED")
     super
+  end
+
+  def test_interactive_and_query_guard_final_model_and_cli_before_client_creation
+    with_test_config(POLICY) do
+      with_intercepted_registry do |registry|
+        builder = Ace::LLM::Molecules::InteractiveCommandBuilder.new(registry: registry)
+        options = {provider_model: "pi:zai/glm-5.4:medium@ro", prompt: "hello"}
+        [{model: "zai/glm-5.3"}, {provider_model: "claude:sonnet"}].each do |override|
+          assert_raises(Ace::LLM::PolicyViolation) { builder.build(**options.merge(override)) }
+        end
+        ["--model other", "models=other", ["--provider", "other"]].each do |args|
+          assert_raises(Ace::LLM::PolicyViolation) { builder.build(**options, cli_args: args) }
+          assert_raises(Ace::LLM::PolicyViolation) do
+            Ace::LLM::QueryInterface.query(options[:provider_model], "hello", cli_args: args)
+          end
+        end
+        assert_empty registry.clients
+        assert_equal "zai/glm-5.4", builder.build(**options)[:model]
+        assert_equal [["pi", "zai/glm-5.4"]], registry.clients
+      end
+    end
   end
 
   def test_the_policy_model_runs_and_the_client_is_obtained_once

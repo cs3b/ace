@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "ace/llm"
+require "yaml"
 
 module Ace
   module Assign
@@ -20,12 +21,48 @@ module Ace
         class << self
           # @param provider [String] the resolved fork provider selector
           # @raise [Ace::Assign::Error] when the selector is not the policy model
-          def refuse_non_policy_provider!(provider)
+          def refuse_non_policy_provider!(provider, cli_args: nil)
             policy = Ace::LLM::Molecules::ModelPolicy.load
             policy&.verify_selector!(provider)
+            policy&.verify_cli_args!(cli_args)
             nil
           rescue Ace::LLM::PolicyViolation => e
             raise Error, "#{PREFIX}#{e.message}"
+          end
+
+          # A direct fork-session has no trusted snapshot from fork-run.
+          # Resolve the assignment from the project, never from --cache-dir.
+          def verify_assignment!(assignment_id, fork_root, cache_dir)
+            policy = Ace::LLM::Molecules::ModelPolicy.load
+            return unless policy&.policy&.inline_planning?
+
+            refusal = "#{PREFIX}cannot verify assignment and fork root under inline planning"
+            raise Error, refusal unless /\A[a-zA-Z0-9_-]+\z/.match?(assignment_id.to_s)
+
+            base = Ace::Assign.cache_dir
+            expected = File.expand_path(assignment_id, base)
+            raise Error, refusal if (cache_dir && File.expand_path(cache_dir) != expected) || File.symlink?(expected)
+
+            metadata = File.join(expected, "assignment.yaml")
+            data = File.open(metadata, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+              raise Error, refusal unless file.stat.file?
+
+              YAML.safe_load(file.read, permitted_classes: [Time, Date])
+            end
+            raise Error, refusal unless data.is_a?(Hash) && data["session_id"] == assignment_id
+
+            assignment = Models::Assignment.from_h(data, cache_dir: expected)
+            raise Error, refusal if File.symlink?(assignment.steps_dir) || File.symlink?(assignment.reports_dir)
+
+            state = QueueScanner.new.scan(assignment.steps_dir, assignment: assignment)
+            state.check_recovery!
+            root = state.find_by_number(fork_root)
+            raise Error, refusal unless root&.fork? && root.number == fork_root && !root.complete?
+            raise Error, refusal if state.active_branch_conflict_in_subtree?(fork_root)
+
+            refuse_planner_subtree!(state.subtree_steps(fork_root), fork_root)
+          rescue Psych::Exception, SystemCallError, ArgumentError, KeyError, TypeError
+            raise Error, refusal
           end
 
           # @param steps [Array<Models::Step>] the steps of the subtree about to be forked

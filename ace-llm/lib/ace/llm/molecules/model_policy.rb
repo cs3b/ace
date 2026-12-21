@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "shellwords"
 require "ace/support/config"
 require_relative "../models/policy"
 require_relative "provider_model_parser"
@@ -100,6 +101,20 @@ module Ace
           self
         end
 
+        # Provider arguments are appended after the validated model. Pi
+        # also accepts bare flags through the CLI provider's normalizer.
+        def verify_cli_args!(arguments)
+          return self unless declared? && policy.provider == "pi"
+
+          tokens = Array(arguments).flat_map { |arg| Shellwords.split(arg.to_s) }
+          if tokens.any? { |token| /\A(?:--)?(?:provider|models?)(?:=|\z)/.match?(token.strip) }
+            raise refusal("provider CLI arguments cannot override #{policy.selector}")
+          end
+          self
+        rescue ArgumentError
+          raise refusal("invalid provider CLI arguments")
+        end
+
         # Verify a selector an owner resolves outside QueryInterface (a forked
         # driver session): the role's first available candidate, every
         # remaining candidate and the configured fallback, all before any
@@ -188,7 +203,7 @@ module Ace
           end
 
           model = model_argument(arguments)
-          unless model == policy.model_id
+          unless model == policy.model_id && arguments.count { |arg| /\A--(?:provider|models?)(?:=|\z)/.match?(arg) } == 1
             raise refusal("launch arguments #{arguments.inspect} do not start #{policy.selector}")
           end
 

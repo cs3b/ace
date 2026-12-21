@@ -806,17 +806,75 @@ class ForkSessionLauncherTest < AceAssignTestCase
     end
   end
 
-  def test_the_compliant_path_still_launches_the_policy_model
+  def with_policy_fork(children)
     with_test_config(POLICY) do
-      fake = FakeQueryInterface.new
-      config = {"execution" => {"provider" => "pi:zai/glm-5.4:medium@yolo", "timeout" => 900}, "providers" => {}}
-      launcher = build_launcher(config: config, query_interface: fake, runner: FakeRuntimeRunner.new(detected: "headless"))
+      Dir.mktmpdir do |cache|
+        with_env("CACHE_BASE" => cache) do
+          steps = [{"name" => "work-on-task", "instructions" => "Implement", "context" => "fork", "sub_steps" => children}]
+          job = create_test_config(cache, steps: steps)
+          assignment = build_fast_executor(cache_base: cache).start(job).fetch(:assignment)
+          fake = FakeQueryInterface.new
+          interactive = FakeInteractiveBuilder.new
+          runner = FakeRuntimeRunner.new
+          launcher = build_launcher(config: {}, query_interface: fake, interactive_builder: interactive, runner: runner)
+          yield assignment, launcher, fake, interactive, runner
+        end
+      end
+    end
+  end
 
-      launcher.launch(assignment_id: "abc123", fork_root: "010.01")
+  def test_direct_fork_session_and_runtime_refuse_a_nested_planner_before_launch
+    with_policy_fork(%w[plan-task work-on-task]) do |assignment, launcher, fake, interactive, runner|
+      command = Ace::Assign::CLI::Commands::ForkSession.new(launcher: launcher)
+      _, err = capture_io do
+        assert_equal 1, command.call(assignment: assignment.id, root: "010", cache_dir: assignment.cache_dir,
+          provider: "pi:zai/glm-5.4:medium@ro")
+      end
+      assert_includes err, "010.01 plan-task"
+      error = assert_raises(Ace::Assign::Error) do
+        launcher.launch(assignment_id: assignment.id, fork_root: "010", cache_dir: assignment.cache_dir,
+          provider: "pi:zai/glm-5.4:medium@ro", launch_mode: "tmux")
+      end
+      assert_includes error.message, "010.01 plan-task"
+      assert_empty interactive.calls
+      assert_nil runner.last_ensure
+      assert_empty fake.calls
+      refute Dir.exist?(File.join(assignment.cache_dir, "sessions"))
+    end
+  end
 
-      assert_equal 1, fake.calls.length
-      assert_equal "pi:zai/glm-5.4:medium@yolo", fake.calls.last[:provider_model]
-      assert_equal "/as-assign-drive abc123@010.01", fake.calls.last[:prompt]
+  def test_policy_runtime_can_start_an_ordinary_fork_but_direct_launch_cannot_revive_a_pruned_assignment
+    with_policy_fork(%w[work-on-task]) do |assignment, launcher, fake, interactive, runner|
+      opts = {assignment_id: assignment.id, fork_root: "010", cache_dir: assignment.cache_dir,
+        provider: "pi:zai/glm-5.4:medium@ro"}
+      launcher.launch(**opts, launch_mode: "tmux", callback_pane: "%9")
+      assert_equal 1, interactive.calls.size
+      assert_equal opts[:provider], interactive.calls.first[:provider_model]
+      assert_equal "%42", runner.last_invocation[:pane_target]
+
+      @exclusion.record_removed!(@exclusion.assignment_key(assignment.id))
+      assert_raises(Ace::Assign::LifecycleErrors::Conflict) { launcher.launch_provider_session(**opts) }
+      assert_empty fake.calls
+    end
+  end
+
+  def test_direct_fork_requires_matching_evidence_and_no_cli_override
+    with_policy_fork(%w[work-on-task]) do |assignment, launcher, fake|
+      command = Ace::Assign::CLI::Commands::ForkSession.new(launcher: launcher)
+      opts = {assignment: assignment.id, root: "010", provider: "pi:zai/glm-5.4:medium@yolo"}
+      [{assignment: "missing"}, {root: "099"}, {root: "010.01"}, {cache_dir: @lifecycle_root},
+        {cli_args: "--model other"}, {cli_args: "provider=other"}].each do |override|
+        capture_io { assert_equal 1, command.call(**opts.merge(override)) }
+      end
+      assert_empty fake.calls
+      assert_equal 0, command.call(**opts)
+      launcher.launch(assignment_id: assignment.id, fork_root: "010", provider: opts[:provider], launch_mode: "headless")
+      assert_equal 2, fake.calls.length
+      assert_equal opts[:provider], fake.calls.last[:provider_model]
+      assert_equal "/as-assign-drive #{assignment.id}@010", fake.calls.last[:prompt]
+      File.delete(assignment.assignment_file)
+      capture_io { assert_equal 1, command.call(**opts) }
+      assert_equal 2, fake.calls.length
     end
   end
 

@@ -199,6 +199,9 @@ class ModelPolicyTest < AceLlmTestCase
     assert_equal ["--model", "zai/glm-5.4"], policy.launch_arguments([])
     assert_equal ["--model=zai/glm-5.4"], policy.launch_arguments(["--model=zai/glm-5.4"]), "a verified --model= form is kept as given"
     assert_equal ["--model", "zai/glm-5.4", "--thinking", "medium"], policy.launch_arguments(["--model", "zai/glm-5.4", "--thinking", "medium"])
+    %w[--provider --models --model --model=other].each do |flag|
+      assert_raises(Ace::LLM::PolicyViolation) { policy.launch_arguments(["--model", "zai/glm-5.4", flag, "other"]) }
+    end
     error = assert_raises(Ace::LLM::PolicyViolation) { policy.launch_arguments(["--model", "zai/glm-5.3"]) }
     assert_includes error.message, %(launch arguments ["--model", "zai/glm-5.3"] do not start pi:zai/glm-5.4)
     error = assert_raises(Ace::LLM::PolicyViolation) { policy.launch_arguments(["--model"]) }

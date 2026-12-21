@@ -20,7 +20,7 @@ module Ace
 
       def real_parser
         registry = with_bundled_pi { Molecules::ClientRegistry.new }
-        Molecules::ProviderModelParser.new(registry: registry)
+        Molecules::ProviderModelParser.new(registry: registry, alias_resolver: Molecules::LlmAliasResolver.new(registry: registry))
       end
 
       def assert_resolves_to(input, provider, model)

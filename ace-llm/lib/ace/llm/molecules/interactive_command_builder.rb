@@ -23,7 +23,7 @@ module Ace
           final_prompt = prompt.to_s
           raise Error, "No prompt specified. Use positional prompt or --prompt." if final_prompt.empty?
 
-        generation_opts = QueryInterface.send(
+          generation_opts = QueryInterface.send(
             :build_generation_opts,
             provider: parse_result.provider,
             preset: resolved_preset,
@@ -40,6 +40,11 @@ module Ace
             subprocess_command_prefix: nil,
             last_message_file: nil
           )
+
+          if (policy = ModelPolicy.load)
+            policy.verify_query!(provider_model, parse_result, final_model: final_model, fallback_config: policy.fallback_config)
+            policy.verify_cli_args!(generation_opts[:cli_args])
+          end
 
           client = @registry.get_client(parse_result.provider, model: final_model)
           unless client.respond_to?(:interactive_supported?) && client.interactive_supported?
