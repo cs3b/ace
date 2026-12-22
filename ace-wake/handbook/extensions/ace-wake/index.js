@@ -1,9 +1,11 @@
 // Pi is an adapter to the installed ace-watch contract. It owns no wake state.
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 const execute = promisify(execFile);
+const sha = text => createHash("sha256").update(text).digest("hex");
 
 export default function (pi, ports = {}) {
   let current, generation = 0;
@@ -46,18 +48,52 @@ export default function (pi, ports = {}) {
     await invoke(scope, ["delivery", mode]);
     scope.lastReadiness = mode;
   }
+  // Serialize competing prompts only for the same target and receipt.
+  // Never wait on the CLI queue while waiting for Pi to finish a turn.
+  function reserve(scope, receipt) {
+    let finish;
+    const settled = new Promise(resolve => { finish = resolve; });
+    const claim = { receipt, settled, close(success) {
+      if (scope.claims.get(receipt) !== claim) return;
+      clearTimeout(timer);
+      scope.claims.delete(receipt);
+      finish(success);
+    } };
+    // A cancelled preflight can produce neither consumption nor settlement.
+    // Unknown delivery always permits retry.
+    const timer = setTimeout(() => claim.close(false), 130000);
+    timer.unref?.();
+    scope.claims.set(receipt, claim);
+    return claim;
+  }
+  async function alreadySettled(scope, receipts) {
+    if (!receipts.length) return false;
+    try { return (await invoke(scope, ["delivery", "receipt", ...receipts])).text === "settled"; }
+    catch { return false; }
+  }
   async function deliver(scope, result) {
     for (const event of result.events ?? []) {
-      if (scope !== current || (event.kind === "eyes" ? busy(scope) : queueBusy(scope))) {
+      const receipts = event.kind === "eyes" ? [...new Set(event.receipts ?? [])] : [];
+      // A runner frame can arrive after a direct settlement. Reject the
+      // whole stale batch so the owner can recompute its unhandled delta.
+      if (scope !== current || receipts.some(value => scope.claims.has(value)) ||
+          await alreadySettled(scope, receipts) || scope !== current ||
+          receipts.some(value => scope.claims.has(value)) ||
+          (event.kind === "eyes" ? busy(scope) : queueBusy(scope))) {
         await invoke(scope, ["delivery", "reject", event.id]); await readiness(scope); continue;
       }
-      scope.attempts.set(event.text, event.id);
+      const claims = receipts.map(value => reserve(scope, value));
+      scope.attempts.set(event.text, { id: event.id, claims });
       try {
         const accepted = await pi.sendUserMessage(event.text, { deliverAs: "followUp" });
         if (accepted === false) {
-          scope.attempts.delete(event.text); await invoke(scope, ["delivery", "reject", event.id]);
+          scope.attempts.delete(event.text);
+          claims.forEach(claim => claim.close(false));
+          await invoke(scope, ["delivery", "reject", event.id]);
         }
       } catch {
+        scope.attempts.delete(event.text);
+        claims.forEach(claim => claim.close(false));
         await invoke(scope, ["delivery", "uncertain"]);
         notify(scope.ctx, "Wake delivery uncertain; inspect ace-watch eyes status and reconcile before resume", "error");
       }
@@ -66,6 +102,7 @@ export default function (pi, ports = {}) {
   async function stop(scope) {
     if (!scope) return;
     clearInterval(scope.readinessTimer);
+    for (const claim of scope.claims.values()) claim.close(false);
     scope.child?.stdin?.end();
     if (scope.child) await new Promise(resolve => {
       const timer = setTimeout(() => { scope.child.kill("SIGTERM"); resolve(); }, 3000);
@@ -86,7 +123,8 @@ export default function (pi, ports = {}) {
     const config = configPath ? JSON.parse(fs.readFileSync(configPath, "utf8")) : undefined;
     const actor = config?.recipient ?? `pi-${session}`;
     const scope = { ctx, actor, target: `pi:${session}`, operator: `operator:${session}`,
-      queue: Promise.resolve(), attempts: new Map(), running: false, compacting: false };
+      queue: Promise.resolve(), attempts: new Map(), running: false, compacting: false,
+      claims: new Map(), terminalInputs: [], consumed: [], completed: false };
     current = scope;
     const branch = ctx.sessionManager.getBranch();
     const legacy = kind => [...branch].reverse().find(entry => entry.type === "custom" && entry.customType === kind)?.data;
@@ -130,16 +168,70 @@ export default function (pi, ports = {}) {
   });
   pi.on("session_shutdown", async () => { generation++; const old = current; current = undefined; await stop(old); });
   pi.on("agent_start", async () => { if (current) { current.running = true; await readiness(current); } });
-  pi.on("agent_settled", async () => {
+  // Strip the transport envelope before Pi persists or renders it. A queued
+  // input is not proof of consumption. Match the exact subsequent user text.
+  pi.on("input", async event => {
+    const scope = current;
+    if (!scope || event.source !== "interactive") return;
+    const match = /^\[ace-hitl:v1:([a-f0-9]{64})\]\n(\[HITL (?:report |question\])[^]*)$/.exec(event.text);
+    if (!match) return;
+    const [, token, text] = match;
+    const receipt = sha(token + ":" + text);
+    if (event.images?.length) return { action: "transform", text };
+    while (scope.claims.has(receipt)) {
+      if (await scope.claims.get(receipt).settled) return { action: "handled" };
+    }
+    if (scope !== current) return { action: "transform", text };
+    const claim = reserve(scope, receipt);
+    if (await alreadySettled(scope, [receipt])) {
+      claim.close(true);
+      return { action: "handled" };
+    }
+    scope.terminalInputs.push({ body: sha(text), claim });
+    if (scope.terminalInputs.length > 32) scope.terminalInputs.shift().claim.close(false);
+    return { action: "transform", text };
+  });
+  pi.on("agent_settled", async event => {
     const scope = current; if (!scope) return;
-    scope.running = false; await invoke(scope, ["delivery", "settle"]); scope.lastReadiness = undefined; await readiness(scope);
+    const claims = scope.consumed;
+    const receipts = scope.completed && !event.aborted ? claims
+      .filter(claim => scope.claims.get(claim.receipt) === claim).slice(-32).map(claim => claim.receipt) : [];
+    scope.terminalInputs.forEach(row => row.claim.close(false));
+    scope.terminalInputs = []; scope.consumed = []; scope.completed = false;
+    scope.running = false;
+    try {
+      await invoke(scope, ["delivery", "settle", ...receipts]);
+      claims.forEach(claim => claim.close(receipts.includes(claim.receipt)));
+    } catch (error) {
+      claims.forEach(claim => claim.close(false));
+      // A refused receipt must never strand a live owner in busy mode.
+      if (!receipts.length) throw error;
+      await invoke(scope, ["delivery", "settle"]);
+      notify(scope.ctx, "HITL receipt refused; Eyes may repeat this notification", "warning");
+    }
+    scope.lastReadiness = undefined; await readiness(scope);
   });
   pi.on("message_start", async event => {
     const scope = current; if (!scope || event.message?.role !== "user") return;
     const content = event.message.content;
     const text = typeof content === "string" ? content : (content ?? []).filter(row => row.type === "text").map(row => row.text).join("");
-    const id = scope.attempts.get(text);
-    if (id) { scope.attempts.delete(text); await invoke(scope, ["delivery", "confirm", id]); }
+    scope.completed = false;
+    if (scope.terminalInputs.length) {
+      const body = sha(text);
+      const index = scope.terminalInputs.findIndex(row => row.body === body);
+      if (index >= 0) scope.consumed.push(scope.terminalInputs.splice(index, 1)[0].claim);
+    }
+    const attempt = scope.attempts.get(text);
+    if (attempt) {
+      scope.attempts.delete(text);
+      try {
+        await invoke(scope, ["delivery", "confirm", attempt.id]);
+        scope.consumed.push(...attempt.claims);
+      } catch (error) {
+        attempt.claims.forEach(claim => claim.close(false));
+        throw error;
+      }
+    }
   });
   pi.on("session_before_compact", async event => {
     if (event.reason === "manual" && current) { current.compacting = true; await invoke(current, ["delivery", "suspend"]); }
@@ -148,6 +240,7 @@ export default function (pi, ports = {}) {
     if (current) { current.compacting = false; await invoke(current, ["delivery", "settle"]); current.lastReadiness = undefined; await readiness(current); }
   });
   pi.on("message_end", async event => {
+    if (current && event.message?.role === "assistant") current.completed = event.message.stopReason === "stop";
     if (current && event.message?.role === "assistant" && event.message.stopReason === "error")
       await invoke(current, ["delivery", "quota", "--message", String(event.message.errorMessage ?? "")]);
   });
