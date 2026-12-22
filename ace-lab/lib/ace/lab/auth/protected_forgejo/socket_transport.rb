@@ -57,7 +57,7 @@ module Ace::Lab::Auth
         end
       end
 
-      def serve(socket)
+      def serve(socket, caller:)
         raise Refusal unless socket.addr == ["AF_UNIX", endpoint!] &&
           socket.getsockopt(Socket::SOL_SOCKET, Socket::SO_TYPE).int == Socket::SOCK_STREAM
         pid, uid = credentials(socket)
@@ -69,7 +69,10 @@ module Ace::Lab::Auth
           raise Refusal unless File.readlink("/proc/self/fd/#{handle.fileno}") == "anon_inode:[pidfd]" &&
             File.read("/proc/self/fdinfo/#{handle.fileno}")[/^Pid:\s+(-?\d+)$/, 1] == pid.to_s
           peer = Peer.new(pid, uid, handle)
+          # Admission grants no action. Even a silent peer must match
+          # a live, pinned status-capable actor before we touch its input.
           peer.alive!
+          raise Refusal unless caller.verify!("status", connection: peer) == true
           raw = Timeout.timeout(IO_TIMEOUT) { socket.read(MAX_REQUEST + 1) }
           raise Refusal unless raw && raw.bytesize.between?(1, MAX_REQUEST)
           response = yield raw, peer

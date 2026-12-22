@@ -17,6 +17,8 @@ class ProtectedSocketTest < Minitest::Test
       "url" => "https://forge.invalid", "account" => "builder"}
     @config = {"credentials_dir" => File.join(@tmp, "delivery"), "profiles" => {"ordinary" => {
       "issuer" => @issuer, "ttl_minutes" => 1, "repos" => %w[acme/project builder/project]}}}
+    @admitted = Object.new
+    def @admitted.verify!(_action, connection:) = connection.alive!
     @host = Protected::Host.allocate
     @host.instance_variable_set(:@policy, {"transport" => Transport::NAME})
   end
@@ -77,17 +79,17 @@ class ProtectedSocketTest < Minitest::Test
 
   def test_exact_address_and_size_limits
     with_socket(endpoint: @path + ".wrong") do |_writer, reader|
-      assert_raises(Auth::Refusal) { Transport.serve(reader) { flunk } }
+      assert_raises(Auth::Refusal) { Transport.serve(reader, caller: @admitted) { flunk } }
     end
     with_socket do |writer, reader|
       assert_raises(Auth::Refusal) { Transport.request("a" * 4097) }
       writer.write("a" * 4097)
-      assert_raises(Auth::Refusal) { Transport.serve(reader) { flunk } }
+      assert_raises(Auth::Refusal) { Transport.serve(reader, caller: @admitted) { flunk } }
     end
     with_socket do |writer, reader|
       writer.write("{}")
       writer.shutdown(Socket::SHUT_WR)
-      assert_raises(Auth::Refusal) { Transport.serve(reader) { "a" * (Transport::MAX_RESPONSE + 1) } }
+      assert_raises(Auth::Refusal) { Transport.serve(reader, caller: @admitted) { "a" * (Transport::MAX_RESPONSE + 1) } }
       assert_equal :wait_readable, writer.recv_nonblock(1, exception: false)
     end
   end
@@ -103,7 +105,7 @@ class ProtectedSocketTest < Minitest::Test
         end
       end
       before = handles.call
-      assert_raises(Timeout::Error) { Transport.serve(reader) { flunk } }
+      assert_raises(Timeout::Error) { Transport.serve(reader, caller: @admitted) { flunk } }
       assert_equal before, handles.call
     end
   end
@@ -116,6 +118,7 @@ class ProtectedSocketTest < Minitest::Test
       verifier = Object.new
       verifier.define_singleton_method(:verify!) do |action, connection:|
         seen << [action, connection.pid, connection.uid, connection.alive!]
+        true
       end
       owner = Object.new
       owner.define_singleton_method(:call) { |_input| {"records" => []} }
@@ -128,7 +131,7 @@ class ProtectedSocketTest < Minitest::Test
       ensure
         $stdin = original
       end
-      assert_equal [["status", Process.pid, Process.uid, true]] * 2, seen
+      assert_equal [["status", Process.pid, Process.uid, true]] * 3, seen
       assert_equal({"records" => []}, JSON.parse(writer.read))
     end
   end
@@ -142,10 +145,10 @@ class ProtectedSocketTest < Minitest::Test
         raise Errno::ENOPROTOOPT if option == 77
         original.call(level, option)
       }) do
-        assert_raises(Errno::ENOPROTOOPT) { Transport.serve(reader) { flunk } }
+        assert_raises(Errno::ENOPROTOOPT) { Transport.serve(reader, caller: @admitted) { flunk } }
       end
       Transport.stub(:credentials, [Process.pid + 1, Process.uid, Process.gid]) do
-        assert_raises(Auth::Refusal) { Transport.serve(reader) { flunk } }
+        assert_raises(Auth::Refusal) { Transport.serve(reader, caller: @admitted) { flunk } }
       end
     end
   end
@@ -168,7 +171,7 @@ class ProtectedSocketTest < Minitest::Test
     accepted = @server.accept
     Transport.stub(:endpoint!, @path) do
       assert_raises(Auth::Refusal) do
-        Transport.serve(accepted) do |_raw, peer|
+        Transport.serve(accepted, caller: @admitted) do |_raw, peer|
           assert_equal pid, peer.pid
           read_end.write("x")
           assert Process.wait2(pid).last.success?

@@ -7,11 +7,13 @@ module Ace::Lab::Auth::ProtectedForgejo
   # The root operator pins a live manager supervisor independently of
   # task data. A sibling process with the same account has no such lineage.
   class Caller
-    def initialize(policy)
-      @policy = policy
+    def initialize(policy, &current)
+      @policy, @current = policy, current
     end
 
     def verify!(action, connection: nil)
+      raise Ace::Lab::Auth::Refusal unless %w[status issue revoke].include?(action)
+      raise Ace::Lab::Auth::Refusal if @current && !@current.call
       uid = Etc.getpwnam(@policy.fetch("principal")).uid
       raise Ace::Lab::Auth::Refusal unless uid.positive? &&
         @policy.fetch("boot") == File.read("/proc/sys/kernel/random/boot_id").strip
@@ -24,9 +26,10 @@ module Ace::Lab::Auth::ProtectedForgejo
         raise Ace::Lab::Auth::Refusal unless connection.uid == uid
         connection.alive!
         verify_launcher!(process(connection.pid), action, group, uid)
+        verify_socket!(path, uid, action)
         return connection.alive!
       end
-      raise Ace::Lab::Auth::Refusal unless ENV["SUDO_UID"] == uid.to_s
+      raise Ace::Lab::Auth::Refusal unless !@policy.key?("scope_admission") && ENV["SUDO_UID"] == uid.to_s
       # sudo may retain an intermediate monitor. Only permit root sudo
       # between this entry point and the pinned Ruby launcher.
       pid = Process.ppid
@@ -43,6 +46,35 @@ module Ace::Lab::Auth::ProtectedForgejo
 
     private
 
+    # A dedicated group remains the default. A root-group socket
+    # requires explicit, independently expiring permission on one inode.
+    def verify_socket!(path, uid, action)
+      endpoint = SocketTransport.endpoint!
+      stat = File.lstat(endpoint)
+      unless @policy.key?("scope_admission")
+        raise Ace::Lab::Auth::Refusal if stat.gid.zero?
+        return
+      end
+      grant = @policy["scope_admission"]
+      keys = %w[cgroup_inode expires_at expires_boottime socket_device socket_inode]
+      raise Ace::Lab::Auth::Refusal unless @policy["transport"] == SocketTransport::NAME &&
+        path.end_with?(".scope") && stat.gid.zero? &&
+        grant.is_a?(Hash) && grant.keys.sort == keys && grant.values.all? { |n| n.is_a?(Integer) && n.positive? } &&
+        grant["cgroup_inode"] == File.stat(path).ino &&
+        grant.values_at("socket_device", "socket_inode") == [stat.dev, stat.ino]
+      margin = action == "issue" ? @policy.fetch("ttl_minutes") * 60 + 60 : 0
+      raise Ace::Lab::Auth::Refusal unless grant["expires_at"] > Time.now.to_i + margin &&
+        grant["expires_boottime"] > Process.clock_gettime(Process::CLOCK_BOOTTIME) + margin
+      verify_acl!(endpoint, uid)
+    end
+
+    def verify_acl!(endpoint, uid)
+      acl, _, status = Open3.capture3({"LC_ALL" => "C"}, "/usr/bin/getfacl", "-cpn", "--", endpoint,
+        stdin_data: "", unsetenv_others: true, chdir: "/")
+      expected = ["user::rw-", "user:#{uid}:rw-", "group::---", "mask::rw-", "other::---"]
+      raise Ace::Lab::Auth::Refusal unless status.success? && acl.lines(chomp: true).reject(&:empty?) == expected
+    end
+
     def verify_launcher!(peer, action, group, uid)
       script = @policy.fetch("operation")
       Host.trusted!(script, :file)
@@ -56,9 +88,9 @@ module Ace::Lab::Auth::ProtectedForgejo
         raise Ace::Lab::Auth::Refusal unless %w[status revoke].include?(action) &&
           manager.values_at(:pid, :start, :executable) == cleanup.fetch_values("pid", "start", "executable")
         Host.trusted!(manager[:executable], :file)
-        return true
-      end
-      unless peer[:argv] == ["/usr/bin/ruby", script]
+        return true unless @policy.key?("scope_admission")
+        manager = process(@policy.fetch("manager_pid"))
+      elsif peer[:argv] != ["/usr/bin/ruby", script]
         raise Ace::Lab::Auth::Refusal unless %w[status revoke].include?(action)
         manager = report_manager!(peer, manager, group, uid)
       end
@@ -146,17 +178,23 @@ module Ace::Lab::Auth::ProtectedForgejo
       end
       Process.setrlimit(:CORE, 0, 0)
       File.umask(0o077)
-      self.class.trusted!(DIRECTORY, :directory, private: true)
-      policy_file, key_file = %w[owner.json bearer].map { |file| File.join(CONFIG, file) }
-      [policy_file, key_file].each { |file| self.class.trusted!(file, :file, private: true) }
-      @policy = JSON.parse(File.read(policy_file), allow_duplicate_key: false)
-      @caller = Caller.new(@policy)
-      @key_file = key_file
+      policy_file = File.join(CONFIG, "owner.json")
+      self.class.trusted!(policy_file, :file, private: true)
+      original = File.binread(policy_file)
+      @policy = JSON.parse(original, allow_duplicate_key: false)
+      @caller = Caller.new(@policy) do
+        self.class.trusted!(policy_file, :file, private: true)
+        File.binread(policy_file) == original
+      end
     end
 
     def owner
-      @owner ||= Owner.new(@policy, store: Ace::Lab::Auth::LeaseStore.new(DIRECTORY),
-        admin: Admin.new(@policy.fetch("origin"), @policy.fetch("account"), File.read(@key_file).strip),
+      return @owner if @owner
+      self.class.trusted!(DIRECTORY, :directory, private: true)
+      key_file = File.join(CONFIG, "bearer")
+      self.class.trusted!(key_file, :file, private: true)
+      @owner = Owner.new(@policy, store: Ace::Lab::Auth::LeaseStore.new(DIRECTORY),
+        admin: Admin.new(@policy.fetch("origin"), @policy.fetch("account"), File.read(key_file).strip),
         guard: method(:arm!))
     end
 
@@ -164,7 +202,7 @@ module Ace::Lab::Auth::ProtectedForgejo
       case args
       when ["recover"] then owner.recover
       when ["operation"]
-        raise Ace::Lab::Auth::Refusal if @policy.key?("transport")
+        raise Ace::Lab::Auth::Refusal if @policy.key?("transport") || @policy.key?("scope_admission")
         raw = Timeout.timeout(3) { $stdin.read(4097) }
         raise Ace::Lab::Auth::Refusal if raw.bytesize > 4096
         $stdout.write(operation(raw))
@@ -172,7 +210,7 @@ module Ace::Lab::Auth::ProtectedForgejo
         raise Ace::Lab::Auth::Refusal unless @policy["transport"] == SocketTransport::NAME
         socket = UNIXSocket.for_fd($stdin.fileno)
         socket.autoclose = false
-        SocketTransport.serve(socket) { |raw, peer| operation(raw, peer) }
+        SocketTransport.serve(socket, caller: @caller) { |raw, peer| operation(raw, peer) }
       else
         raise Ace::Lab::Auth::Refusal unless args.size == 2 && args.first == "deadline" && args.last.match?(/\Alease-[a-f0-9]{16}\z/)
         owner.deadline(args.last) do

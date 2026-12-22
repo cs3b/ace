@@ -201,7 +201,7 @@ class ProtectedForgejoTest < Minitest::Test
                 5.times do
                   connection = socket.accept
                   begin
-                    transport.serve(connection) { |raw, peer| host.send(:operation, raw, peer) }
+                    transport.serve(connection, caller: caller) { |raw, peer| host.send(:operation, raw, peer) }
                   rescue Auth::Refusal
                     # Refused peers receive no bytes, as in the one-shot service.
                   ensure
