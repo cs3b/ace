@@ -46,7 +46,7 @@ function verifyHeader(file) {
   } finally { fs.closeSync(fd) }
 }
 
-function report(client, expected) {
+function report(client, expected, preserveArgv = false) {
   let data = ''
   client.on('error', () => client.destroy())
   client.setTimeout(3000, () => client.destroy())
@@ -100,10 +100,14 @@ function report(client, expected) {
           if (answer.id !== id || !answer.result || answer.error) fail()
           verifyHeader(file)
           if (!sessionPath) {
+            // Herdr observes the foreground process name. Node's title
+            // setter also overwrites /proc/cmdline, destroying the launch
+            // arguments verified by the protected worker issuer.
+            if (preserveArgv) {
+              fs.writeFileSync('/proc/thread-self/comm','pi')
+              if (fs.readFileSync('/proc/self/comm','utf8') !== 'pi\n') fail()
+            } else process.title = 'pi'
             sessionPath = file
-            // Herdr detects the foreground supervisor while the actual
-            // interactive Pi remains in its separate terminal session.
-            process.title = 'pi'
           }
           client.end(JSON.stringify({id,result:true}) + '\n')
         } catch { client.destroy() }
@@ -129,7 +133,7 @@ async function start() {
       catch { res.writeHead(403); res.end() }
     })
     const expected = reserveSession(root)
-    const reports = net.createServer(client=>report(client,expected))
+    const reports = net.createServer(client=>report(client,expected,Boolean(policy.worker_lease)))
     for (const [server,file] of [[ops,'operations'],[reports,'reports']]) {
       server.listen(dir+'/'+file)
       await once(server,'listening')

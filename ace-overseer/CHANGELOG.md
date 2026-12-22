@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preserve the protected manager command line when publishing the Pi foreground name after Herdr registration. Worker delegation and report cleanup retain their exact launcher checks.
 - The isolated manager relay forwards bounded Eyes digests and supports exact receipt lookup and settlement while preserving its target checks.
+- Require the protected Forgejo issuer for installed worker handoff. Bind issuance to the active manager commission and refuse legacy administrator profiles.
 - Managed worker handoff requires an ACE Lab runtime with explicit Forgejo deletion evidence. Incompatible providers cannot issue or retire workers, and legacy unverified cleanup cannot release a role.
 - Run the installed isolation launcher unconditionally on executable entry, including on Node versions without import.meta.main.
 

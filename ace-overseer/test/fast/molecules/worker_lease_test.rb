@@ -92,6 +92,114 @@ class WorkerLeaseTest < AceOverseerTestCase
     JSON.parse(File.read(@slot))
   end
 
+  def with_protected_handoff(guard: ->(*) {})
+    require "ace/lab/auth/protected_forgejo/owner"
+    Auth::Service.stub(:new, @auth) do
+      build = -> { WorkerLease.new(policy: @policy, manifest: @manifest) }
+      assert_raises(Ace::Overseer::Error) { build.call }
+      profile = @auth.config.fetch("profiles").fetch("ordinary")
+      profile["issuer"] = {"mode" => "forgejo-owner-v1", "account" => "builder", "url" => "https://forge.invalid"}
+      manager, config, path = work("123")
+      manager.metadata["owner_commission"]["revision"] = "a" * 64
+      ticket = {"manager" => manager.id, "revision" => "a" * 64, "role" => "worker",
+        "task" => config.task, "expires_at" => @policy["expires_at"]}
+      policy = {"profile" => "ordinary", "principal" => Etc.getpwuid.name, "repos" => profile["repos"].sort,
+        "ttl_minutes" => 5, "origin" => "https://forge.invalid", "account" => "builder", "commissions" => [ticket]}
+      admin = Object.new
+      def admin.available!(_name) = true
+      def admin.issue(_name, _repos) = [22, "synthetic-only"]
+      def admin.revoke(_name, _id) = 22
+      store = Auth::LeaseStore.new(File.join(@base, "owner"))
+      Dir.mkdir(store.dir, 0o700)
+      server = Auth::ProtectedForgejo::Owner.new(policy, store: store, admin: admin, guard: guard)
+      original = Open3.method(:capture3)
+      fake = lambda do |*args, **opts|
+        next original.call(*args, **opts) unless args[1] == "/usr/bin/sudo"
+        [JSON.generate(server.call(JSON.parse(opts[:stdin_data]))), "", Struct.new(:success?).new(true)]
+      end
+      Open3.stub(:capture3, fake) do
+        yield build, manager, config, path, ticket, store
+      end
+    end
+  end
+
+  def test_installed_handoff_requires_protected_owner_and_binds_the_commission
+    with_protected_handoff do |build, manager, config, path, ticket, store|
+      id = build.call.activate!(manager, config, path)
+      assert_equal ticket.except("task", "expires_at"), store.load(id)["commission"]
+      assert_equal "synthetic-only", File.read(slot["credential"])
+      assert_equal id, build.call.activate!(manager, config, path)
+      assert_equal 1, store.all.size
+    end
+  end
+
+  def test_installed_handoff_can_cancel_unallocated_claim_after_guard_failure
+    ready = false
+    with_protected_handoff(guard: ->(*) { raise IOError unless ready }) do |build, manager, config, path, ticket, store|
+      assert_raises(Ace::Overseer::Error) { build.call.activate!(manager, config, path) }
+      assert_equal "not-issued", store.all.first.dig("cleanup", "result")
+      assert_equal "preparing", slot["state"]
+      2.times { assert_nil build.call.cancel!(manager) }
+      refute File.exist?(@slot)
+      refute File.exist?(File.join(File.dirname(@slot), "worker-owner.json"))
+      ready = true
+      manager.metadata["owner_commission"]["revision"] = ticket["revision"] = "b" * 64
+      config.assignment = "fresh-assignment"
+      id = build.call.activate!(manager, config, path)
+      assert_equal "issued", store.load(id)["state"]
+      assert_equal 2, store.all.size
+    end
+  end
+
+  def with_reused_assignment(history_first:)
+    ready = false
+    with_protected_handoff(guard: ->(*) { raise IOError unless ready }) do |build, manager, config, path, ticket, store|
+      assert_raises(Ace::Overseer::Error) { build.call.activate!(manager, config, path) }
+      previous = store.all.fetch(0)
+      assert_nil build.call.cancel!(manager)
+      ready = true
+      manager.metadata["owner_commission"]["revision"] = ticket["revision"] = "b" * 64
+      id = build.call.activate!(manager, config, path)
+      assert_equal previous["assignment"], store.load(id)["assignment"]
+      original = store.method(:all)
+      ordered = -> { original.call.sort_by { |row| (row["id"] == previous["id"]) == history_first ? 0 : 1 } }
+      store.stub(:all, ordered) do
+        yield build.call, manager, config, store, id, previous
+      end
+    end
+  end
+
+  def assert_exact_retirement(worker, manager, config, store, id, previous)
+    assert_equal id, worker.revoke!(manager: manager.id, task: config.task).fetch("lease")
+    assert_equal "revoked", store.load(id).dig("cleanup", "result")
+    assert_equal "forgejo-delete-204-v1", store.load(id).dig("cleanup", "evidence")
+    assert_equal previous, store.load(previous["id"])
+    execution = {"assignment" => config.assignment, "role" => config.role, "lease" => id, "state" => "retiring"}
+    assert_nil worker.revoke!(execution: execution)
+    refute File.exist?(@slot)
+  end
+
+  def test_installed_handoff_retires_new_revision_after_not_issued_history
+    with_reused_assignment(history_first: true) { |*args| assert_exact_retirement(*args) }
+  end
+
+  def test_installed_handoff_retires_after_independent_cleanup_with_history_last
+    with_reused_assignment(history_first: false) do |worker, manager, config, store, id, previous|
+      assert_equal :revoked, worker.instance_variable_get(:@auth).revoke(lease_id: id)
+      assert_exact_retirement(worker, manager, config, store, id, previous)
+    end
+  end
+
+  def test_installed_handoff_never_retires_uncertain_history_as_the_active_lease
+    with_reused_assignment(history_first: true) do |worker, manager, config, store, id, previous|
+      store.update(previous["id"]) { |row| row.merge!("state" => "revoke-pending", "cleanup" => nil) }
+      assert_raises(Ace::Overseer::Error) { worker.revoke!(manager: manager.id, task: config.task) }
+      assert_equal "revoked", store.load(id).dig("cleanup", "result")
+      assert_equal "revoke-pending", store.load(previous["id"])["state"]
+      assert_equal "revoking", slot["state"]
+    end
+  end
+
   def test_atomic_handoff_reuse_and_verified_recycling
     first = work("111")
     second = work("222", "bootstrap-worker")

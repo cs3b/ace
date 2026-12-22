@@ -21,8 +21,8 @@ module Ace::Overseer::Molecules
     end
 
     def initialize(policy:, manifest: Ace::Lab::Molecules::InstallManifestLoader.load,
-      auth: Ace::Lab::Auth::Service.new)
-      @policy, @auth, @root = policy, auth, policy.fetch("root")
+      auth: nil)
+      @policy, @auth, @root = policy, auth || Ace::Lab::Auth::Service.new, policy.fetch("root")
       @settings = policy.fetch("worker_lease")
       scopes = ([manifest["coordinator"]] + manifest.fetch("projects")).compact
       entries = scopes.select { |entry| entry["path"] == @root }
@@ -49,12 +49,20 @@ module Ace::Overseer::Molecules
         @settings.fetch("origin").match?(%r{\Ahttps://[a-zA-Z0-9.-]+(?::[0-9]+)?\z}) &&
         profile.fetch("issuer").values_at("url", "account") == @settings.values_at("origin", "account") &&
         @settings.fetch("base").match?(%r{\A[\w-][\w./-]*\z})
+      if profile.fetch("issuer").key?("mode")
+        require "ace/lab/auth/protected_forgejo/client"
+        @auth = Ace::Lab::Auth::ProtectedForgejo::Client.new(@auth.config, @profile)
+        @protected = true
+      elsif !auth
+        # The installed manager never gets an administrator password.
+        refuse!
+      end
       compatible!
       @ttl = profile.fetch("ttl_minutes")
       protected_paths << @dir
       [@auth.config["credentials_dir"] || Ace::Lab::Auth::Service::DEFAULT_CREDENTIALS_DIR,
        @auth.config["leases_dir"] || Ace::Lab::Auth::Service::DEFAULT_LEASES_DIR,
-       profile.fetch("issuer").fetch("password_file")].each do |source|
+       (@protected ? Ace::Lab::Auth::ProtectedForgejo::Client::ENTRY : profile.fetch("issuer").fetch("password_file"))].each do |source|
         parent = source
         parent = File.dirname(parent) until File.exist?(parent) || File.dirname(parent) == parent
         refuse! unless File.expand_path(source) == source && File.realpath(parent) == parent &&
@@ -112,8 +120,13 @@ module Ace::Overseer::Molecules
         write(@slot, pending) unless record
         write(@claim, pending) unless claim
         git = provision(checkout, scope)
+        authority = if @protected
+          {commission: {"manager" => manager.id, "revision" => grant.fetch("revision"), "role" => config.role}}
+        else
+          {}
+        end
         lease = @auth.request(profile_name: @profile, role: "worker", task: config.task,
-          assignment: config.assignment, repos: @repos, ttl_minutes: @ttl)
+          assignment: config.assignment, repos: @repos, ttl_minutes: @ttl, **authority)
         expiry = Time.iso8601(lease.fetch("use_until")).to_i
         refuse! if expiry > deadline
         active = scope.merge("state" => "active", "lease" => lease.fetch("id"), "git" => git,
@@ -188,13 +201,30 @@ module Ace::Overseer::Molecules
           refuse! if item["corrupt"]
           item.values_at("profile", "role", "task", "assignment") == record.values_at("profile", "role", "task", "assignment")
         end
+        # Assignment IDs can survive reauthorization. Only the exact
+        # commission may own a preparing claim, and only its allocated ID
+        # may be retired. Verify history separately after remote cleanup.
+        history = []
+        if @protected
+          leases, history = leases.partition { |row| matches_commission?(row, record) }
+          refuse! if leases.size > 1
+        end
         refuse! if record["lease"] && leases.none? { |row| row["id"] == record["lease"] }
         leases.each do |row|
           refuse! unless row["principal"] == @principal && row["repos"] == @repos
+          # A failed guard can close an unallocated preparing claim before
+          # POST. Never accept this outcome for a lease or an executor.
+          if @protected && row.dig("cleanup", "result") == "not-issued"
+            refuse! unless !execution && !record["lease"] && record["state"] == "preparing" && confirmed?(row)
+            next
+          end
           result = @auth.revoke(lease_id: row.fetch("id"))
           status = @auth.status(lease_id: row["id"])
           refuse! unless result == :revoked && confirmed?(status)
           refuse! if record["lease"] == row["id"] && status.dig("cleanup", "result") != "revoked"
+        end
+        refuse! unless history.all? do |row|
+          row["principal"] == @principal && row["repos"] == @repos && confirmed?(row)
         end
         if execution || !record["lease"]
           idle_lifetime!(record)
@@ -229,7 +259,8 @@ module Ace::Overseer::Molecules
         refuse! unless receipt.values_at("assignment", "role", "state") == [step.metadata["assignment"], role, "retired"]
         if receipt["lease"]
           row = @auth.status(lease_id: receipt["lease"])
-          refuse! unless confirmed?(row) && row["assignment"] == receipt["assignment"] && row["profile"] == @profile
+          refuse! unless confirmed?(row) && row.dig("cleanup", "result") == "revoked" &&
+            row["assignment"] == receipt["assignment"] && row["profile"] == @profile
         end
       end
       nil
@@ -255,6 +286,11 @@ module Ace::Overseer::Molecules
     def ownership
       refuse! if File.symlink?(@claim)
       read(@claim) if File.exist?(@claim)
+    end
+
+    def matches_commission?(row, record)
+      row["commission"] == {"manager" => record["manager"], "revision" => record["revision"],
+        "role" => record["commission"]} && (!record["lease"] || record["lease"] == row["id"])
     end
 
     def confirmed?(row)
@@ -284,6 +320,7 @@ module Ace::Overseer::Molecules
 
     def verify!(record)
       lease = @auth.status(lease_id: record.fetch("lease"))
+      refuse! if @protected && !matches_commission?(lease, record)
       refuse! unless lease["live"] && lease["state"] == "issued" && !lease.key?("execution") &&
         lease.values_at("profile", "role", "task", "assignment", "principal", "repos") ==
           [@profile, "worker", record["task"], record["assignment"], @principal, @repos] &&
