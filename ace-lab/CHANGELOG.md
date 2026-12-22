@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support opt-in systemd socket activation for protected Forgejo grants with kernel-authenticated live peers and bounded single-use connections.
+
 ### Fixed
 
 - Add the protected Forgejo worker issuer with prearmed independent deadline revocation, restart recovery and private lease records.

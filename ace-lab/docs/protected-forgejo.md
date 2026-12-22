@@ -9,8 +9,9 @@ risk is unacceptable, keep the profile disabled.
 ## Authority
 
 Use the [worker handoff](../../ace-overseer/docs/worker-handoff.md) with
-a dedicated profile, explicit private credentials_dir, and exactly
+a dedicated profile, explicit private credentials_dir, and the default issuer
 `issuer: {mode: forgejo-owner-v1, account: builder, url: https://forge.example}`.
+For socket activation add only the transport field described below.
 Only the installed host launcher calls this profile. Deny project and
 model access to launcher code, host sockets, the real /proc, the handoff
 directory, and the sudo command. No unconfined untrusted processes may
@@ -105,7 +106,16 @@ Keep the identity, release and issuer available until all existing
 claims have verified cleanup. Removing a ticket alone cannot revoke
 a live token. Retire it first, or force recovery with workers stopped.
 
-## Fixed entry and independent revocation
+## Transport selection
+
+Keep NoNewPrivileges and ProtectSystem=strict on a confined launcher.
+Use socket activation below when the launcher cannot elevate. The default
+transport uses sudo. Choose exactly one on both sides. Under hold, retire
+all claims before changing transports since the issuer fingerprint
+includes the transport. Both require the independent recovery and
+deadline units below.
+
+### Default sudo entry
 
 Use a frozen, root-controlled installed bundle, including JSON with
 duplicate-key rejection. Example root-owned 0755 operation file.
@@ -134,6 +144,88 @@ the transient worker secret crosses the private response pipe.
 Defaults!/etc/lab/ace-lab/worker-issuer/operation env_reset,!use_pty,!log_input,!log_output
 runner ALL=(root) NOPASSWD: NOSETENV: /etc/lab/ace-lab/worker-issuer/operation ""
 ```
+
+### Optional systemd socket activation
+
+Set `transport: systemd-socket-v1` inside the trusted profile's issuer
+and `"transport": "systemd-socket-v1"` at the top level of owner.json.
+Omit the sudoers entry and sudo wrapper. Unknown values, missing support
+and transport disagreement refuse access. The client never tries sudo
+after a socket failure. No endpoint paths are configurable.
+
+Use Linux with SO_PEERPIDFD (6.5 or later, asm-generic socket ABI),
+cgroup v2 and the same PID namespace as systemd PID 1. Keep the socket
+and both parent directories canonical and root-controlled, with no group
+or public write on directories. Grant socket access only to the dedicated
+launcher group. Mode and group only limit connection attempts. Each
+connection must also match a live, pinned issuer or cleanup chain.
+Never bind this socket inside a model or worker sandbox.
+
+Install ace-lab-worker-issuer.socket under the system manager. Replace
+runner with the installed launcher's dedicated group.
+
+```ini
+[Socket]
+ListenStream=/run/ace-lab/worker-issuer.sock
+SocketUser=root
+SocketGroup=runner
+SocketMode=0660
+DirectoryMode=0755
+Accept=yes
+MaxConnections=16
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target
+```
+
+Install ace-lab-worker-issuer@.service. The root-owned 0700 socket-entry
+uses the same clean, frozen, no-argument wrapper shown above. Remove
+the SUDO_UID assignment and change only the final operation argument to
+`socket`. Pin the same installed release as the recovery units. Disable
+I/O recording and core dumps. Ensure the unit has access to the actual
+launcher /proc entries, cgroup mounts, Forgejo and the system manager.
+
+```ini
+[Service]
+Type=exec
+User=root
+WorkingDirectory=/
+ExecStart=/etc/lab/ace-lab/worker-issuer/socket-entry
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+RuntimeMaxSec=55
+TimeoutStopSec=2
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ace-lab/worker-issuer
+```
+
+Enable and start the socket unit only after recovery succeeds. Each
+connection starts one operation. There is no polling or self-wake.
+The client checks the endpoint and SO_PEERCRED for PID 1 and UID 0
+before writing. The owner checks the connecting UID and PID, obtains
+the connecting process's kernel pidfd directly from the accepted socket
+and verifies the live process chain before and after the operation and
+during arming. A dead connector cannot authorize a reused PID.
+Use one JSON request per connection with a write half-close, at most
+4096 request bytes and 1 MiB of response data. The owner limits each
+transfer to three seconds. The client waits at most 60 seconds total.
+A disconnect or timeout is an uncertain outcome. Preserve the ledger,
+verify remote cleanup and retire the claim before retrying. Never
+replay a secret to reconstruct a lost handoff. Monitor inventory size
+and hold activation before status exceeds the response limit.
+
+Verify the installed socket path, service activation and parent chain
+with a disposable grant under the original launcher restrictions.
+Confirm sibling connections, stale identities, altered arguments,
+unauthorized paths and a substitute listener cannot obtain credentials.
+Prove readiness failure, disconnect, clean retirement, crash and reboot
+recovery on the target. Stop the socket during rollback and preserve
+the independent deadline units through confirmed cleanup.
+
+## Independent revocation for both transports
 
 Install a separate root-only 0700 service entry named cleanup in that
 directory. Use the same frozen wrapper with these three substitutions.

@@ -11,15 +11,22 @@ module Ace::Lab::Auth::ProtectedForgejo
       @policy = policy
     end
 
-    def verify!(action)
+    def verify!(action, connection: nil)
       uid = Etc.getpwnam(@policy.fetch("principal")).uid
-      raise Ace::Lab::Auth::Refusal unless uid.positive? && ENV["SUDO_UID"] == uid.to_s &&
+      raise Ace::Lab::Auth::Refusal unless uid.positive? &&
         @policy.fetch("boot") == File.read("/proc/sys/kernel/random/boot_id").strip
       group = @policy.fetch("cgroup")
       raise Ace::Lab::Auth::Refusal unless group.match?(%r{\A/system.slice/ace-manager-[a-zA-Z0-9_-]+\.(scope|service)\z})
       path = "/sys/fs/cgroup#{group}"
       Host.trusted!(path, :directory)
       Host.trusted!("#{path}/cgroup.procs", :file)
+      if connection
+        raise Ace::Lab::Auth::Refusal unless connection.uid == uid
+        connection.alive!
+        verify_launcher!(process(connection.pid), action, group, uid)
+        return connection.alive!
+      end
+      raise Ace::Lab::Auth::Refusal unless ENV["SUDO_UID"] == uid.to_s
       # sudo may retain an intermediate monitor. Only permit root sudo
       # between this entry point and the pinned Ruby launcher.
       pid = Process.ppid
@@ -157,13 +164,15 @@ module Ace::Lab::Auth::ProtectedForgejo
       case args
       when ["recover"] then owner.recover
       when ["operation"]
+        raise Ace::Lab::Auth::Refusal if @policy.key?("transport")
         raw = Timeout.timeout(3) { $stdin.read(4097) }
         raise Ace::Lab::Auth::Refusal if raw.bytesize > 4096
-        input = JSON.parse(raw, allow_duplicate_key: false)
-        @caller.verify!(input.fetch("action"))
-        result = owner.call(input)
-        @caller.verify!(input.fetch("action"))
-        $stdout.write(JSON.generate(result))
+        $stdout.write(operation(raw))
+      when ["socket"]
+        raise Ace::Lab::Auth::Refusal unless @policy["transport"] == SocketTransport::NAME
+        socket = UNIXSocket.for_fd($stdin.fileno)
+        socket.autoclose = false
+        SocketTransport.serve(socket) { |raw, peer| operation(raw, peer) }
       else
         raise Ace::Lab::Auth::Refusal unless args.size == 2 && args.first == "deadline" && args.last.match?(/\Alease-[a-f0-9]{16}\z/)
         owner.deadline(args.last) do
@@ -175,15 +184,26 @@ module Ace::Lab::Auth::ProtectedForgejo
 
     private
 
+    def operation(raw, connection = nil)
+      @connection = connection
+      input = JSON.parse(raw, allow_duplicate_key: false)
+      @caller.verify!(input.fetch("action"), connection: @connection)
+      result = owner.call(input)
+      @caller.verify!(input.fetch("action"), connection: @connection)
+      JSON.generate(result)
+    ensure
+      @connection = nil
+    end
+
     def arm!(id)
-      @caller.verify!("issue")
+      @caller.verify!("issue", connection: @connection)
       unit = "ace-lab-worker-deadline@#{id}.service"
       Timeout.timeout(10) do
         control("is-enabled", RECOVERY)
         control("is-active", RECOVERY)
         control("start", unit)
         control("is-active", unit)
-        @caller.verify!("issue")
+        @caller.verify!("issue", connection: @connection)
       end
     end
 

@@ -3,6 +3,7 @@
 require "open3"
 require "json"
 require_relative "../credential_handoff"
+require_relative "socket_transport"
 
 module Ace::Lab::Auth
   module ProtectedForgejo
@@ -13,13 +14,20 @@ module Ace::Lab::Auth
     # Only the trusted worker launcher receives the short-lived handoff.
     class Client
       ENTRY = "/etc/lab/ace-lab/worker-issuer/operation"
-      attr_reader :config
+      attr_reader :config, :endpoint
 
       def initialize(config, profile)
         @config, @profile = config, profile
         row = config.fetch("profiles").fetch(profile)
         issuer = row.fetch("issuer")
-        deny unless issuer.keys.sort == %w[account mode url] && issuer["mode"] == PROTOCOL
+        deny unless issuer["mode"] == PROTOCOL
+        @endpoint = if issuer.keys.sort == %w[account mode url]
+          ENTRY
+        elsif issuer.keys.sort == %w[account mode transport url] && issuer["transport"] == SocketTransport::NAME
+          SocketTransport::PATH
+        else
+          deny
+        end
         @identity = {"profile" => profile, "principal" => Etc.getpwuid.name,
           "origin" => issuer.fetch("url"), "account" => issuer.fetch("account"),
           "repos" => row.fetch("repos").sort, "ttl_minutes" => row.fetch("ttl_minutes")}
@@ -71,17 +79,22 @@ module Ace::Lab::Auth
 
       def call(action, fields = {})
         input = JSON.generate(@identity.merge(fields, "action" => action, "protocol" => PROTOCOL))
-        deny if input.bytesize > 4096
-        raw, _, status = Open3.capture3({"PATH" => "/usr/bin:/bin", "LANG" => "C.UTF-8"},
-          "/usr/bin/sudo", "-n", "--", ENTRY, unsetenv_others: true, chdir: "/", stdin_data: input)
-        deny unless status.success?
+        deny if input.bytesize > SocketTransport::MAX_REQUEST
+        raw = @endpoint == ENTRY ? sudo_request(input) : SocketTransport.request(input)
         JSON.parse(raw, allow_duplicate_key: false)
       rescue StandardError
         deny
       end
 
+      def sudo_request(input)
+        raw, _, status = Open3.capture3({"PATH" => "/usr/bin:/bin", "LANG" => "C.UTF-8"},
+          "/usr/bin/sudo", "-n", "--", ENTRY, unsetenv_others: true, chdir: "/", stdin_data: input)
+        deny unless status.success?
+        raw
+      end
+
       def deny
-        raise Refusal, "protected Forgejo owner unavailable or request refused"
+        raise Refusal, "protected Forgejo owner unavailable or request refused", cause: nil
       end
     end
   end

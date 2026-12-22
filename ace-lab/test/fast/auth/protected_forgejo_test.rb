@@ -164,6 +164,77 @@ class ProtectedForgejoTest < Minitest::Test
     end
   end
 
+  def test_socket_handoff_checks_launcher_at_dispatch_and_never_replays_a_lost_secret
+    skip "Linux pidfd required" unless RUBY_PLATFORM.include?("linux") && Process.uid.positive?
+    transport = Protected::SocketTransport
+    path = File.join(@tmp, "issuer.sock")
+    socket = UNIXServer.new(path)
+    group = "/system.slice/ace-manager-test.service"
+    policy = @policy.merge("transport" => transport::NAME, "manager_pid" => 999, "manager_start" => 101,
+      "operation" => "/trusted/manager-operation.rb", "manager_args" => [],
+      "boot" => File.read("/proc/sys/kernel/random/boot_id").strip, "cgroup" => group)
+    caller = Protected::Caller.new(policy)
+    host = Protected::Host.allocate
+    host.instance_variable_set(:@caller, caller)
+    @guard = host.method(:arm!)
+    host.instance_variable_set(:@owner, owner)
+    client = Protected::Client.new({"credentials_dir" => File.join(@tmp, "delivery"),
+      "profiles" => {"ordinary" => {"repos" => @identity["repos"], "ttl_minutes" => 1,
+        "issuer" => {"mode" => Protected::PROTOCOL, "account" => "builder",
+          "transport" => transport::NAME, "url" => @identity["origin"]}}}}, "ordinary")
+    launcher = {uid: Process.uid, group: group, executable: "/usr/bin/ruby", parent: 999,
+      argv: ["/usr/bin/ruby", policy["operation"]]}
+    manager = {uid: Process.uid, group: group, pid: 999, executable: "/usr/bin/node", start: 101,
+      argv: ["/usr/bin/node", "/trusted/isolated.mjs"]}
+    lookup = ->(pid) { {Process.pid => launcher, 999 => manager}.fetch(pid) }
+    real = transport.method(:credentials)
+    credentials = ->(io) { io.addr.last.empty? ? [1, 0, 0] : real.call(io) }
+    request = {profile_name: "ordinary", role: "worker", task: @input["task"], assignment: @input["assignment"],
+      repos: @identity["repos"], ttl_minutes: 1, commission: @commission}
+    controls = []
+    transport.stub(:endpoint!, path) do
+      transport.stub(:credentials, credentials) do
+        Protected::Host.stub(:trusted!, true) do
+          caller.stub(:process, lookup) do
+            host.stub(:control, ->(*args) { controls << args }) do
+              worker = Thread.new do
+                5.times do
+                  connection = socket.accept
+                  begin
+                    transport.serve(connection) { |raw, peer| host.send(:operation, raw, peer) }
+                  rescue Auth::Refusal
+                    # Refused peers receive no bytes, as in the one-shot service.
+                  ensure
+                    connection.close
+                  end
+                end
+              end
+              launcher[:group] = "/sibling"
+              assert_raises(Auth::Refusal) { client.request(**request) }
+              assert_empty @events
+              launcher[:group] = group
+              id = client.request(**request).fetch("id")
+              assert_equal %w[is-enabled is-active start is-active], controls.map(&:first)
+              refute_includes JSON.generate(client.status), "synthetic-only"
+              credential = Dir.glob(File.join(@tmp, "delivery", "*")).fetch(0)
+              assert_equal "synthetic-only", File.read(credential)
+              File.unlink(credential)
+              assert_raises(Auth::Refusal) { client.request(**request) }
+              assert_equal 1, @events.count { |event| event.first == :post }
+              assert_equal :revoked, client.revoke(lease_id: id)
+              worker.value
+            ensure
+              worker&.kill
+              worker&.join
+            end
+          end
+        end
+      end
+    end
+  ensure
+    socket&.close
+  end
+
   def test_root_boundary_rejects_untrusted_paths_and_users
     path = File.join(@tmp, "private")
     File.write(path, "synthetic", perm: 0o600)

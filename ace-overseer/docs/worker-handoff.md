@@ -69,8 +69,10 @@ issuance is recorded separately as `not-issued`.
   exactly the canonical and builder fork names, scopes [write:repository],
   expiry_mode host-revoke, and a bounded ttl_minutes. The issuer url and
   account must match the manager's HTTPS origin and builder account.
-  Set issuer mode to forgejo-owner-v1. Only mode, url and account are
-  accepted. Protect the owner policy, lease store and handoff directory
+  Set issuer mode to forgejo-owner-v1. Only mode, url, account and an
+  optional transport of systemd-socket-v1 are accepted. For launchers
+  with NoNewPrivileges, configure socket activation in both the profile
+  and protected owner. Protect the policy, lease store and handoff directory
   outside every project, runtime and slot directory. Do not share a
   profile or issue independently against it.
 * Point the installed project's worker environment file at worker.json
