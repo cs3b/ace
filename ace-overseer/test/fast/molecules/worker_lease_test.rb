@@ -151,6 +151,55 @@ class WorkerLeaseTest < AceOverseerTestCase
     end
   end
 
+  def with_reused_assignment(history_first:)
+    ready = false
+    with_protected_handoff(guard: ->(*) { raise IOError unless ready }) do |build, manager, config, path, ticket, store|
+      assert_raises(Ace::Overseer::Error) { build.call.activate!(manager, config, path) }
+      previous = store.all.fetch(0)
+      assert_nil build.call.cancel!(manager)
+      ready = true
+      manager.metadata["owner_commission"]["revision"] = ticket["revision"] = "b" * 64
+      id = build.call.activate!(manager, config, path)
+      assert_equal previous["assignment"], store.load(id)["assignment"]
+      original = store.method(:all)
+      ordered = -> { original.call.sort_by { |row| (row["id"] == previous["id"]) == history_first ? 0 : 1 } }
+      store.stub(:all, ordered) do
+        yield build.call, manager, config, store, id, previous
+      end
+    end
+  end
+
+  def assert_exact_retirement(worker, manager, config, store, id, previous)
+    assert_equal id, worker.revoke!(manager: manager.id, task: config.task).fetch("lease")
+    assert_equal "revoked", store.load(id).dig("cleanup", "result")
+    assert_equal "forgejo-delete-204-v1", store.load(id).dig("cleanup", "evidence")
+    assert_equal previous, store.load(previous["id"])
+    execution = {"assignment" => config.assignment, "role" => config.role, "lease" => id, "state" => "retiring"}
+    assert_nil worker.revoke!(execution: execution)
+    refute File.exist?(@slot)
+  end
+
+  def test_installed_handoff_retires_new_revision_after_not_issued_history
+    with_reused_assignment(history_first: true) { |*args| assert_exact_retirement(*args) }
+  end
+
+  def test_installed_handoff_retires_after_independent_cleanup_with_history_last
+    with_reused_assignment(history_first: false) do |worker, manager, config, store, id, previous|
+      assert_equal :revoked, worker.instance_variable_get(:@auth).revoke(lease_id: id)
+      assert_exact_retirement(worker, manager, config, store, id, previous)
+    end
+  end
+
+  def test_installed_handoff_never_retires_uncertain_history_as_the_active_lease
+    with_reused_assignment(history_first: true) do |worker, manager, config, store, id, previous|
+      store.update(previous["id"]) { |row| row.merge!("state" => "revoke-pending", "cleanup" => nil) }
+      assert_raises(Ace::Overseer::Error) { worker.revoke!(manager: manager.id, task: config.task) }
+      assert_equal "revoked", store.load(id).dig("cleanup", "result")
+      assert_equal "revoke-pending", store.load(previous["id"])["state"]
+      assert_equal "revoking", slot["state"]
+    end
+  end
+
   def test_atomic_handoff_reuse_and_verified_recycling
     first = work("111")
     second = work("222", "bootstrap-worker")

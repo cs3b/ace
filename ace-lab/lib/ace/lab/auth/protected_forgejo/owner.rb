@@ -115,7 +115,7 @@ module Ace::Lab::Auth::ProtectedForgejo
     end
 
     def view(row)
-      row.slice("id", "task", "assignment", "profile", "principal", "role", "repos",
+      row.slice("id", "task", "assignment", "commission", "profile", "principal", "role", "repos",
         "state", "use_until", "provider_expiry", "cleanup").merge("live" => live?(row))
     end
 

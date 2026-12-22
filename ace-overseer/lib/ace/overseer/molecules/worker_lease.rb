@@ -201,6 +201,14 @@ module Ace::Overseer::Molecules
           refuse! if item["corrupt"]
           item.values_at("profile", "role", "task", "assignment") == record.values_at("profile", "role", "task", "assignment")
         end
+        # Assignment IDs can survive reauthorization. Only the exact
+        # commission may own a preparing claim, and only its allocated ID
+        # may be retired. Verify history separately after remote cleanup.
+        history = []
+        if @protected
+          leases, history = leases.partition { |row| matches_commission?(row, record) }
+          refuse! if leases.size > 1
+        end
         refuse! if record["lease"] && leases.none? { |row| row["id"] == record["lease"] }
         leases.each do |row|
           refuse! unless row["principal"] == @principal && row["repos"] == @repos
@@ -214,6 +222,9 @@ module Ace::Overseer::Molecules
           status = @auth.status(lease_id: row["id"])
           refuse! unless result == :revoked && confirmed?(status)
           refuse! if record["lease"] == row["id"] && status.dig("cleanup", "result") != "revoked"
+        end
+        refuse! unless history.all? do |row|
+          row["principal"] == @principal && row["repos"] == @repos && confirmed?(row)
         end
         if execution || !record["lease"]
           idle_lifetime!(record)
@@ -277,6 +288,11 @@ module Ace::Overseer::Molecules
       read(@claim) if File.exist?(@claim)
     end
 
+    def matches_commission?(row, record)
+      row["commission"] == {"manager" => record["manager"], "revision" => record["revision"],
+        "role" => record["commission"]} && (!record["lease"] || record["lease"] == row["id"])
+    end
+
     def confirmed?(row)
       result = row.dig("cleanup", "result")
       proof = result == "not-issued" || (result == "revoked" && row.dig("cleanup", "evidence") == REQUIRED_EVIDENCE)
@@ -304,6 +320,7 @@ module Ace::Overseer::Molecules
 
     def verify!(record)
       lease = @auth.status(lease_id: record.fetch("lease"))
+      refuse! if @protected && !matches_commission?(lease, record)
       refuse! unless lease["live"] && lease["state"] == "issued" && !lease.key?("execution") &&
         lease.values_at("profile", "role", "task", "assignment", "principal", "repos") ==
           [@profile, "worker", record["task"], record["assignment"], @principal, @repos] &&
