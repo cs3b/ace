@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Require pinned caller admission before reading issuer requests. Allow an explicitly time-limited single-socket ACL for an isolated manager scope that cannot inherit a dedicated group.
 - Support opt-in systemd socket activation for protected Forgejo grants with kernel-authenticated live peers and bounded single-use connections.
 
 ### Fixed

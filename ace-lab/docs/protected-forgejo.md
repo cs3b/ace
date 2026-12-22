@@ -156,8 +156,10 @@ after a socket failure. No endpoint paths are configurable.
 Use Linux with SO_PEERPIDFD (6.5 or later, asm-generic socket ABI),
 cgroup v2 and the same PID namespace as systemd PID 1. Keep the socket
 and both parent directories canonical and root-controlled, with no group
-or public write on directories. Grant socket access only to the dedicated
-launcher group. Mode and group only limit connection attempts. Each
+or public write on directories. By default grant socket access only to
+a dedicated non-root launcher group and omit scope_admission. The
+temporary scope option below is the only exception. Mode and group
+limit connection attempts. Each
 connection must also match a live, pinned issuer or cleanup chain.
 Never bind this socket inside a model or worker sandbox.
 
@@ -202,13 +204,16 @@ ProtectSystem=strict
 ReadWritePaths=/var/lib/ace-lab/worker-issuer
 ```
 
-Enable and start the socket unit only after recovery succeeds. Each
+Start the socket unit only after recovery succeeds. Each
 connection starts one operation. There is no polling or self-wake.
 The client checks the endpoint and SO_PEERCRED for PID 1 and UID 0
 before writing. The owner checks the connecting UID and PID, obtains
 the connecting process's kernel pidfd directly from the accepted socket
-and verifies the live process chain before and after the operation and
-during arming. A dead connector cannot authorize a reused PID.
+and verifies the live process chain before reading a single request
+byte or opening the lease store or bearer. Admission checks the minimum
+status privilege. Every action is then authorized separately before
+and after execution and during arming. A dead connector cannot authorize
+a reused PID. A changed owner policy invalidates the operation.
 Use one JSON request per connection with a write half-close, at most
 4096 request bytes and 1 MiB of response data. The owner limits each
 transfer to three seconds. The client waits at most 60 seconds total.
@@ -224,6 +229,72 @@ unauthorized paths and a substitute listener cannot obtain credentials.
 Prove readiness failure, disconnect, clean retirement, crash and reboot
 recovery on the target. Stop the socket during rollback and preserve
 the independent deadline units through confirmed cleanup.
+
+### Temporary admission for a pinned foreground scope
+
+Use this opt-in only when the trusted foreground supervisor must retain
+its PID, NoNewPrivileges and ProtectSystem=strict and cannot inherit a
+dedicated group. Keep the system manager, root-only installed runtime,
+pidfd, immutable launch arguments and nondelegated cgroup requirements.
+Never add the runtime user to a global group or change Herdr privileges.
+
+A named-user ACL permits processes with that UID to **connect** and
+trigger a bounded service instance. It cannot grant an operation. A
+sibling fails admission even if it stays silent. Repeated connections
+can still deny service. Do not select this mode if kernel-level refusal
+of connect(2) is required. Before enabling, verify that every same-UID
+model, shell and worker is isolated from the host socket, manager IPC,
+real /proc, handoff files and launcher memory. A 0400 handoff alone
+does not protect a credential from an unconfined same-UID process.
+If any untrusted host process shares the UID, hold delegation.
+
+1. With dispatch held, verify the live supervisor PID, launch, boot ID
+   and start ticks after Herdr registration. Pin its exact
+   /system.slice/ace-manager-*.scope. Keep the service template above.
+   Start the socket only for this scope, without enabling it at boot.
+   Use SocketGroup=root and SocketMode=0600 for initial creation.
+   Bind its lifetime to the exact scope with BindsTo and After in
+   [Unit]. Keep RemoveOnStop=yes and MaxConnections=16. Set Backlog=16,
+   TriggerLimitIntervalSec=30s and TriggerLimitBurst=64 in [Socket].
+   Monitor rate-limit trips and keep dispatch held on any failed unit.
+2. In root-private owner.json keep the same systemd-socket-v1 transport
+   and add exactly this nested object, replacing every synthetic value.
+   Read the scope directory inode and the socket device and inode in
+   decimal after creation. Use absolute UTC Unix seconds and absolute
+   Linux CLOCK_BOOTTIME seconds on this boot. Both deadlines must leave
+   more than the entire requested TTL plus 60 seconds at issuance.
+   Status and retirement require both clocks to remain inside the grant.
+
+```json
+{
+  "scope_admission": {
+    "cgroup_inode": 12345,
+    "socket_device": 25,
+    "socket_inode": 67890,
+    "expires_at": 1800000000,
+    "expires_boottime": 1234567
+  }
+}
+```
+
+3. Before granting access, arm and verify independent root-owned
+   one-shot stops for the socket by the earlier deadline, accounting
+   for suspend and wall clock changes. Scope exit must also stop the
+   socket. These stops only remove access. They never wake an agent.
+   If a reliable stop cannot be armed, leave the socket inaccessible.
+4. Only on /run/ace-lab/worker-issuer.sock install the access ACL
+   `u::rw-,u:<numeric launcher UID>:rw-,g::---,m::rw-,o::---`.
+   Confirm root:root, 0660, single link and the exact numeric ACL using
+   /usr/bin/getfacl -cpn. The issuer rechecks that ACL, the pinned
+   inodes, manager and clocks. Verify that an idle same-UID sibling
+   receives immediate refusal and that intake cannot issue. Exercise
+   a disposable delegate, report retirement and both expiry paths.
+5. On expiry, rollback, restart or rebind stop the socket, verify the
+   ACL-bearing inode is gone and drain old service instances before
+   replacing policy. Never reuse the previous grant. Preserve all
+   independent lease cleanup units. When the scope or manager dies,
+   socket-based cleanup also closes. Use independent recovery and
+   reconcile native retirement before activating a successor.
 
 ## Independent revocation for both transports
 
