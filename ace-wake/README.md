@@ -111,6 +111,13 @@ historical entries remain history. Core algorithms live in libexec/ace-watch,
 not in the projected adapter. ACE_WATCH_EXECUTABLE is an explicit executable
 selector for controlled integrations/tests; there is no source-checkout fallback.
 
+Installed managers pass the exact first prompt in ACE_OVERSEER_FIRST_PROMPT.
+Pi binds the target busy and starts observation immediately. Eyes and
+subscription delivery wait for Pi to consume that prompt and settle with
+a successful assistant response. An abort, an error, or an unrelated turn
+leaves delivery closed. Pending revisions and hourly limits carry forward.
+Ordinary Pi sessions have no first-prompt requirement.
+
 ace-handbook sync --provider pi and the existing ace-lab installer still
 project the adapter from this gem. The host must install the new pinned gem
 closure, expose ace-watch and project the matching adapter before restarting

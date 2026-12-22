@@ -308,15 +308,16 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
     }
     case "delivery":
       switch (args[1]) {
+        case "busy":
         case "ready":
           arity(2);
           if (o.pid && !request.process) throw new Error("Delivery owner process is not live");
           if (request.process && JSON.stringify(target.process) !== JSON.stringify(request.process)) {
             eyes.presented.clear();
           }
-          target.ready = true; target.queueReady = true; target.process = request.process ?? target.process; persist(); break;
+          target.ready = target.queueReady = args[1] === "ready";
+          target.process = request.process ?? target.process; persist(); break;
         case "active": arity(2); target.ready = false; target.queueReady = true; persist(); break;
-        case "busy": arity(2); target.ready = false; target.queueReady = false; persist(); break;
         case "suspend": arity(2); target.suspended = true; persist(); break;
         case "uncertain": arity(2); target.status = "uncertain"; persist(); break;
         case "confirm":
@@ -326,6 +327,7 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
         case "reject":
           arity(3); if (target.attempt?.id !== args[2]) throw new Error("Rejection does not match the outstanding attempt");
           releaseAttempt(); persist(); break;
+        case "settle-busy":
         case "receipt":
         case "settle": {
           const receipts = args.slice(2);
@@ -342,6 +344,9 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
             // bounded, successful presentations for late replays in either order.
             target.terminal = Object.fromEntries([...pairs(target.terminal).filter(([, expires]) => expires > now()),
               ...receipts.map(receipt => [receipt, now() + 3600000])].slice(-32));
+          }
+          if (args[1] === "settle-busy") {
+            target.ready = target.queueReady = target.suspended = false; persist(); break;
           }
           target.ready = true; target.queueReady = true; target.suspended = false;
           // No settlement can turn an unconfirmed submission into acceptance.

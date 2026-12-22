@@ -19,7 +19,7 @@ module Ace
           eyes start --config PATH | observe [--scheduled] | status [FILTER]
           eyes process-reports | ack ID --revision TOKEN | deadline NAME REVISION EPOCH_MS
           eyes cancel NAME | resume --quota-verified | retire
-          delivery ready [--pid PID] | active | busy | suspend | settle [PI_RECEIPT ...] | confirm ID | reject ID | uncertain | detach
+          delivery ready [--pid PID] | active | busy [--pid PID] | suspend | settle [PI_RECEIPT ...] | settle-busy [PI_RECEIPT ...] | confirm ID | reject ID | uncertain | detach
           delivery drain | quota --message TEXT | receipt PI_RECEIPT ...
           state import (legacy wake snapshot on stdin, only into an empty actor)
         Options: --actor NAME (default self), --target NAME (default terminal), --json,

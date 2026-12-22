@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { EventEmitter } from "node:events";
@@ -5,7 +6,7 @@ import { PassThrough } from "node:stream";
 import adapter from "../handbook/extensions/ace-wake/index.js";
 import { fixture,event } from "./command-fixture.mjs";
 
-async function host(t) {
+async function host(t, env = {}, prepare) {
   const f=fixture();f.actor="pi-session1";t.after(f.close);
   const handlers=new Map(),commands=new Map(),tools=new Map(),entries=[],calls=[],sends=[],notes=[],statuses=[];
   const h={f,commands,tools,entries,calls,sends,notes,statuses,idle:true,pending:false,children:[]};
@@ -18,8 +19,11 @@ async function host(t) {
     sendUserMessage:(text,options)=>{sends.push({text,options});return h.reject?false:undefined;}};
   h.emit=(name,event={})=>handlers.get(name)?.(event,ctx);
   h.flush=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
-  adapter(pi,{env:{},runCLI:async(argv,{input})=>{
-    calls.push([...argv]);const options={};const args=[];
+  await prepare?.(f, env);
+  adapter(pi,{env,runCLI:async(argv,{input})=>{
+    calls.push([...argv]);
+    if (h.refuseSettlement && argv.includes("settle-busy")) throw new Error("settlement refused");
+    const options={};const args=[];
     for(let i=0;i<argv.length;i++){
       const arg=argv[i];
       if(["--actor","--target","--pid","--config","--message","--command-string"].includes(arg))options[arg.slice(2).replaceAll("-","_")]=argv[++i];
@@ -328,5 +332,99 @@ it("a refused or uncertain Eyes send cannot suppress terminal recovery",async t=
     await h.frame(await h.f.call(["eyes","observe"],h.target));
     assert.equal((await h.emit("input",{source:"interactive",text:first.wire})).action,"transform");
     assert.deepEqual(h.f.state.eyes.acknowledged,{});
+  }
+});
+
+const firstPrompt = "Begin your first turn now.\nObserve before dispatch.";
+it("a managed startup observes pending work without racing Herdr or spending wake allowance", async t => {
+  const h = await host(t, {ACE_OVERSEER_FIRST_PROMPT:firstPrompt}, async (f, env) => {
+    fs.mkdirSync(f.cwd + "/.ace-local/overseer", {recursive:true});
+    env.ACE_OVERSEER_EYES_CONFIG = f.cwd + "/.ace-local/overseer/eyes.json";
+    fs.writeFileSync(env.ACE_OVERSEER_EYES_CONFIG, JSON.stringify({recipient:f.actor}));
+    f.events = [event()];
+    await f.start();
+    await f.confirm(await f.call(["eyes","observe"]));
+    f.events = [];
+  });
+  const {f,target} = h;
+  const assertHeld = async () => {
+    const owner = f.state.targets[target.target];
+    assert.equal(owner.ready, false);
+    assert.equal(owner.queueReady, false);
+    assert.equal((await f.call(["delivery","drain"],target)).events.length, 0);
+    assert.equal((await f.call(["eyes","observe"],target)).events.length, 0);
+    assert.equal(f.state.eyes.window.wakes, 1);
+    assert.equal(h.sends.length, 0);
+  };
+  assert.equal(h.entries[0].data.process.pid, process.pid);
+  assert.equal(f.observations, 3);
+  assert.equal(Object.keys(f.state.eyes.pending).length, 1);
+  await assertHeld();
+  await h.emit("input",{source:"interactive",text:firstPrompt});
+  await h.emit("agent_start");
+  await f.call(["loop","add","timer"],{...target,interval:1,message:"tick"});
+  f.clock += 1000;
+  assert.equal((await f.call(["loop","tick","timer"],target)).events.length, 0);
+  await h.emit("session_before_compact",{reason:"manual"});
+  await h.emit("session_compact_failed");
+  await h.emit("agent_settled");
+  await assertHeld();
+  h.refuseSettlement = true;
+  await assert.rejects(terminalTurn(h,firstPrompt), /settlement refused/);
+  h.refuseSettlement = false;
+  await terminalTurn(h,firstPrompt,"stop",true);
+  await terminalTurn(h,firstPrompt,"error");
+  await terminalTurn(h,firstPrompt + " extra");
+  await assertHeld();
+  assert.ok(!h.calls.some(argv => argv.includes("ready") || argv.includes("active") || argv.includes("settle")));
+  await h.emit("agent_start");
+  await h.emit("message_start",{message:{role:"user",content:firstPrompt}});
+  await h.emit("message_end",{message:{role:"assistant",stopReason:"stop"}});
+  await assertHeld();
+  await h.emit("agent_settled",{aborted:false});
+  const wake = await f.call(["eyes","observe"],target);
+  await h.frame(wake);
+  assert.equal(h.sends.length, 1);
+  await terminalTurn(h,h.sends[0].text);
+  assert.equal((await f.call(["eyes","observe"],target)).events.length, 0);
+  assert.equal((await f.call(["delivery","drain"],target)).events.length, 1);
+  assert.deepEqual(f.state.eyes.acknowledged, {});
+});
+
+it("direct receipts remain deduplicated across a managed startup", async t => {
+  const h = await host(t,{ACE_OVERSEER_FIRST_PROMPT:firstPrompt});
+  const direct = report();
+  await h.f.start();
+  await terminalTurn(h,direct.wire);
+  assert.equal(h.f.state.targets[h.target.target].ready,false);
+  await terminalTurn(h,firstPrompt);
+  h.f.events = [direct.row];
+  assert.equal((await h.f.call(["eyes","observe"],h.target)).events.length,0);
+  h.f.events = [report("c").row];
+  assert.equal((await h.f.call(["eyes","observe"],h.target)).events.length,1);
+});
+
+it("a queued follow-up cannot erase or manufacture first-prompt success before common settlement", async t => {
+  for (const [first, reason, aborted, ready] of [
+    [firstPrompt, "stop", false, true],
+    [firstPrompt, "stop", true, false],
+    [firstPrompt, "error", false, false],
+    [firstPrompt, "toolUse", false, false],
+    ["unrelated", "stop", false, false],
+  ]) {
+    const h = await host(t, {ACE_OVERSEER_FIRST_PROMPT:firstPrompt});
+    const delivery = () => h.f.state.targets[h.target.target];
+    const check = expected => assert.deepEqual([delivery().ready, delivery().queueReady], [expected, expected]);
+    for (const [content, stopReason] of [[first, reason], ["urgent update", "stop"]]) {
+      await h.emit("agent_start");
+      await h.emit("message_start", {message:{role:"user", content}});
+      await h.emit("message_end", {message:{role:"assistant", stopReason}});
+      check(false);
+    }
+    await h.emit("agent_settled", {aborted});
+    check(ready);
+    await terminalTurn(h, "another turn");
+    check(ready);
+    assert.equal(h.sends.length, 0);
   }
 });
