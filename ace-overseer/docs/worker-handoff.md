@@ -109,6 +109,9 @@ lease the launcher records the exact manager, authorization, project
 task, assignment, role, issuer and checkout. It creates a separate Git
 common directory with one linked entry, the commissioned branch,
 the canonical origin and a private index from the canonical commit.
+Fresh checkouts use the approved fork account for Git author and committer
+defaults, for example `lab-builder <lab-builder@lab.invalid>`. This public
+attribution grants no authority. Existing assignment metadata is preserved.
 Host Git never imports the sandbox's config, refs or hooks. Recovery
 uses the same assignment's metadata. Transfer work through the fork.
 

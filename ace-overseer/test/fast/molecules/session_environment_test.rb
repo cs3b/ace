@@ -45,6 +45,12 @@ class SessionEnvironmentTest < AceOverseerTestCase
   end
 
   def prepare_managed(role)
+    @bundle = File.join(@root, "bundle")
+    @gems = File.join(@bundle, "ruby", RbConfig::CONFIG.fetch("ruby_version"))
+    FileUtils.mkdir_p(@gems)
+    @document["gemset"]["gem_home"] = @gems
+    File.write(File.join(@bundle, "Gemfile"), "source 'https://example.invalid'\n")
+    File.write(File.join(@bundle, "Gemfile.lock"), "GEM\n  remote: https://example.invalid/\n  specs:\n\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n")
     @project = File.join(@root, "project")
     @work = File.join(@project, ".ace-wt/task")
     @git = File.join(@root, "task", "git")
@@ -159,6 +165,69 @@ class SessionEnvironmentTest < AceOverseerTestCase
           end
         end
       end
+    end
+  end
+
+  def test_worker_uses_only_read_only_installed_bundle_inputs
+    prepare_managed("worker")
+    FileUtils.mkdir_p(File.join(@bundle, ".bundle"))
+    File.write(File.join(@bundle, ".bundle/config"), "private")
+    File.write(File.join(@work, "Gemfile"), "abort 'project bundle evaluated' unless ENV['DEVELOPMENT']\nsource 'https://example.invalid'\n")
+    FileUtils.mkdir_p(File.join(@work, ".bundle"))
+    File.write(File.join(@work, ".bundle/config"), 'BUNDLE_RETRY: "7"')
+    FileUtils.mkdir_p(File.join(@gems, "bin"))
+    bundler = Gem.loaded_specs.fetch("bundler")
+    FileUtils.mkdir_p(File.join(@gems, "specifications"))
+    FileUtils.mkdir_p(File.join(@gems, "gems"))
+    FileUtils.cp_r(bundler.full_gem_path, File.join(@gems, "gems", bundler.full_name))
+    File.write(File.join(@gems, "specifications", "#{bundler.full_name}.gemspec"), bundler.to_ruby)
+    File.write(File.join(@gems, "bin/ace-probe"), <<~'RUBY', perm: 0o755)
+      #!/usr/bin/ruby
+      ENV["BUNDLE_GEMFILE"] ||= File.expand_path("../../../Gemfile", __dir__)
+      require "bundler/setup"
+      abort unless Bundler.frozen_bundle? && Bundler.default_gemfile.to_s == ENV.fetch("BUNDLE_GEMFILE")
+    RUBY
+    probe = File.join(@work, "probe.mjs")
+    File.write(probe, <<~JS, perm: 0o700)
+      import fs from 'node:fs'
+      import assert from 'node:assert/strict'
+      import {execFileSync} from 'node:child_process'
+      const file = #{@bundle.inspect} + '/Gemfile'
+      assert.equal(process.env.BUNDLE_GEMFILE,undefined)
+      assert.equal(fs.readFileSync(#{@bundle.inspect}+'/.bundle/config','utf8').includes('private'),false)
+      for (const name of [file,file+'.lock']) assert.throws(()=>fs.appendFileSync(name,'x'),{code:'EROFS'})
+      execFileSync('ace-probe')
+      execFileSync('/usr/bin/ruby',['-rbundler/setup','-e',
+        'abort unless Bundler.default_gemfile.to_s == File.expand_path("Gemfile") && !Bundler.frozen_bundle? && Bundler.settings[:retry] == 7'],
+        {env:{...process.env,DEVELOPMENT:'1'}})
+    JS
+    @document["session_runtime"]["pi"] = probe
+    environment.with_environment(root: @work, assignment: "task", role: "worker") do |file, directory, args|
+      @directories << directory
+      env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane")
+      out, status = Open3.capture2e(env, "pi", *args, chdir: @work, unsetenv_others: true)
+      assert status.success?, out
+    end
+  end
+
+  def test_missing_or_linked_installed_inputs_refuse_before_executor_start
+    prepare_managed("worker")
+    probe = File.join(@work, "probe.mjs")
+    File.write(probe, "process.exit(0)", perm: 0o700)
+    @document["session_runtime"]["pi"] = probe
+    lock = File.join(@bundle, "Gemfile.lock")
+    File.unlink(lock)
+    %i[missing symlink hardlink].each do |kind|
+      File.symlink(@auth, lock) if kind == :symlink
+      File.link(probe, lock) if kind == :hardlink
+      environment.with_environment(root: @work, assignment: "task", role: "worker") do |file, directory, args|
+        @directories << directory
+        env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane")
+        out, status = Open3.capture2e(env, "pi", *args, chdir: @work, unsetenv_others: true)
+        refute status.success?, kind.to_s
+        assert_includes out, "Managed session isolation unavailable"
+      end
+      File.unlink(lock) if File.exist?(lock)
     end
   end
 

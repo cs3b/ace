@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Mount the frozen operational bundle for isolated executors while keeping development bundles independent. Initialize fresh worker checkouts with the public bot identity.
 - Preserve the protected manager command line when publishing the Pi foreground name after Herdr registration. Worker delegation and report cleanup retain their exact launcher checks.
 - The isolated manager relay forwards bounded Eyes digests and supports exact receipt lookup and settlement while preserving its target checks.
 - Require the protected Forgejo issuer for installed worker handoff. Bind issuance to the active manager commission and refuse legacy administrator profiles.

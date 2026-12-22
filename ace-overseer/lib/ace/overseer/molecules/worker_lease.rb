@@ -346,7 +346,8 @@ module Ace::Overseer::Molecules
         Dir.mktmpdir(".worker-", @dir) do |tmp|
           staging = File.join(tmp, "assignment")
           Dir.mkdir(staging, 0o700)
-          checkout.prepare(File.join(staging, "git"), scope.fetch("checkout"), "#{scope['origin']}/#{scope['repo']}.git")
+          checkout.prepare(File.join(staging, "git"), scope.fetch("checkout"),
+            "#{scope['origin']}/#{scope['repo']}.git", account: scope.fetch("account"))
           write(File.join(staging, "owner.json"), identity)
           File.rename(staging, dir)
         end

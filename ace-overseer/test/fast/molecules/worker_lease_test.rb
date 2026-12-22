@@ -210,6 +210,31 @@ class WorkerLeaseTest < AceOverseerTestCase
     end
   end
 
+  def test_fresh_checkout_gets_only_the_public_bot_identity
+    first = work("123")
+    git("config", "user.name", "unrelated")
+    Auth::Providers.stub(:resolve, @issuer) do
+      worker.activate!(*first)
+      git_dir = File.join(slot.fetch("git"), "worktrees", File.basename(first.last))
+      %w[GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT].each do |var|
+        out, status = Open3.capture2e(Ace::Overseer::Molecules::WorkerCheckout::ENVIRONMENT,
+          "/usr/bin/git", "--git-dir", git_dir, "--work-tree", first.last, "var", var, unsetenv_others: true)
+        assert status.success?, out
+        assert_match(/\Abuilder <builder@lab\.invalid> /, out)
+      end
+    end
+  end
+
+  def test_checkout_refuses_malformed_git_identity_before_creation
+    _, _, path = work("124")
+    checkout = Ace::Overseer::Molecules::WorkerCheckout.new(root: @root, worktree: path)
+    destination = File.join(@base, "checkout")
+    ["--system", "builder\nother", "a<b>", nil].each do |account|
+      assert_raises(Ace::Overseer::Error) { checkout.prepare(destination, checkout.identity, "unused", account: account) }
+      refute File.exist?(destination)
+    end
+  end
+
   def test_atomic_handoff_reuse_and_verified_recycling
     first = work("111")
     second = work("222", "bootstrap-worker")
