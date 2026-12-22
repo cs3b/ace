@@ -32,6 +32,13 @@ arguments after isolated.mjs. The launcher must run /usr/bin/node
 with the canonical isolated.mjs next to manager-operation.rb. Keep
 each process command line within 8192 bytes including NUL separators.
 
+After Herdr acknowledges the reserved session, a worker-lease manager
+publishes the Linux foreground name pi through /proc/thread-self/comm.
+Verify that Herdr sees pi on the pinned PID and that /proc/PID/cmdline
+still matches every initial argument. A renamed or zero-padded command
+line is refused. No title can substitute for the original launcher
+identity. Recheck both the delegate and report chains after readiness.
+
 Only the report endpoint of this exact installed chain may inspect
 and retire leases through Eyes. Check the effective /proc command lines
 after binstub and shebang expansion. The optional --present belongs

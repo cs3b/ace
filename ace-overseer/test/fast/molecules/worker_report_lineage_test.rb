@@ -8,7 +8,6 @@ class WorkerReportLineageTest < AceOverseerTestCase
   Auth = Ace::Lab::Auth
   Protected = Auth::ProtectedForgejo
   ROOT = File.expand_path("../../../..", __dir__)
-  TARGET = "pi:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
   ACTOR = "overseer"
 
   # Run the actual manager argument filter, watch CLI and command.js with
@@ -16,6 +15,7 @@ class WorkerReportLineageTest < AceOverseerTestCase
   def capture_chain(dir)
     bin = File.join(dir, "bin")
     Dir.mkdir(bin)
+    Dir.mkdir(File.join(dir, "sessions"), 0o700)
     File.write(File.join(dir, "eyes.json"), JSON.generate("recipient" => ACTOR, "scope" => "all"))
     File.write(File.join(bin, "ace-watch"), <<~RUBY_CODE, perm: 0o700)
       #!/usr/bin/env /usr/bin/ruby
@@ -43,19 +43,50 @@ class WorkerReportLineageTest < AceOverseerTestCase
       end
     RUBY_CODE
     script = File.join(dir, "isolated.mjs")
-    File.write(script, <<~JS)
-      import {wakeCommand} from #{File.join(ROOT, "ace-overseer/libexec/manager.mjs").to_json}
-      import {spawnSync} from "node:child_process"
+    # Keep the actual startup report handler. Substitute only the outer
+    # entrypoint, Pi and Herdr peers, so no real session or IPC is needed.
+    libexec = File.join(ROOT, "ace-overseer/libexec")
+    launcher = File.read(File.join(libexec, "isolated.mjs"))
+    assert_includes launcher, "report(client,expected,Boolean(policy.worker_lease))"
+    source = launcher.split("process.on('uncaughtException'", 2).first.gsub("from './", "from '#{libexec}/")
+    File.write(script, source + <<~JS)
+      import {wakeCommand} from #{File.join(libexec, "manager.mjs").to_json}
+      import {EventEmitter} from "node:events"
+      import assert from "node:assert/strict"
+      const original = fs.readFileSync('/proc/self/cmdline')
+      const file = reserveSession(process.cwd())
+      class Peer extends EventEmitter {
+        setTimeout() {}
+        pause() {}
+        destroy() {}
+      }
+      net.connect = () => {
+        const peer = new Peer()
+        peer.write = input => queueMicrotask(() => peer.emit('data',
+          JSON.stringify({id:JSON.parse(input).id,result:true})+'\\n'))
+        return peer
+      }
+      const client = new Peer()
+      const answer = new Promise(resolve => client.end = resolve)
+      report(client,file,true)
+      client.emit('data',JSON.stringify({method:'pane.report_agent_session',id:'herdr:pi:test',
+        params:{pane_id:'test',agent:'pi',source:'herdr:pi',seq:1,
+          session_start_source:'startup',agent_session_path:file}})+'\\n')
+      assert.notEqual(fs.readFileSync('/proc/self/comm','utf8'),'pi\\n')
+      assert.equal(JSON.parse(await answer).result,true)
+      assert.equal(fs.readFileSync('/proc/self/comm','utf8'),'pi\\n')
+      assert.deepEqual(fs.readFileSync('/proc/self/cmdline'),original)
+      const target = 'pi:'+path.basename(file).slice(-42,-6)
       const eyes = process.cwd()+'/eyes.json'
       for (const args of [['start','--config',eyes],['observe'],['process-reports']]) {
-        const input = ['--actor','#{ACTOR}','--target','#{TARGET}','--json',
+        const input = ['--actor','#{ACTOR}','--target',target,'--json',
           ...(args[0]==='start' ? [] : ['--present']),'eyes',...args]
-        const command = wakeCommand(input,'#{ACTOR}',eyes,'#{TARGET}')
+        const command = wakeCommand(input,'#{ACTOR}',eyes,target)
         const r = spawnSync(process.cwd()+'/bin/ace-watch',command.argv,{encoding:'utf8'})
         if (r.status!==0) throw new Error(r.stderr || r.stdout)
       }
     JS
-    env = {"HOME" => dir, "PATH" => "#{bin}:/usr/bin:/bin", "LANG" => "C.UTF-8",
+    env = {"HOME" => dir, "PI_CODING_AGENT_DIR" => dir, "HERDR_PANE_ID" => "test", "PATH" => "#{bin}:/usr/bin:/bin", "LANG" => "C.UTF-8",
       "RUBYLIB" => %w[ace-lab ace-runtime].map { |gem| File.join(ROOT, gem, "lib") }.join(":")}
     _, error, status = Open3.capture3(env, "/usr/bin/node", script, "--model", "zai/glm-5.4",
       unsetenv_others: true, chdir: dir)
@@ -69,9 +100,10 @@ class WorkerReportLineageTest < AceOverseerTestCase
     Dir.mktmpdir do |dir|
       rows = capture_chain(dir)
       report, command, watch, manager = rows
+      session = JSON.parse(File.read(File.join(dir, "session.json"))).fetch("file")
       policy = {"manager_pid" => manager[:pid], "manager_start" => manager[:start],
         "operation" => File.join(dir, "manager-operation.rb"), "manager_args" => %w[--model zai/glm-5.4],
-        "watch" => File.join(dir, "bin/ace-watch"), "recipient" => ACTOR, "watch_target" => TARGET,
+        "watch" => File.join(dir, "bin/ace-watch"), "recipient" => ACTOR, "watch_target" => "pi:#{File.basename(session)[-42, 36]}",
         "watch_command" => File.join(ROOT, "ace-wake/libexec/ace-watch/command.js")}
       caller = Protected::Caller.new(policy)
       group = manager.fetch(:group)
@@ -82,6 +114,14 @@ class WorkerReportLineageTest < AceOverseerTestCase
           assert verify.call("status")
           assert verify.call("revoke")
           assert_raises(Auth::Refusal) { verify.call("issue") }
+          operation = report.merge(parent: manager[:pid], argv: ["/usr/bin/ruby", policy.fetch("operation")])
+          delegate = -> { caller.send(:verify_launcher!, operation, "issue", group, Process.uid) }
+          assert delegate.call
+          initial = manager.fetch(:argv)
+          manager[:argv] = ["pi"] + Array.new(initial.join("\0").bytesize - 2, "")
+          assert_raises(Auth::Refusal) { delegate.call }
+          assert_raises(Auth::Refusal) { verify.call("revoke") }
+          manager[:argv] = initial
           rows.each do |row|
             %i[group uid executable parent].each do |field|
               next if row == manager && field == :parent
@@ -107,6 +147,7 @@ class WorkerReportLineageTest < AceOverseerTestCase
           assert_raises(Auth::Refusal) { verify.call("status") }
           command[:parent] = watch[:pid]
           manager[:start] += 1
+          assert_raises(Auth::Refusal) { delegate.call }
           assert_raises(Auth::Refusal) { verify.call("revoke") }
         end
       end
