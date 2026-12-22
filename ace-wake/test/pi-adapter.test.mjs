@@ -403,3 +403,28 @@ it("direct receipts remain deduplicated across a managed startup", async t => {
   h.f.events = [report("c").row];
   assert.equal((await h.f.call(["eyes","observe"],h.target)).events.length,1);
 });
+
+it("a queued follow-up cannot erase or manufacture first-prompt success before common settlement", async t => {
+  for (const [first, reason, aborted, ready] of [
+    [firstPrompt, "stop", false, true],
+    [firstPrompt, "stop", true, false],
+    [firstPrompt, "error", false, false],
+    [firstPrompt, "toolUse", false, false],
+    ["unrelated", "stop", false, false],
+  ]) {
+    const h = await host(t, {ACE_OVERSEER_FIRST_PROMPT:firstPrompt});
+    const delivery = () => h.f.state.targets[h.target.target];
+    const check = expected => assert.deepEqual([delivery().ready, delivery().queueReady], [expected, expected]);
+    for (const [content, stopReason] of [[first, reason], ["urgent update", "stop"]]) {
+      await h.emit("agent_start");
+      await h.emit("message_start", {message:{role:"user", content}});
+      await h.emit("message_end", {message:{role:"assistant", stopReason}});
+      check(false);
+    }
+    await h.emit("agent_settled", {aborted});
+    check(ready);
+    await terminalTurn(h, "another turn");
+    check(ready);
+    assert.equal(h.sends.length, 0);
+  }
+});

@@ -198,8 +198,8 @@ export default function (pi, ports = {}) {
   pi.on("agent_settled", async event => {
     const scope = current; if (!scope) return;
     const claims = scope.consumed;
-    const initialized = scope.starting && scope.promptConsumed && scope.completed && !event.aborted;
-    scope.promptConsumed = false;
+    const initialized = scope.starting && scope.promptSucceeded && scope.completed && !event.aborted;
+    scope.promptConsumed = scope.promptSucceeded = false;
     const receipts = scope.completed && !event.aborted ? claims
       .filter(claim => scope.claims.get(claim.receipt) === claim).slice(-32).map(claim => claim.receipt) : [];
     scope.terminalInputs.forEach(row => row.claim.close(false));
@@ -259,7 +259,12 @@ export default function (pi, ports = {}) {
     scope.lastReadiness = undefined; await readiness(scope);
   });
   pi.on("message_end", async event => {
-    if (current && event.message?.role === "assistant") current.completed = event.message.stopReason === "stop";
+    if (current && event.message?.role === "assistant") {
+      current.completed = event.message.stopReason === "stop";
+      // Pi drains queued turns before a shared agent_settled. Remember the
+      // exact prompt's own successful response across later user messages.
+      if (current.promptConsumed && current.completed) current.promptSucceeded = true;
+    }
     if (current && event.message?.role === "assistant" && event.message.stopReason === "error")
       await invoke(current, ["delivery", "quota", "--message", String(event.message.errorMessage ?? "")]);
   });
