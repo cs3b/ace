@@ -27,8 +27,32 @@ Keep Herdr and untrusted panes outside this service. A child inheriting
 the unit cannot use this permission through its own descendants.
 Pin the boot ID and supervisor PID plus /proc/PID/stat start ticks
 (field 22) independently before enabling delegation. Recheck startup
-identity after every restart. The installed ace-watch child may inspect
-and retire leases. For separate cancellation, optionally pin a trusted
+identity after every restart. Pin manager_args to the exact approved
+arguments after isolated.mjs. The launcher must run /usr/bin/node
+with the canonical isolated.mjs next to manager-operation.rb. Keep
+each process command line within 8192 bytes including NUL separators.
+
+Only the report endpoint of this exact installed chain may inspect
+and retire leases through Eyes. Check the effective /proc command lines
+after binstub and shebang expansion. The optional --present belongs
+immediately after --json. Require the watch target from the reserved
+Pi session, the manager recipient from the protected policy, and scope
+all. A default self/current observation does not meet this contract.
+
+```text
+/usr/bin/node <overseer-libexec>/isolated.mjs <manager_args...>
+  /usr/bin/ruby <gem_home>/bin/ace-watch --actor <recipient> --target <watch_target> --json [--present] eyes process-reports
+    node <watch_command>
+      /usr/bin/ruby <gem_home>/bin/ace-overseer process-reports --json --owner <recipient> --scope all
+```
+
+The node executable must resolve to /usr/bin/node at both levels.
+Use the absolute command.js from the pinned ace-wake gem. Check both
+Ruby binstubs resolve argv[0] to /usr/bin/ruby, including when the
+shebang uses /usr/bin/env. The direct watch process, command helper
+and any additional descendant have no issuer permission.
+
+For separate cancellation, optionally pin a trusted
 direct parent of manager-intake.rb in the same unit via cleanup_parent
 with integer pid and start, and canonical absolute executable path.
 That child can inspect and retire only.
@@ -52,7 +76,11 @@ installed paths and active owner-authorized operation before activation.
   "boot": "boot-id", "manager_pid": 1234, "manager_start": 5678,
   "cgroup": "/system.slice/ace-manager-project.service",
   "operation": "/opt/installed/overseer/libexec/manager-operation.rb",
+  "manager_args": ["--model", "zai/glm-5.4", "--thinking", "medium", "--append-system-prompt", "/opt/installed/guide.md"],
   "watch": "/opt/installed/bin/ace-watch",
+  "watch_command": "/opt/installed/gems/ace-wake-0.6.0/libexec/ace-watch/command.js",
+  "recipient": "overseer",
+  "watch_target": "pi:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
   "commissions": [{
     "manager": "abc.t.123", "task": "abc.t.456", "role": "worker",
     "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -161,6 +189,9 @@ RestartSec=2
   same-UID sibling, wrong parent, stale start ticks, unauthorized task,
   alternate scope, missing recovery service and failed readiness cannot
   issue. Exercise the exact manager launch, watch and cancellation paths.
+  Run report processing through the installed wrappers. Verify cleanup
+  works, issuance fails and the executor has a native retirement receipt.
+  Confirm altered owner, scope, Pi target and launcher arguments fail.
 * Restrict the dedicated builder to canonical read and fork write.
   Verify the HTTPS admin token API supports creation (201), exact
   write:repository scope and repository readback, integer IDs and an

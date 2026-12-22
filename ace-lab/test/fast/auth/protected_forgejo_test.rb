@@ -176,17 +176,22 @@ class ProtectedForgejoTest < Minitest::Test
 
   def test_pinned_launcher_checks_group_parent_and_executable
     caller = Protected::Caller.new(@policy.merge("manager_pid" => 999, "manager_start" => 101,
-      "operation" => "/trusted/manager-operation.rb", "watch" => "/trusted/ace-watch"))
+      "operation" => "/trusted/manager-operation.rb", "watch" => "/trusted/bin/ace-watch", "manager_args" => [],
+      "recipient" => "runner", "watch_target" => "pi:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "watch_command" => "/trusted/libexec/ace-watch/command.js"))
     peer = {uid: 456, group: "/unit", executable: "/usr/bin/ruby", parent: 999,
       argv: ["/usr/bin/ruby", "/trusted/manager-operation.rb"]}
-    parent = {uid: 456, pid: 999, start: 101, executable: "/usr/bin/node", group: "/unit"}
+    parent = {uid: 456, pid: 999, start: 101, executable: "/usr/bin/node", group: "/unit", argv: ["/usr/bin/node", "/trusted/isolated.mjs"]}
     Protected::Host.stub(:trusted!, true) do
       caller.stub(:process, parent) do
         assert caller.send(:verify_launcher!, peer, "issue", "/unit", 456)
         assert_raises(Auth::Refusal) { caller.send(:verify_launcher!, peer.merge(group: "/sibling"), "issue", "/unit", 456) }
-        watch = peer.merge(argv: ["/usr/bin/ruby", "/trusted/ace-watch"])
+        watch = peer.merge(argv: ["/usr/bin/ruby", "/trusted/bin/ace-watch"])
         assert_raises(Auth::Refusal) { caller.send(:verify_launcher!, watch, "issue", "/unit", 456) }
-        assert caller.send(:verify_launcher!, watch, "revoke", "/unit", 456)
+        assert_raises(Auth::Refusal) { caller.send(:verify_launcher!, watch, "revoke", "/unit", 456) }
+        parent[:argv] << "--different"
+        assert_raises(Auth::Refusal) { caller.send(:verify_launcher!, peer, "issue", "/unit", 456) }
+        parent[:argv].pop
         parent[:start] += 1
         assert_raises(Auth::Refusal) { caller.send(:verify_launcher!, peer, "issue", "/unit", 456) }
       end

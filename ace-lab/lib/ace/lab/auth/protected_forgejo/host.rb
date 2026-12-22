@@ -40,7 +40,7 @@ module Ace::Lab::Auth::ProtectedForgejo
       script = @policy.fetch("operation")
       Host.trusted!(script, :file)
       raise Ace::Lab::Auth::Refusal unless File.basename(script) == "manager-operation.rb" &&
-        peer[:group] == group && peer[:executable] == "/usr/bin/ruby"
+        peer[:uid] == uid && peer[:group] == group && peer[:executable] == "/usr/bin/ruby"
       manager = process(peer[:parent])
       raise Ace::Lab::Auth::Refusal unless manager[:uid] == uid && manager[:group] == group
       if peer[:argv] == ["/usr/bin/ruby", File.join(File.dirname(script), "manager-intake.rb")]
@@ -51,27 +51,53 @@ module Ace::Lab::Auth::ProtectedForgejo
         Host.trusted!(manager[:executable], :file)
         return true
       end
-      raise Ace::Lab::Auth::Refusal unless
-        manager[:pid] == @policy.fetch("manager_pid") && manager[:start] == @policy.fetch("manager_start") &&
-        manager[:executable] == "/usr/bin/node"
-      # ace-watch may consult and retire an existing execution on report
-      # processing. Only the exact delegate operation may request a token.
       unless peer[:argv] == ["/usr/bin/ruby", script]
-        watch = @policy.fetch("watch")
-        Host.trusted!(watch, :file)
-        raise Ace::Lab::Auth::Refusal unless %w[status revoke].include?(action) &&
-          File.basename(watch) == "ace-watch" && peer[:argv][1] == watch
+        raise Ace::Lab::Auth::Refusal unless %w[status revoke].include?(action)
+        manager = report_manager!(peer, manager, group, uid)
       end
+      isolated = File.join(File.dirname(script), "isolated.mjs")
+      Host.trusted!(isolated, :file)
+      args = @policy.fetch("manager_args")
+      raise Ace::Lab::Auth::Refusal unless args.is_a?(Array) && args.all? { |s| s.is_a?(String) } &&
+        manager.values_at(:uid, :group, :pid, :start, :executable, :argv) ==
+          [uid, group, @policy.fetch("manager_pid"), @policy.fetch("manager_start"),
+           "/usr/bin/node", ["/usr/bin/node", isolated, *args]]
       true
+    end
+
+    # Only the report command runs WorkerLease retirement. Match the fixed
+    # installed chain without searching ancestors or trusting argv alone.
+    def report_manager!(report, command, group, uid)
+      watch = @policy.fetch("watch")
+      helper = @policy.fetch("watch_command")
+      recipient = @policy.fetch("recipient")
+      target = @policy.fetch("watch_target")
+      raise Ace::Lab::Auth::Refusal unless watch.end_with?("/bin/ace-watch") &&
+        helper.end_with?("/libexec/ace-watch/command.js") &&
+        recipient.match?(/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\z/) &&
+        target.match?(/\Api:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\z/)
+      overseer = File.join(File.dirname(watch), "ace-overseer")
+      [watch, helper, overseer].each { |path| Host.trusted!(path, :file) }
+      raise Ace::Lab::Auth::Refusal unless report[:argv] ==
+        ["/usr/bin/ruby", overseer, "process-reports", "--json", "--owner", recipient, "--scope", "all"] &&
+        command[:executable] == "/usr/bin/node" && command[:argv] == ["node", helper]
+      launcher = process(command[:parent])
+      prefix = ["/usr/bin/ruby", watch, "--actor", recipient, "--target", target, "--json"]
+      suffix = %w[eyes process-reports]
+      raise Ace::Lab::Auth::Refusal unless launcher.values_at(:uid, :group, :executable) == [uid, group, "/usr/bin/ruby"] &&
+        [prefix + suffix, prefix + ["--present"] + suffix].include?(launcher[:argv])
+      process(launcher[:parent])
     end
 
     def process(pid)
       raise Ace::Lab::Auth::Refusal unless pid.is_a?(Integer) && pid > 1
       dir = "/proc/#{pid}"
       before = File.read("#{dir}/stat").rpartition(") ").last.split
+      raw = File.binread("#{dir}/cmdline", 8193)
+      raise Ace::Lab::Auth::Refusal unless raw.bytesize <= 8192 && raw.end_with?("\0")
       info = {pid: pid, uid: Integer(File.read("#{dir}/status")[/^Uid:\s+\d+\s+(\d+)/, 1]), parent: Integer(before.fetch(1)),
         start: Integer(before.fetch(19)), executable: File.readlink("#{dir}/exe"),
-        argv: File.binread("#{dir}/cmdline", 8192).split("\0"),
+        argv: raw.delete_suffix("\0").split("\0", -1),
         group: File.read("#{dir}/cgroup").strip.delete_prefix("0::")}
       after = File.read("#{dir}/stat").rpartition(") ").last.split
       raise Ace::Lab::Auth::Refusal unless before.values_at(1, 19) == after.values_at(1, 19)
