@@ -183,6 +183,11 @@ async function start() {
     server.listen(dir + '/' + file)
     await once(server, 'listening')
   }
+  // GemsetProvisioner installs binstubs below <bundle>/ruby/<ABI>/bin.
+  // Mount only the two public inputs alongside GEM_HOME, never .bundle/config.
+  const bundle = path.dirname(path.dirname(gems))
+  const gemfile = bundle + '/Gemfile'
+  if (path.basename(path.dirname(gems)) !== 'ruby' || fs.realpathSync(gems) !== gems) fail()
   const inner = {
     HOME:'/tmp/home', TERM:'xterm-256color', LANG:'C.UTF-8', PATH:[gems + '/bin',...runtime.path,'/usr/lib/git-core'].join(':'),
     ACE_TOOLCHAIN:'installed', GEM_HOME:gems, GEM_PATH:gems, PI_CODING_AGENT_DIR:dir,
@@ -206,6 +211,13 @@ async function start() {
     if (fs.lstatSync(entry).isSymbolicLink()) flags.push('--symlink',fs.readlinkSync(entry),entry)
     else flags.push('--ro-bind',entry,entry)
   }
+  for (const file of [gemfile,gemfile+'.lock']) {
+    const stat = fs.lstatSync(file)
+    if (!stat.isFile() || stat.nlink !== 1 || fs.realpathSync(file) !== file) fail()
+    flags.push('--ro-bind',file,file)
+  }
+  // Bundler binstubs select their own Gemfile. Freeze that bundle alone.
+  flags.push('--ro-bind',import.meta.dirname+'/installed-bundle.yml',bundle+'/.bundle/config')
   const tools = path.dirname(runtime.path[0]) + '/tools/fj'
   if (fs.existsSync(tools)) flags.push('--ro-bind',tools,tools)
   for (let i=0;i<args.length;i++) if (args[i] === '--extension') {

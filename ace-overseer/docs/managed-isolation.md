@@ -47,6 +47,14 @@ software. The launch refuses missing isolation dependencies or old
 unrestricted session receipts. Coordinator and advisor launches are
 outside this boundary.
 
+Use the installed Bundler layout `<bundle>/ruby/<ABI>` for GEM_HOME.
+The binstubs select the release Gemfile relative to their directory.
+The launcher mounts the public Gemfile and Gemfile.lock individually
+read-only and requires canonical, single-link regular files. Keep secrets
+out of both files. The packaged configuration freezes only this bundle.
+Host Bundler settings stay outside the sandbox. Development commands
+can select the checkout's separate Gemfile and local settings.
+
 Each managed role's manifest environment_files path now selects a private
 0600 JSON policy for **one active assignment**. Unset the grant before
 changing commissions. Never copy a policy into a worktree or command

@@ -29,8 +29,8 @@ module Ace::Overseer::Molecules
       {"branch" => branch, "start" => oid, "entry" => File.basename(entry)}
     end
 
-    def prepare(directory, binding, origin)
-      refuse! unless identity == binding
+    def prepare(directory, binding, origin, account:)
+      refuse! unless account.is_a?(String) && account.match?(/\A[a-zA-Z0-9_][a-zA-Z0-9_-]*\z/) && identity == binding
       Dir.mktmpdir(".checkout-", File.dirname(directory)) do |tmp|
         git = File.join(tmp, "git")
         branch = binding.fetch("branch")
@@ -40,6 +40,8 @@ module Ace::Overseer::Molecules
           File.join(@root, ".git"), "refs/heads/#{branch}:refs/heads/#{branch}")
         refuse! unless run(*args, "rev-parse", "HEAD") == binding.fetch("start")
         run(*args, "config", "core.bare", "false")
+        run(*args, "config", "user.name", account)
+        run(*args, "config", "user.email", "#{account}@lab.invalid")
         run(*args, "remote", "add", "origin", origin)
         link = File.join(git, "worktrees", binding.fetch("entry"))
         FileUtils.mkdir_p(link)
