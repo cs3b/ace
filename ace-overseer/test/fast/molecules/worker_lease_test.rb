@@ -123,6 +123,16 @@ class WorkerLeaseTest < AceOverseerTestCase
     end
   end
 
+  def test_installed_handoff_validates_the_selected_socket_path
+    with_protected_handoff do |build, *_|
+      issuer = @auth.config.fetch("profiles").fetch("ordinary").fetch("issuer")
+      issuer["transport"] = Auth::ProtectedForgejo::SocketTransport::NAME
+      assert_instance_of WorkerLease, build.call
+      @manifest.fetch("session_runtime").fetch("path") << "/run/ace-lab"
+      assert_raises(Ace::Overseer::Error) { build.call }
+    end
+  end
+
   def test_installed_handoff_requires_protected_owner_and_binds_the_commission
     with_protected_handoff do |build, manager, config, path, ticket, store|
       id = build.call.activate!(manager, config, path)

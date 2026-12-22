@@ -62,7 +62,7 @@ module Ace::Overseer::Molecules
       protected_paths << @dir
       [@auth.config["credentials_dir"] || Ace::Lab::Auth::Service::DEFAULT_CREDENTIALS_DIR,
        @auth.config["leases_dir"] || Ace::Lab::Auth::Service::DEFAULT_LEASES_DIR,
-       (@protected ? Ace::Lab::Auth::ProtectedForgejo::Client::ENTRY : profile.fetch("issuer").fetch("password_file"))].each do |source|
+       (@protected ? @auth.endpoint : profile.fetch("issuer").fetch("password_file"))].each do |source|
         parent = source
         parent = File.dirname(parent) until File.exist?(parent) || File.dirname(parent) == parent
         refuse! unless File.expand_path(source) == source && File.realpath(parent) == parent &&
