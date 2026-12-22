@@ -25,9 +25,10 @@ assert((await tools.ace_manage.execute('',{watch:[]})).content[0].text.includes(
 const prefix=['--actor','overseer','--target','pi:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','--json']
 const run=(...args)=>JSON.parse(execFileSync('/run/watch-proxy',[...prefix,...args],{stdio:['ignore','pipe','ignore']}))
 run('state','import')
-const binding = run('delivery','ready','--pid','123456789').binding
+assert(process.env.ACE_OVERSEER_FIRST_PROMPT.startsWith('Begin your first turn now.'))
+const binding = run('delivery','busy','--pid','123456789').binding
 assert(binding.pid > 1 && binding.pid !== 123456789)
-run('delivery','settle','a'.repeat(64))
+run('delivery','settle-busy','a'.repeat(64))
 assert.equal(run('delivery','receipt','a'.repeat(64)).text,'settled')
 assert.equal(run('delivery','receipt','b'.repeat(64)).text,'unknown')
 for (const receipts of [['bad'], ['--config','/etc/passwd'], Array(33).fill('b'.repeat(64))]) {
@@ -35,7 +36,7 @@ for (const receipts of [['bad'], ['--config','/etc/passwd'], Array(33).fill('b'.
   assert.throws(()=>run('delivery','receipt',...receipts))
 }
 for(const args of [['--present','eyes','process-reports'],['--present','eyes','ack','task'],
-  ['eyes','start','--config','/etc/passwd'],['watch','add','test','--path','/'],['delivery','ready','--pid','bad']]) {
+  ['eyes','start','--config','/etc/passwd'],['watch','add','test','--path','/'],['delivery','busy','--pid','bad']]) {
   assert.throws(()=>run(...args))
 }
 const res = await fetch('http://127.0.0.1:19081/api/v1/user')

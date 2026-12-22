@@ -25,11 +25,11 @@ export function wakeCommand(argv, actor, eyes, session) {
   if (same(args,['run','--attached'])) return {argv:[...prefix,...args],attached:true}
   if (!prefix.includes('--present') && same(args,['eyes','start','--config',eyes])) return {argv:[...prefix,...args]}
   if (kind === 'delivery') {
-    if (args.length === 4 && action === 'ready' && value === '--pid' && /^[1-9]\d*$/.test(args[3])) {
-      return {argv:[...prefix,'delivery','ready','--pid',String(process.pid)]}
+    if (args.length === 4 && ['ready','busy'].includes(action) && value === '--pid' && /^[1-9]\d*$/.test(args[3])) {
+      return {argv:[...prefix,'delivery',action,'--pid',String(process.pid)]}
     }
-    if (args.length === 2 && ['ready','active','busy','settle','suspend','uncertain'].includes(action)) return {argv:[...prefix,...args]}
-    if (['settle','receipt'].includes(action) && args.length > 2 && args.length <= 34 && !prefix.includes('--present') &&
+    if (args.length === 2 && ['ready','active','busy','settle','settle-busy','suspend','uncertain'].includes(action)) return {argv:[...prefix,...args]}
+    if (['settle','settle-busy','receipt'].includes(action) && args.length > 2 && args.length <= 34 && !prefix.includes('--present') &&
         args.slice(2).every(receipt => /^[0-9a-f]{64}$/.test(receipt))) return {argv:[...prefix,...args]}
     if (args.length === 3 && ['confirm','reject'].includes(action) && id(value)) return {argv:[...prefix,...args]}
     if (args.length === 4 && action === 'quota' && value === '--message') {
@@ -157,7 +157,7 @@ export function managerFlags(dir, config, env, expected) {
   const inner = {HOME:'/tmp/home',PATH:'/usr/bin',TERM:'xterm-256color',LANG:'C.UTF-8',
     PI_CODING_AGENT_DIR:dir, PI_SKIP_VERSION_CHECK:'1', ACE_TOOLCHAIN:'installed',
     HERDR_ENV:'1',HERDR_PANE_ID:env.HERDR_PANE_ID,HERDR_SOCKET_PATH:'/run/reports',
-    ACE_OVERSEER_EYES_CONFIG:eyes,ACE_WATCH_EXECUTABLE:'/run/watch-proxy'}
+    ACE_OVERSEER_FIRST_PROMPT:config.prompt,ACE_OVERSEER_EYES_CONFIG:eyes,ACE_WATCH_EXECUTABLE:'/run/watch-proxy'}
   const flags=['--unshare-all','--die-with-parent','--new-session','--cap-drop','ALL','--clearenv',
     '--proc','/proc','--dev','/dev','--tmpfs','/tmp','--dir',inner.HOME,'--dir',root]
   for (const [k,v] of Object.entries(inner)) flags.push('--setenv',k,v)

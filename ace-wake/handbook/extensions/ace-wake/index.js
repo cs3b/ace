@@ -10,6 +10,8 @@ const sha = text => createHash("sha256").update(text).digest("hex");
 export default function (pi, ports = {}) {
   let current, generation = 0;
   const env = ports.env ?? process.env;
+  const firstPrompt = env.ACE_OVERSEER_FIRST_PROMPT;
+  let initializedSession;
   const executable = ports.executable ?? env.ACE_WATCH_EXECUTABLE ?? "ace-watch";
   const runCLI = ports.runCLI ?? (async (argv, { cwd, input }) => {
     if (input === undefined) {
@@ -42,7 +44,7 @@ export default function (pi, ports = {}) {
     });
   }
   async function readiness(scope) {
-    if (scope !== current) return;
+    if (scope !== current || scope.starting) return;
     const mode = busy(scope) ? (scope.running && !queueBusy(scope) ? "active" : "busy") : "ready";
     if (scope.lastReadiness === mode) return;
     await invoke(scope, ["delivery", mode]);
@@ -76,7 +78,7 @@ export default function (pi, ports = {}) {
       const receipts = event.kind === "eyes" ? [...new Set(event.receipts ?? [])] : [];
       // A runner frame can arrive after a direct settlement. Reject the
       // whole stale batch so the owner can recompute its unhandled delta.
-      if (scope !== current || receipts.some(value => scope.claims.has(value)) ||
+      if (scope !== current || scope.starting || receipts.some(value => scope.claims.has(value)) ||
           await alreadySettled(scope, receipts) || scope !== current ||
           receipts.some(value => scope.claims.has(value)) ||
           (event.kind === "eyes" ? busy(scope) : queueBusy(scope))) {
@@ -122,15 +124,17 @@ export default function (pi, ports = {}) {
       throw new Error("Eyes configuration belongs to another coordinator root");
     const config = configPath ? JSON.parse(fs.readFileSync(configPath, "utf8")) : undefined;
     const actor = config?.recipient ?? `pi-${session}`;
-    const scope = { ctx, actor, target: `pi:${session}`, operator: `operator:${session}`,
+    const scope = { ctx, actor, session, starting: !!firstPrompt && initializedSession !== session,
+      target: `pi:${session}`, operator: `operator:${session}`,
       queue: Promise.resolve(), attempts: new Map(), running: false, compacting: false,
       claims: new Map(), terminalInputs: [], consumed: [], completed: false };
     current = scope;
     const branch = ctx.sessionManager.getBranch();
     const legacy = kind => [...branch].reverse().find(entry => entry.type === "custom" && entry.customType === kind)?.data;
     await invoke(scope, ["state", "import"], { input: {session, eyes: legacy("ace-wake-eyes"), subscriptions: legacy("ace-wake")} });
-    const bound = await invoke(scope, ["delivery", "ready", "--pid", String(process.pid)]);
-    await invoke(scope, ["delivery", "busy"]);
+    // Bind without a ready window. Observation can run before Herdr sends
+    // the managed prompt, but neither a wake nor a follow-up may start Pi.
+    const bound = await invoke(scope, ["delivery", "busy", "--pid", String(process.pid)]);
     const processBinding = bound.binding && { pid: bound.binding.pid, startedAt: bound.binding.started_at };
     pi.appendEntry("ace-wake-eyes-binding", { ownerCwd: path.resolve(ctx.cwd), process: processBinding,
       actor, statePath: bound.state_path, target: scope.target });
@@ -194,20 +198,28 @@ export default function (pi, ports = {}) {
   pi.on("agent_settled", async event => {
     const scope = current; if (!scope) return;
     const claims = scope.consumed;
+    const initialized = scope.starting && scope.promptConsumed && scope.completed && !event.aborted;
+    scope.promptConsumed = false;
     const receipts = scope.completed && !event.aborted ? claims
       .filter(claim => scope.claims.get(claim.receipt) === claim).slice(-32).map(claim => claim.receipt) : [];
     scope.terminalInputs.forEach(row => row.claim.close(false));
     scope.terminalInputs = []; scope.consumed = []; scope.completed = false;
     scope.running = false;
+    // Record direct receipts while held. Only readiness may open the target
+    // after successful initialization, once Pi actually becomes idle.
+    const action = scope.starting ? "settle-busy" : "settle";
     try {
-      await invoke(scope, ["delivery", "settle", ...receipts]);
+      if (!scope.starting || initialized || receipts.length) await invoke(scope, ["delivery", action, ...receipts]);
       claims.forEach(claim => claim.close(receipts.includes(claim.receipt)));
     } catch (error) {
       claims.forEach(claim => claim.close(false));
-      // A refused receipt must never strand a live owner in busy mode.
-      if (!receipts.length) throw error;
+      if (!receipts.length || scope.starting) throw error;
       await invoke(scope, ["delivery", "settle"]);
       notify(scope.ctx, "HITL receipt refused; Eyes may repeat this notification", "warning");
+    }
+    if (initialized && scope === current) {
+      initializedSession = scope.session;
+      scope.starting = false;
     }
     scope.lastReadiness = undefined; await readiness(scope);
   });
@@ -216,6 +228,8 @@ export default function (pi, ports = {}) {
     const content = event.message.content;
     const text = typeof content === "string" ? content : (content ?? []).filter(row => row.type === "text").map(row => row.text).join("");
     scope.completed = false;
+    if (scope.starting) scope.promptConsumed = text === firstPrompt &&
+      (typeof content === "string" || (content.length === 1 && content[0].type === "text"));
     if (scope.terminalInputs.length) {
       const body = sha(text);
       const index = scope.terminalInputs.findIndex(row => row.body === body);
@@ -237,7 +251,12 @@ export default function (pi, ports = {}) {
     if (event.reason === "manual" && current) { current.compacting = true; await invoke(current, ["delivery", "suspend"]); }
   });
   for (const event of ["session_compact", "session_compact_failed"]) pi.on(event, async () => {
-    if (current) { current.compacting = false; await invoke(current, ["delivery", "settle"]); current.lastReadiness = undefined; await readiness(current); }
+    const scope = current;
+    if (!scope) return;
+    scope.compacting = false;
+    if (scope.starting) return;
+    await invoke(scope, ["delivery", "settle"]);
+    scope.lastReadiness = undefined; await readiness(scope);
   });
   pi.on("message_end", async event => {
     if (current && event.message?.role === "assistant") current.completed = event.message.stopReason === "stop";
