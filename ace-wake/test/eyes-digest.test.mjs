@@ -333,6 +333,43 @@ describe("renderProcessing", () => {
     assert.ok(text.length <= MAX_STATUS_CHARS);
   });
 
+  it("preserves compact receipts and prioritizes new matches over historical outcomes on overflow", () => {
+    const rows = ["unmatched", "duplicate", "unmatched", "duplicate", "unmatched", "duplicate", "unmatched",
+      "duplicate", "error", "needs_answer", "success"].map((status, i) => ({
+      ...outcome(`ev${i}`, status, "decision", status === "success"),
+      key: `key${i}`, revision: `rev${i}`,
+    }));
+    const receipt = { outcomes: rows };
+    const original = structuredClone(receipt);
+    const compact = { outcomes: rows.slice(5) };
+    assert.deepEqual(processingPresentation(compact), compact.outcomes.map(({key, revision}) => ({key, revision})));
+    const text = renderProcessing(receipt, 10);
+    const visible = [8, 9, 10, 0, 1, 2, 3];
+    assert.deepEqual(text.split("\n").slice(1, -2).map(line => line.split(" ")[1]), visible.map(i => `ev${i}`));
+    assert.deepEqual(processingPresentation(receipt, 10), visible.map(i => ({ key: `key${i}`, revision: `rev${i}` })));
+    assert.match(text, /\(\+4 more outcomes\)\nacknowledged 1 completed report revision/);
+    assert.deepEqual(receipt, original);
+  });
+
+  it("counts only whole UTF-8 lines and preserves the exact presented identities when bytes alone overflow", () => {
+    const outcomes = Array.from({ length: 8 }, (_, i) => ({
+      ...outcome(`ev${i}`, i === 7 ? "error" : "unmatched", "条".repeat(140)),
+      key: `key${i}`, revision: `rev${i}`,
+    }));
+    delete outcomes[0].key;
+    const receipt = { outcomes };
+    const text = renderProcessing(receipt, 123);
+    assert.ok(Buffer.byteLength(text) <= MAX_STATUS_CHARS);
+    assert.match(text, /\n- ev7 error/);
+    assert.doesNotMatch(text, /truncated/);
+    const visible = [...text.matchAll(/^- ev(\d) .* — 条{140}$/gm)].map(match => Number(match[1]));
+    assert.equal(visible[0], 7);
+    assert.ok(visible.length < 8);
+    assert.ok(text.endsWith(`(+${8 - visible.length} more outcomes)\nacknowledged 0 completed report revision(s); 123 pending change(s) remain`));
+    assert.deepEqual(processingPresentation(receipt, 123), visible.filter(i => i !== 0)
+      .map(i => ({ key: `key${i}`, revision: `rev${i}` })));
+  });
+
   it("caps long outcome lists and messages", () => {
     const processing = {
       dry_run: false,

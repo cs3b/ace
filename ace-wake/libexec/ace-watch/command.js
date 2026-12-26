@@ -254,8 +254,9 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
             if (row.acknowledge === true && row.accepted === true && row.cleanup === "complete" &&
                 (eyes.s.pending[row.key]?.revision === row.revision || eyes.sent.get(row.key) === row.revision)) eyes.ack(row.key, row.revision);
           }
-          if (o.present) eyes.markReceiptPresented(processingPresentation(receipt));
-          persist(); text = renderProcessing(receipt, Object.keys(eyes.s.pending).length);
+          const pendingAfter = Object.keys(eyes.s.pending).length;
+          if (o.present) eyes.markReceiptPresented(processingPresentation(receipt, pendingAfter));
+          persist(); text = renderProcessing(receipt, pendingAfter);
           extra.processing = { counts: Object.fromEntries(["success", "needs_answer", "error", "duplicate", "unmatched"]
             .map(name => [name, Number.isSafeInteger(receipt.counts?.[name]) ? receipt.counts[name] : 0])),
             acknowledged: receipt.outcomes.filter(row => row.acknowledge && row.accepted && row.cleanup === "complete").length };
