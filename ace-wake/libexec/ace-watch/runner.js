@@ -6,6 +6,7 @@ import { armPendingAskWatches, requestsDirFor } from "./wake/ask-bridge.js";
 const config = JSON.parse(process.argv[2]);
 const parentPid = process.ppid;
 const prefix = [...config.cli.slice(1), "--actor", config.actor, "--target", config.target, "--json", "--defer-confirm"];
+if (config.deferDelivery) prefix.push("--defer-delivery");
 let stopping = false, lastEyes = 0, lastFlush = 0, lastAsk = 0;
 const errors = new Map();
 const watches = new Map();
@@ -89,7 +90,7 @@ function reconcile() {
     lastEyes = Date.now();
     guarded("eyes", () => emit(call(["eyes", "observe", "--scheduled"])));
   }
-  if (Object.keys(state.subscriptions?.pending ?? {}).length)
+  if (!config.deferDelivery && Object.keys(state.subscriptions?.pending ?? {}).length)
     guarded("delivery", () => emit(call(["delivery", "drain"])));
   if (Date.now() - lastFlush >= 1000) { lastFlush = Date.now(); port.flushDirty(notify); }
 }

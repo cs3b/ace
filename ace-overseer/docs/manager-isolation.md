@@ -48,6 +48,12 @@ requires a new launch. Reuse verifies the live foreground supervisor
 and reserved Pi transcript. A confirmed exit permits a fresh start
 with the same durable owner records. Preserve uncertain sessions.
 
+With `hold: true`, the manager still receives its first prompt and records
+readiness. The attached runner continues observing at the configured cadence.
+Eyes and subscription events stay pending without automatic prompts or wake
+charges. Launch a new manager with `hold: false` to deliver eligible work.
+The hold belongs to that launch and does not change the actor configuration.
+
 ## Owner intake
 
 Only an authenticated owner process with the configured Unix identity

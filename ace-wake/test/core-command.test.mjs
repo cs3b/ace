@@ -177,3 +177,29 @@ it("an ACK of the prior view preserves a newer in-flight delivery", async t => {
   await f.confirm(newer, target);
   assert.equal((await f.call(["eyes", "observe"], target)).events.length, 0);
 });
+
+it("deferring automatic delivery preserves queued notifications and direct receipts across repeated settlement", async t => {
+  const f = fixture(); t.after(f.close); await f.start();
+  const active = {target:"pi:manager"};
+  const held = {...active, defer_delivery:true};
+  const receipt = "d".repeat(64);
+  await f.call(["delivery","settle",receipt],held);
+  await f.call(["loop","add","timer"],{...held,interval:1,message:"check"});
+  f.clock += 1000;
+  assert.deepEqual((await f.call(["loop","tick","timer"],held)).events,[]);
+  f.events = [{...event(),type:"report",terminal_receipt:receipt}];
+  for (let count = 0; count < 2; count++) {
+    await f.call(["delivery","settle"],held);
+    assert.deepEqual((await f.call(["delivery","drain"],held)).events,[]);
+    assert.deepEqual((await f.call(["eyes","observe"],held)).events,[]);
+  }
+  assert.deepEqual(f.state.targets[held.target].sent,[]);
+  assert.deepEqual(f.state.targets[held.target].notifications,{});
+  assert.equal((await f.call(["delivery","receipt",receipt],active)).text,"settled");
+  assert.deepEqual((await f.call(["eyes","observe"],active)).events,[]);
+  assert.equal(f.state.eyes.window.wakes,0);
+  const queued = await f.call(["delivery","drain"],active);
+  assert.equal(queued.events[0].kind,"loop");
+  await f.confirm(queued,active);
+  assert.deepEqual(f.state.subscriptions.pending,{});
+});

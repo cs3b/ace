@@ -56,10 +56,10 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
     },
     onObserved: (result) => { state.observerEvidence = { observedAt: now(), sources: result.sources }; },
     onObservationUnavailable: () => { state.observerEvidence = { observedAt: null, sources: {} }; },
-    canDeliver: () => !acquiring && target.ready && !target.suspended && target.status === "accepted",
+    canDeliver: () => !o.defer_delivery && !acquiring && target.ready && !target.suspended && target.status === "accepted",
     deliveryStatus: () => target.status,
     consumeTerminal: receipt => {
-      if (target.status !== "accepted" || !Object.hasOwn(target.terminal ?? {}, receipt)) return false;
+      if (o.defer_delivery || target.status !== "accepted" || !Object.hasOwn(target.terminal ?? {}, receipt)) return false;
       const expires = target.terminal[receipt];
       return expires > now();
     },
@@ -109,7 +109,7 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
   }
 
   function drainNotifications() {
-    if (!(target.queueReady ?? target.ready) || target.suspended || target.status !== "accepted") return;
+    if (o.defer_delivery || !(target.queueReady ?? target.ready) || target.suspended || target.status !== "accepted") return;
     const batch = pairs(state.subscriptions.pending).filter(([key, row]) => target.notifications[key] !== row.revision).slice(0, 1);
     if (!batch.length) return;
     const [key, row] = batch[0], id = randomUUID();
@@ -350,7 +350,7 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
           }
           target.ready = true; target.queueReady = true; target.suspended = false;
           // No settlement can turn an unconfirmed submission into acceptance.
-          if (target.status === "accepted") {
+          if (!o.defer_delivery && target.status === "accepted") {
             for (const [key, revision] of pairs(target.notifications)) {
               if (state.subscriptions.pending[key]?.revision === revision) delete state.subscriptions.pending[key];
             }
