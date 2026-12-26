@@ -64,6 +64,70 @@ class ManagerOperationsTest < AceOverseerTestCase
     assert_equal ["m42"], @operations.call("action" => "intake", "id" => "m42")["tasks"].map { |r| r["id"] }
   end
 
+  def test_fresh_manager_lookup_after_a_stale_first_turn
+    @private << @manager
+    109.times { |i| @private << Task.new(id: "m#{i}", status: "pending", metadata: {}, created_at: Time.at(i + 1)) }
+    lookup = {"action" => "intake", "id" => @manager.id}
+    Ace::Task::Molecules::GitIgnoredPath.stub(:ignored_task?, true) do
+      refute intake["tasks"].any? { |row| row["eligible"] }
+      prior = @operations.call(lookup)["tasks"].first
+      commission(actions: %w[delegate process-reports])
+      @reads.clear
+      fresh = @operations.call(lookup)
+      assert_equal [@manager.id], fresh["tasks"].map { |row| row["id"] }
+      assert_equal [@task.id], @reads
+      refute fresh["more"]
+      row = fresh["tasks"].first
+      assert row["eligible"]
+      refute_equal prior["revision"], row["revision"]
+      assert_equal row, intake["tasks"].first
+      assert_raises(Ace::Overseer::Error) { @operations.call(lookup.merge("action" => "read", "revision" => row["revision"])) }
+      delegate = lookup.merge("action" => "delegate")
+      assert_raises(Ace::Overseer::Error) { @operations.call(delegate.merge("revision" => prior["revision"])) }
+      assert_empty @calls
+      assert_equal "one", @operations.call(delegate.merge("revision" => row["revision"]))["assignment"]
+      assert_equal 1, @calls.size
+    end
+  end
+
+  def test_installed_tool_routes_an_overseer_task_without_retrying_an_effect
+    script = <<~JS
+      import assert from "node:assert/strict"
+      import net from "node:net"
+      import {EventEmitter} from "node:events"
+      import install from "./manager-tools.mjs"
+      import {operation} from "./manager.mjs"
+      let tool
+      install({on(){}, registerTool(t){tool=t}})
+      const requests=[]
+      let response=""
+      net.connect=()=>{
+        const socket=new EventEmitter()
+        socket.setEncoding=()=>{}
+        socket.write=data=>{
+          requests.push(JSON.parse(data))
+          if (response) socket.emit("data",response)
+          socket.emit("close")
+        }
+        return socket
+      }
+      const id="abc.t.321",revision="a".repeat(64)
+      const ask=async args=>(await tool.execute("",args)).content[0].text
+      const lookup={action:"intake",id}
+      operation(lookup)
+      assert.throws(()=>operation({...lookup,page:0}))
+      assert.match(tool.description,/overseer-task.*intake.*id/)
+      assert.match(await ask({action:"read",id,revision}),/overseer-task.*intake.*id/)
+      assert.match(await ask({action:"delegate",id,revision}),/unconfirmed/)
+      response=JSON.stringify({tasks:[{id,revision,eligible:true}]})
+      assert.equal(await ask(lookup),response)
+      assert.deepEqual(requests,[{action:"read",id,revision},{action:"delegate",id,revision},lookup])
+    JS
+    _, err, status = Open3.capture3("node", "--input-type=module", "-e", script,
+      chdir: File.expand_path("../../../libexec", __dir__))
+    assert status.success?, err
+  end
+
   def test_paging_prioritizes_valid_commissions_without_loading_inactive_history
     @private << @manager
     109.times do |index|
