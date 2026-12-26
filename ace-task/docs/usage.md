@@ -288,7 +288,7 @@ plan_context:
   required: [docs/api.md]
 ```
 
-A delegated plan receives the task with its explicit bundle plus the mapped packet. Use `bundle.presets: [project]` only for deliberate platform-wide context. With no map, the original project preset remains the default and declaring `plan_context` is an error. Migrate one task during readiness review. Existing task files are never rewritten automatically.
+A delegated plan receives the task with its explicit bundle plus the mapped packet. Use `bundle.presets: [project]` only for deliberate platform-wide context. With no map, the original project preset remains the default and declaring `plan_context` is an error. Check each task during preparation, including previously approved pending tasks, before expanding old presets. Mapped planning rejects a mismatch between the task project root and the enclosing repository root before running commands. Existing task files are never rewritten automatically.
 
 Mapped cache checks cover the spec, map, selected file contents and selection preview. Command output and exploratory reads are not replayed for freshness. Use `--refresh` if they change.
 

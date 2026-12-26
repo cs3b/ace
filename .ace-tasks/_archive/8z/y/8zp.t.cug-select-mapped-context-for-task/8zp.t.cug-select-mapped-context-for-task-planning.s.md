@@ -1,6 +1,6 @@
 ---
 id: 8zp.t.cug
-status: in-progress
+status: done
 priority: medium
 created_at: "2026-12-26 08:33:51"
 estimate:

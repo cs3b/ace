@@ -25,6 +25,10 @@ Validate draft behavioral specifications and promote to pending when ready. This
 
 - Read and follow: `ace-bundle wfi://bundle`
 
+## Prepare planning context for draft and pending tasks
+
+Before expanding a task bundle or choosing a planner, read the raw task under project policy. When preparing this task in a mapped project, inspect old `bundle` entries individually. Keep deliberate inputs and explicit full-project requirements. Replace incidental broad presets with optional `plan_context.paths`, `modules` or `view`. Use `plan_context.required` for mandatory local files. Run `ace-task plan <ref> --preview`, resolve missing requirements and note unclear ownership for exploration. Leave unrelated tasks and unmapped projects alone. If edits are outside your scope, return proposed changes to the task owner before expanding incidental project context.
+
 ## Process Steps
 
 1. **Load and Analyze Draft Task:**
@@ -118,7 +122,6 @@ Validate draft behavioral specifications and promote to pending when ready. This
    - [ ] **Verification Plan Present**: Spec includes explicit verification plan with concrete scenarios and commands/checks
    - [ ] **Verification Coverage**: Verification includes unit/equivalent checks, integration/E2E checks when needed, and at least one failure/invalid-path check
    - [ ] **Success Criteria ↔ Verification Mapping**: Each success criterion has corresponding verification evidence path
-   - [ ] **Planning context**. When preparing this task in a mapped project, inspect old `bundle` entries individually. Keep deliberate inputs and explicit full-project requirements. Replace incidental broad presets with optional `plan_context.paths`, `modules` or `view`. Use `plan_context.required` for mandatory local files. Run `ace-task plan <ref> --preview`, resolve missing requirements and note unclear ownership for exploration. Leave unrelated tasks and unmapped projects alone.
    - [ ] **No Contradictory Directives**: Scan spec for conflicting instructions (e.g., "replace X" and "preserve X" for same entity; "add" and "remove" same dependency). Flag any contradictions as HIGH priority questions
    - [ ] **Consumer Packages Listed**: When interfaces change (CLI flags, config keys, protocol URIs), spec identifies which packages consume the interface and will need updates
    - [ ] **Deliverables Match Scope**: Number of deliverables is proportional to scope -- flag if spec lists 3 deliverables but scope implies 15+ file changes
