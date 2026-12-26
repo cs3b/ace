@@ -30,7 +30,7 @@ You have context sources already loaded from prior sub-steps:
 - **Pre-commit review** runs after implementation and before verification when enabled
 - **Verification** runs in-tree per-package only via `verify-test` before subtree release; no full suite is executed at this level
 
-If the plan is missing or stale, follow the project’s planning rules. The lead can plan inline with `as-task-plan` or delegate with `ace-task plan <ref>` and read the returned file. Reuse a current inline plan without calling a second planner. If generation stalls, report the gap and reassess the inputs before switching modes. Keep independent review gates in force.
+Before expanding a legacy bundle for a pending task, check the raw spec under project rules. Route incidental full-project presets back to task preparation and keep explicit requirements. If the plan is missing or stale, follow the project’s planning rules. The lead can plan inline with `as-task-plan` or delegate with `ace-task plan <ref>` and read the returned file. Reuse a current inline plan without calling a second planner. If generation stalls, report the gap and reassess the inputs before switching modes. Keep independent review gates in force.
 
 ## Primary Directive
 

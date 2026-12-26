@@ -131,6 +131,35 @@ class TaskPlanCommandTest < AceTaskTestCase
     assert_nil FakeGenerator.last_init_kwargs
   end
 
+  def test_nested_task_never_runs_the_enclosing_map
+    FileUtils.mkdir_p(".git")
+    FileUtils.mkdir_p(".ace/bundle")
+    File.write(".ace/bundle/context.yml", <<~YAML)
+      bundle:
+        map:
+          required: [core]
+          modules:
+            web:
+              paths: ["web/**"]
+              description: Web
+        sections:
+          core:
+            commands: ["touch outer-marker"]
+    YAML
+    FileUtils.mkdir_p("nested")
+    Dir.chdir("nested") do
+      File.write("package.json", "{}")
+      create_task_fixture(".ace-tasks", id: "8pp.t.s9z", slug: "nested", status: "pending")
+      [%w[plan s9z --context], %w[plan s9z --preview], %w[plan s9z]].each do |args|
+        result = run_cli(args)
+        assert_equal 1, result[:exit_code], result[:stderr]
+        assert_includes result[:stderr], "project root"
+      end
+      refute File.exist?("../outer-marker")
+      assert_nil FakeGenerator.last_init_kwargs
+    end
+  end
+
   def test_generates_plan_and_prints_path
     result = run_cli(%w[plan q7w])
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.74.5] - 2026-12-26
+
+### Changed
+
+- Inspect mapped pending tasks before expanding legacy presets. Preserve protected access and explicit project context.
+
 ## [0.74.4] - 2026-12-20
 
 ### Changed

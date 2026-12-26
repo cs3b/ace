@@ -44,6 +44,7 @@ A later execution agent may lack the current context. Therefore the plan must be
 
 ## Project Context Loading
 
+- Before choosing a planner for a pending task, inspect its raw spec if permitted. In a mapped project, check legacy presets before expansion. Preserve deliberate full-project requests. Return incidental broad inputs to task preparation for migration to optional `plan_context.paths` or `modules` and mandatory `plan_context.required` files. Never edit the task in this planning step. A delegated planner uses the supplied packet directly.
 - The lead can plan inline or delegate within project rules. Keep required independent reviews separate.
 - For inline preparation, read the task and inspect its explicit bundle. Run `ace-task plan <ref> --preview` before `ace-task plan <ref> --context` when the mapped packet is missing. Without a map, follow project onboarding. Reuse supplied context.
 - Explore omitted sources as needed. Resolve ambiguous and unowned paths explicitly. Name who verifies each shared contract and its affected consumers. Report missing mandatory inputs. Do not automatically load all modules.
@@ -391,7 +392,7 @@ This workflow creates JIT implementation plans that guide the work-on-task step,
 
 ## REPORT
 
-Your response IS the plan artifact. Output it directly — do not write files or use tools.
+Return the plan directly without writing files. Read-only exploration and context commands belong to inline preparation. A delegated planner uses only the supplied packet.
 
 This plan will be passed to a separate execution agent that has NO access to:
 - This system prompt

@@ -1,7 +1,7 @@
 PATH
   remote: ace-assign
   specs:
-    ace-assign (0.74.4)
+    ace-assign (0.74.5)
       ace-b36ts (~> 0.14)
       ace-bundle (~> 0.47.0)
       ace-git (~> 0.30)
@@ -15,7 +15,7 @@ PATH
       ace-support-core (~> 0.31)
       ace-support-fs (~> 0.3)
       ace-support-nav (~> 0.28, >= 0.28.8)
-      ace-task (~> 0.40)
+      ace-task (~> 0.40, >= 0.43.0)
       ace-tmux (~> 0.18)
       json (>= 2.20, < 3)
 

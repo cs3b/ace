@@ -12,9 +12,17 @@ module Ace
         def initialize(task)
           @task = task
           finder = Ace::Support::Fs::Molecules::ProjectRootFinder
-          @root = finder.new(markers: %w[.git .hg .svn]).find || finder.find_or_current
+          @root = TaskConfigLoader.project_root
+          repository = finder.new(markers: %w[.git .hg .svn]).find
           @loader = Ace::Bundle::Organisms::ContextBundle.new(root: @root, allow_commands: true)
           @mapped = @loader.configured?
+          # Match onboarding's trust boundary. A nested marker cannot authorize
+          # a different map, and an outer map cannot supply a nested task.
+          if repository && !File.identical?(@root, repository) &&
+              (@mapped || Ace::Bundle::Organisms::ContextBundle.new(root: repository).configured?)
+            raise Ace::Support::Cli::Error, "Task project root #{@root} differs from map root #{repository}. " \
+              "Select the intended project explicitly before planning."
+          end
           metadata = task.respond_to?(:metadata) ? task.metadata || {} : {}
           if metadata.key?("plan_context") && !@mapped
             raise Ace::Support::Cli::Error, "plan_context requires .ace/bundle/context.yml"
