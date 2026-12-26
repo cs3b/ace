@@ -103,7 +103,9 @@ export async function managerServer(dir, config, policy, key, read) {
           // Keep the first prompt and readiness handshake independent of
           // automatic delivery. Only the supervisor can supply this flag.
           if (policy.hold === true) command.argv.push('--defer-delivery')
-          else if (policy.hold === false && policy.worker_lease) command.argv.push('--changes-only')
+          // ACK and report processing never acquire wakes. The protected
+          // report launcher requires the exact validated argument list.
+          else if (policy.hold === false && policy.worker_lease && !command.effect) command.argv.push('--changes-only')
           target ??= command.argv[3]
           command.file = gems+'/bin/ace-watch'
         } else {

@@ -10,7 +10,7 @@ class WorkerReportLineageTest < AceOverseerTestCase
   ROOT = File.expand_path("../../../..", __dir__)
   ACTOR = "overseer"
 
-  # Run the actual manager argument filter, watch CLI and command.js with
+  # Run the actual active manager socket, watch CLI and command.js with
   # absolute-shebang binstubs and a recording report endpoint, without sudo.
   def capture_chain(dir)
     bin = File.join(dir, "bin")
@@ -19,15 +19,17 @@ class WorkerReportLineageTest < AceOverseerTestCase
     File.write(File.join(dir, "eyes.json"), JSON.generate("recipient" => ACTOR, "scope" => "all"))
     File.write(File.join(bin, "ace-watch"), <<~RUBY_CODE, perm: 0o700)
       #!/usr/bin/env /usr/bin/ruby
+      $LOAD_PATH.unshift(#{File.join(ROOT, "ace-runtime/lib").inspect})
       load #{File.join(ROOT, "ace-wake/exe/ace-watch").inspect}
     RUBY_CODE
-    File.write(File.join(bin, "ace-overseer"), <<~'RUBY_CODE', perm: 0o700)
+    File.write(File.join(bin, "ace-overseer"), <<~RUBY_CODE, perm: 0o700)
       #!/usr/bin/env /usr/bin/ruby
       require "json"
       case ARGV.first
       when "observe"
         puts JSON.generate(schema: "ace.hitl.observation/v1", events: [], sources: {hitl: {status: "ok"}})
       when "process-reports"
+        $LOAD_PATH.unshift(#{File.join(ROOT, "ace-lab/lib").inspect}, #{File.join(ROOT, "ace-runtime/lib").inspect})
         require "ace/lab/auth/protected_forgejo/host"
         caller = Ace::Lab::Auth::ProtectedForgejo::Caller.new({})
         pid = Process.pid
@@ -49,8 +51,16 @@ class WorkerReportLineageTest < AceOverseerTestCase
     launcher = File.read(File.join(libexec, "isolated.mjs"))
     assert_includes launcher, "report(client,expected,Boolean(policy.worker_lease))"
     source = launcher.split("process.on('uncaughtException'", 2).first.gsub("from './", "from '#{libexec}/")
+    # Keep the supervisor intact, with a local readiness peer instead of
+    # a running coworker. The protected caller checks the final launcher argv.
+    FileUtils.cp(File.join(libexec, "manager.mjs"), dir)
+    File.write(File.join(dir, "manager-operation.rb"), <<~'RUBY_CODE')
+      require "json"
+      abort unless JSON.parse($stdin.read) == {"action" => "ready"}
+      print "true"
+    RUBY_CODE
     File.write(script, source + <<~JS)
-      import {wakeCommand} from #{File.join(libexec, "manager.mjs").to_json}
+      import {managerServer as serve} from "./manager.mjs"
       import {EventEmitter} from "node:events"
       import assert from "node:assert/strict"
       const original = fs.readFileSync('/proc/self/cmdline')
@@ -60,6 +70,7 @@ class WorkerReportLineageTest < AceOverseerTestCase
         pause() {}
         destroy() {}
       }
+      const connect = net.connect
       net.connect = () => {
         const peer = new Peer()
         peer.write = input => queueMicrotask(() => peer.emit('data',
@@ -78,13 +89,22 @@ class WorkerReportLineageTest < AceOverseerTestCase
       assert.deepEqual(fs.readFileSync('/proc/self/cmdline'),original)
       const target = 'pi:'+path.basename(file).slice(-42,-6)
       const eyes = process.cwd()+'/eyes.json'
+      net.connect = connect
+      const root = process.cwd()
+      const policy = {worker_lease:{},hold:false,recipient:'#{ACTOR}',home:root,expires_at:Date.now()/1000+60}
+      const hash = data => createHash('sha256').update(data).digest('hex')
+      await serve(root, {root,gems:root,runtime:{path:['/usr/bin','/bin'],herdr:{}},eyes,
+        eyesDigest:hash(fs.readFileSync(eyes)),digest:hash(JSON.stringify(policy))},policy,'unused-token',()=>policy)
       for (const args of [['start','--config',eyes],['observe'],['process-reports']]) {
         const input = ['--actor','#{ACTOR}','--target',target,'--json',
           ...(args[0]==='start' ? [] : ['--present']),'eyes',...args]
-        const command = wakeCommand(input,'#{ACTOR}',eyes,target)
-        const r = spawnSync(process.cwd()+'/bin/ace-watch',command.argv,{encoding:'utf8'})
-        if (r.status!==0) throw new Error(r.stderr || r.stdout)
+        const socket = net.connect(root+'/manager')
+        socket.write(JSON.stringify({watch:input})+'\\n')
+        let response = ''
+        for await (const chunk of socket) response += chunk
+        assert.equal(JSON.parse(response).schema,'ace.watch.result/v1')
       }
+      process.exit(0)
     JS
     env = {"HOME" => dir, "PI_CODING_AGENT_DIR" => dir, "HERDR_PANE_ID" => "test", "PATH" => "#{bin}:/usr/bin:/bin", "LANG" => "C.UTF-8",
       "RUBYLIB" => %w[ace-lab ace-runtime].map { |gem| File.join(ROOT, gem, "lib") }.join(":")}
@@ -140,6 +160,9 @@ class WorkerReportLineageTest < AceOverseerTestCase
             assert_raises(Auth::Refusal) { verify.call("status") }
             row[:argv].pop
           end
+          watch[:argv] << "--changes-only"
+          assert_raises(Auth::Refusal) { verify.call("revoke") }
+          watch[:argv].pop
           watch[:argv].delete("--present")
           assert verify.call("revoke")
           assert_raises(Auth::Refusal) { caller.send(:verify_launcher!, watch, "status", group, Process.uid) }
