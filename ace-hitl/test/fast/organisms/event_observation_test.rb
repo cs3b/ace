@@ -29,6 +29,20 @@ class EventObservationTest < AceHitlTestCase
     end
   end
 
+  def test_report_role_can_be_matched_without_exposing_it_on_the_wire
+    with_hitl_dir do |root|
+      manager = Ace::Hitl::Organisms::HitlManager.new(root_dir: root, config: {"hitl" => {"root_dir" => root}})
+      event = manager.create("Result", type: "report", result: "success")
+      manager.update(event.id, set: {"role" => "private-role"})
+      observer = Ace::Hitl::Molecules::EventObservation.new(manager: manager)
+      roles = {}
+      projection = observer.call { |key, role| roles[key] = role }
+      assert_equal({projection.fetch("events").first.fetch("key") => "private-role"}, roles)
+      assert_equal observer.call, projection
+      refute_includes JSON.generate(projection), "private-role"
+    end
+  end
+
   def test_observation_refuses_an_unreadable_store
     skip "root bypasses store permissions" if Process.euid.zero?
 

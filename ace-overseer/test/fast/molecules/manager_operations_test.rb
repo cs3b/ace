@@ -19,7 +19,11 @@ class ManagerOperationsTest < AceOverseerTestCase
     rows = @private
     @task = Task.new(id: "abc.t.123", status: "pending", metadata: {"roles" => Operations::ROLES.first})
     task = @task
-    tasks.define_singleton_method(:show) { |ref| task if task.id == ref }
+    reads = @reads = []
+    tasks.define_singleton_method(:show) do |ref|
+      reads << ref
+      task if task.id == ref
+    end
     tasks.define_singleton_method(:list) { |in_folder:| rows if in_folder == "_overseer" }
     tasks.define_singleton_method(:update) { |id, set:| rows.find { |row| row.id == id }.metadata.merge!(set) }
     @owner = Ace::Overseer::Molecules::ManagerCommission.new(policy: @policy, tasks: tasks)
@@ -60,6 +64,49 @@ class ManagerOperationsTest < AceOverseerTestCase
     assert_equal ["m42"], @operations.call("action" => "intake", "id" => "m42")["tasks"].map { |r| r["id"] }
   end
 
+  def test_paging_prioritizes_valid_commissions_without_loading_inactive_history
+    @private << @manager
+    109.times do |index|
+      @private << Task.new(id: "m#{index}", status: "pending", created_at: Time.at(index + 1),
+        metadata: {"project_task" => "legacy.t.#{index}", "roles" => Operations::ROLES.first})
+    end
+    Ace::Task::Molecules::GitIgnoredPath.stub(:ignored_task?, true) do
+      commission(actions: ["process-reports"])
+      assert_equal "m108", intake["tasks"].first["id"]
+      commission(actions: ["handoff"])
+      @reads.clear
+      first = intake
+      assert_equal 8, @reads.size
+      assert_equal @manager.id, first["tasks"].first["id"]
+      assert first["tasks"].first["eligible"]
+      assert_equal first, intake
+      ids = 14.times.flat_map do |page|
+        result = @operations.call("action" => "intake", "page" => page)
+        assert_equal page < 13, result["more"]
+        result["tasks"].map { |row| row["id"] }
+      end
+      assert_equal [@manager.id] + 108.downto(0).map { |i| "m#{i}" }, ids
+      @policy["hold"] = true
+      assert_equal "m108", intake["tasks"].first["id"]
+      @policy["hold"] = false
+      Time.stub(:now, Time.at(@policy["expires_at"])) do
+        assert_equal "m108", intake["tasks"].first["id"]
+      end
+      @task.content = "binding changed"
+      assert_equal "m108", intake["tasks"].first["id"]
+    end
+  end
+
+  def projected_task(tasks, manager)
+    worktrees = Object.new
+    def worktrees.list_all = {success: true, worktrees: []}
+    sessions = Object.new
+    def sessions.configured? = false
+    source = Ace::Overseer::Molecules::LocalSources.new(task_manager: tasks,
+      worktree_manager: worktrees, project_sessions: sessions, env: {})
+    source.call.fetch("events").find { |event| event["key"] == "overseer-task:#{manager.id}" }
+  end
+
   def test_trusted_intake_executable_and_revocation_after_start
     Dir.mktmpdir("owner-intake") do |root|
       system("git", "init", "-q", root, exception: true)
@@ -86,12 +133,28 @@ class ManagerOperationsTest < AceOverseerTestCase
         manager = tasks.create("Private item #{index}")
         tasks.update(manager.id, move_to: "_overseer", set: {"project_task" => task.id, "roles" => Operations::ROLES.first})
         request = {"manager" => manager.id, "owner" => "owner"}
+        before = projected_task(tasks, manager)
         snapshot = invoke.call(request.merge("operation" => "inspect"))
+        assert_equal before, projected_task(tasks, manager)
         assert_empty owner.actions(tasks.show(manager.id), tasks.show(task.id))
         receipt = invoke.call(snapshot.merge(request, "operation" => "authorize", "actions" => ["delegate"],
           "expires_at" => policy["expires_at"]))
         assert_equal ["delegate"], owner.actions(tasks.show(manager.id), tasks.show(task.id))
+        active = projected_task(tasks, manager)
+        assert_equal before["key"], active["key"]
+        refute_equal before["revision"], active["revision"]
+        refute active.key?("commission_active"), "task metadata alone cannot confer restart priority"
+        refute_includes JSON.generate(active), receipt["revision"]
+        refute_includes JSON.generate(active), receipt["binding"]
+        assert_equal active, projected_task(tasks, manager)
+        Time.stub(:now, Time.at(policy["expires_at"])) do
+          assert_equal active, projected_task(tasks, manager)
+        end
         invoke.call(request.merge("operation" => "revoke", "revision" => receipt["revision"]))
+        revoked = projected_task(tasks, manager)
+        refute revoked.key?("commission_active")
+        assert_equal 3, [before, active, revoked].map { |row| row["revision"] }.uniq.size
+        assert_equal revoked, projected_task(tasks, manager)
         after_revoke = invoke.call(request.merge("operation" => "inspect"))
         refute_equal snapshot.fetch("revision"), after_revoke.fetch("revision")
         assert_empty owner.actions(tasks.show(manager.id), tasks.show(task.id))

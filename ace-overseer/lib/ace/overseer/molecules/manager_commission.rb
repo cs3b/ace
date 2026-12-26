@@ -120,16 +120,32 @@ module Ace::Overseer::Molecules
       File.join(parent, config.format_directory(id: task.id, title: task.title))
     end
 
+    # Cheap negative filter for paging. Only actions verifies the binding.
+    def candidate?(manager)
+      @policy["hold"] == false && active_actions(manager).intersect?(%w[delegate handoff])
+    end
+
+    def current_actions(manager)
+      return [] if active_actions(manager).empty?
+      actions(manager, project_task(manager))
+    end
+
     def actions(manager, task)
-      record = manager.metadata[FIELD]
-      return [] unless task && record.is_a?(Hash) && record["state"] == "active" &&
-        record["expires_at"].is_a?(Integer) && record["expires_at"] > Time.now.to_i &&
-        record["actions"].is_a?(Array) && (record["actions"] - OPERATIONS).empty? &&
-        allowed?(manager, task) && record["binding"] == digest(manager, task)
-      record["actions"]
+      actions = active_actions(manager)
+      return [] unless task && !actions.empty? && allowed?(manager, task) &&
+        manager.metadata[FIELD]["binding"] == digest(manager, task)
+      actions
     end
 
     private
+
+    def active_actions(manager)
+      record = manager.metadata[FIELD]
+      return [] unless record.is_a?(Hash) && record["state"] == "active" &&
+        record["expires_at"].is_a?(Integer) && record["expires_at"] > Time.now.to_i &&
+        record["actions"].is_a?(Array) && (record["actions"] - OPERATIONS).empty?
+      record["actions"]
+    end
 
     def allowed?(manager, task)
       root = manager.metadata["project_root"]

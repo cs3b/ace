@@ -85,7 +85,7 @@ module Ace::Overseer::Molecules
           owners.select! { |row| row.id == request["id"] }
         end
         {"events" => recent(rows, page).map { |event| event_row(event) },
-         "tasks" => recent(owners, page).map { |manager| task_row(manager) },
+         "tasks" => task_page(owners, page),
          "more" => [owners.size, rows.size].max > (page + 1) * PAGE_SIZE}
       when "read"
         event = incoming.fetch(request.fetch("id")) { refuse! }
@@ -110,9 +110,32 @@ module Ace::Overseer::Molecules
 
     private
 
+    # Keep both groups newest-first. Resolve project tasks only for plausible
+    # commissions and the requested page, never the entire inactive backlog.
+    def task_page(owners, page)
+      eligible = []
+      other = []
+      resolved = {}
+      newest_first(owners).each do |owner|
+        resolved[owner.id] = task_row(owner) if @commissions.candidate?(owner)
+        if resolved[owner.id]&.fetch("eligible")
+          eligible << owner
+          break if eligible.size == (page + 1) * PAGE_SIZE
+        else
+          other << owner
+        end
+      end
+      recent = (eligible + other).slice(page * PAGE_SIZE, PAGE_SIZE) || []
+      recent.map { |owner| resolved.fetch(owner.id) { task_row(owner) } }
+    end
+
     def recent(rows, page)
+      newest_first(rows).slice(page * PAGE_SIZE, PAGE_SIZE) || []
+    end
+
+    def newest_first(rows)
       rows.sort_by { |row| [row.respond_to?(:created_at) ? row.created_at.to_i : 0, row.id.to_s] }
-        .reverse.slice(page * PAGE_SIZE, PAGE_SIZE) || []
+        .reverse
     end
 
     def managers

@@ -103,6 +103,126 @@ class OverseerEventObservationTest < AceOverseerTestCase
     end
   end
 
+  def with_manager_policy
+    path, digest = ENV.values_at("ACE_MANAGER_POLICY", "ACE_MANAGER_DIGEST")
+    Dir.mktmpdir do |tmp|
+      Dir.chdir(tmp) do
+        system("git", "init", "-q", ".", exception: true)
+        File.write(".gitignore", "/.ace-tasks/_overseer/\n")
+        policy = {"root" => tmp, "recipient" => "self", "role" => "project-overseer",
+          "issuer_uid" => Process.uid, "expires_at" => Time.now.to_i + 600, "hold" => false}
+        file = ENV["ACE_MANAGER_POLICY"] = File.join(tmp, "policy.json")
+        File.write(file, JSON.generate(policy), perm: 0o600)
+        ENV["ACE_MANAGER_DIGEST"] = Digest::SHA256.file(file).hexdigest
+        yield tmp, policy
+      end
+    end
+  ensure
+    ENV["ACE_MANAGER_POLICY"], ENV["ACE_MANAGER_DIGEST"] = path, digest
+  end
+
+  def test_only_the_current_unresolved_commissioned_report_gets_a_restart_hint
+    with_manager_policy do |tmp, policy|
+      tasks = Ace::Task::Organisms::TaskManager.new(root_dir: File.join(tmp, ".ace-tasks"))
+      project = tasks.create("Project")
+      roles = %w[worker reviewer integrator]
+      tasks.update(project.id, set: {"roles" => roles})
+      manager = tasks.create("Manager", status: "in-progress")
+      expiry = policy["expires_at"]
+      tasks.update(manager.id, move_to: "_overseer", set: {"project_task" => project.id, "roles" => roles})
+      step = tasks.create_subtask(manager.id, "Worker", status: "in-progress")
+      tasks.update(step.id, set: {"assignment" => "worker-1"})
+      issuer = Ace::Overseer::Molecules::ManagerCommission.new(policy: policy, tasks: tasks)
+      request = {"owner" => "self", "manager" => manager.id}
+      authorize = lambda do |actions|
+        snapshot = issuer.transition(request.merge("operation" => "inspect"))
+        issuer.transition(request.merge(snapshot, "operation" => "authorize", "actions" => actions, "expires_at" => expiry))
+      end
+      record = authorize.call(%w[delegate process-reports])
+      root = File.join(tmp, "hitl")
+      hitl = Ace::Hitl::Organisms::HitlManager.new(root_dir: root,
+        config: {"hitl" => {"root_dir" => root, "recipients" => {"self" => {"machine" => "lab", "panel" => "w7:p1"}}}})
+      event = hitl.create("Worker result", type: "report", result: "success", to: "self", assignment: "worker-1", task: project.id)
+      projection = Ace::Hitl::Molecules::EventObservation.new(manager: hitl)
+      hitl.update(event.id, set: {"role" => "private-role"})
+      tasks.update(step.id, set: {"role" => "private-role"})
+      row = projection.call(owner: "self").fetch("events").first
+      foreign = row.merge("project_root" => "/lab/other", "key" => "foreign")
+      projects = ->(**) { {"events" => [foreign], "sources" => {}} }
+      worktrees = Object.new
+      def worktrees.list_all = {success: true, worktrees: []}
+      sessions = Object.new
+      def sessions.configured? = false
+      local = Ace::Overseer::Molecules::LocalSources.new(task_manager: tasks,
+        worktree_manager: worktrees, project_sessions: sessions, env: {})
+      observer = Ace::Overseer::Molecules::EventObservation.new(hitl: projection, task_manager: tasks,
+        local_sources: local, project_observations: projects, config: {})
+      observe = -> { work_events(observer.call(owner: "self")).to_h { |entry| [entry["key"], entry] } }
+      current = observe.call
+      assert_equal current, observe.call
+      assert_equal foreign, current.fetch("foreign")
+      refute_includes JSON.generate(current), record["binding"]
+      marked = row.merge("commission_report" => true)
+      assert_equal marked, current.fetch(row["key"])
+      owner = current.values.find { |entry| entry["source_id"] == manager.id }
+      key = owner.fetch("key")
+      assert_equal true, owner["commission_active"]
+      quiet = lambda do
+        result = observe.call
+        assert_equal row, result.fetch(row["key"])
+        assert_equal owner.except("commission_active"), result.fetch(key)
+      end
+      file = ENV.delete("ACE_MANAGER_POLICY")
+      quiet.call
+      ENV["ACE_MANAGER_POLICY"] = file
+      digest = ENV["ACE_MANAGER_DIGEST"]
+      ENV["ACE_MANAGER_DIGEST"] = "invalid"
+      quiet.call
+      ENV["ACE_MANAGER_DIGEST"] = digest
+      tasks.update(manager.id, set: {"launch_hold" => true})
+      quiet.call
+      tasks.update(manager.id, set: {"launch_hold" => false})
+      assert_equal current, observe.call
+      # A public reference must not make the private allocation ambiguous.
+      copy = tasks.create("Public reference", status: "in-progress")
+      tasks.update(copy.id, set: {"project_task" => project.id, "assignment" => "worker-1", "role" => "private-role"})
+      assert_equal marked, observe.call.fetch(row["key"])
+      tasks.update(copy.id, move_to: "_overseer")
+      assert_equal row, observe.call.fetch(row["key"]), "two private matches must not grant a restart hint"
+      tasks.update(copy.id, set: {"assignment" => "different"})
+      assert_equal marked, observe.call.fetch(row["key"])
+      Time.stub(:now, Time.at(expiry)) { assert_equal row, observe.call.fetch(row["key"]) }
+      refute_includes JSON.generate(current), "private-role"
+      tasks.update(step.id, set: {"role" => "other"})
+      assert_equal row, observe.call.fetch(row["key"])
+      tasks.update(step.id, set: {"role" => "private-role", "assignment" => "worker-2"})
+      assert_equal row, observe.call.fetch(row["key"])
+      receipt = row.slice("key", "revision").merge("cleanup" => "complete", "continuation" => "pending")
+      tasks.update(step.id, set: {"assignment" => "worker-1", "processed_report" => event.id, "report_receipt" => receipt})
+      assert_equal marked, observe.call.fetch(row["key"])
+      tasks.update(step.id, set: {"report_receipt" => receipt.merge("continuation" => "complete")})
+      assert_equal row, observe.call.fetch(row["key"])
+      tasks.update(step.id, set: {"report_receipt" => receipt.merge("continuation" => "complete", "revision" => "old")})
+      assert_equal marked, observe.call.fetch(row["key"])
+      authorize.call(["delegate"])
+      assert_equal row, observe.call.fetch(row["key"])
+      receipt = authorize.call(["process-reports"])
+      assert_equal marked, observe.call.fetch(row["key"])
+      issuer.transition(request.merge("operation" => "revoke", "revision" => receipt["revision"]))
+      assert_equal row, observe.call.fetch(row["key"])
+      authorize.call(%w[delegate process-reports])
+      owner = observe.call.fetch(key)
+      assert_equal true, owner["commission_active"]
+      tasks.update(project.id, set: {"priority" => "high"})
+      quiet.call
+      authorize.call(%w[delegate process-reports])
+      assert_equal marked, observe.call.fetch(row["key"])
+      tasks.update(step.id, set: {"status" => "done"})
+      tasks.update(manager.id, set: {"status" => "done"})
+      refute observe.call.values.any? { |entry| entry["commission_active"] || entry["commission_report"] }
+    end
+  end
+
   def test_project_report_is_settled_only_by_the_lab_private_manager
     Dir.mktmpdir do |tmp|
       tasks = Ace::Task::Organisms::TaskManager.new(root_dir: File.join(tmp, "tasks"))
