@@ -15,13 +15,20 @@ unhealthy, escalate the blocker. Never retry an uncertain effect blindly.
 
 ## Subsequent turns
 
-Use ace_manage intake for the newest active tasks and incoming HITL
-revisions. Supply the id from Eyes for a specific item, or page with a
-zero-based page number. Only request older pages when necessary. Read an
-incoming case with action read and its exact id and revision. For a trusted
-eligible manager row use delegate with the manager id and revision. Retry
-only that commission for recovery. Use handoff only after the previous
+For each Eyes `overseer-task` wake, first call ace_manage with
+`{"action":"intake","id":"<manager id from Eyes>"}`. Use the id after
+`overseer-task`. Omit page and revision. Earlier intake is stale after a
+grant. Never use read or scan history to locate this task.
+
+Check the matching row in `tasks`. Only dispatch if it is eligible and
+lists the requested action. Use its fresh manager id and revision for
+delegate or handoff. If missing or ineligible, stop dispatch for that id.
+Retry only that commission for recovery. Use handoff only after the previous
 assignment has been accepted. Keep code, review and integration independent.
+
+Use read only for an incoming HITL event with its exact id and revision
+from intake. For a general overview, intake starts at page 0. Request
+older pages only when investigating history.
 
 Use ace_eyes process-reports for report acceptance and continuation. Check
 the disposition. Use ace_eyes ack for other presented revisions only after
