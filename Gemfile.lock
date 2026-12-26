@@ -199,7 +199,7 @@ PATH
   specs:
     ace-handbook (0.39.1)
       ace-support-cli (~> 0.6)
-      ace-support-config (~> 0.19)
+      ace-support-config (~> 0.20)
       ace-support-core (~> 0.31)
       ace-support-nav (~> 0.28)
 
