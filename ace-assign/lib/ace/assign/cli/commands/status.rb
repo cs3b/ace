@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require_relative "resume_view"
 
 module Ace
   module Assign
@@ -37,7 +38,7 @@ module Ace
           desc "Display current workflow queue status"
 
           option :flat, aliases: ["-f"], type: :boolean, default: false, desc: "Show flat list (full mode only)"
-          option :mode, desc: "Text output mode (compact, progress, full)", default: "compact"
+          option :mode, desc: "Output mode (compact, progress, full, resume)", default: "compact"
           option :format, desc: "Output format (table, json)", default: "table"
           option :quiet, aliases: ["-q"], type: :boolean, default: false, desc: "Suppress non-essential output"
           option :debug, aliases: ["-d"], type: :boolean, default: false, desc: "Show debug output"
@@ -46,6 +47,15 @@ module Ace
 
           def call(**options)
             target = resolve_assignment_target(options)
+            if options[:mode] == "resume"
+              if options[:flat] || options[:all]
+                raise Ace::Support::Cli::Error, "--mode resume cannot be combined with --flat or --all"
+              end
+              resume = ResumeView.new(pinned_evidence_view(target), target_identity(target))
+              puts(options[:format] == "json" ? JSON.pretty_generate(resume.to_h) : resume.to_s) unless options[:quiet]
+              return
+            end
+
             view = resolve_assignment_view(target)
 
             return if options[:quiet]

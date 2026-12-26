@@ -12,12 +12,24 @@ module Ace
           desc "Show instructions for the active, next, or explicit step"
 
           argument :step, required: false, desc: "Exact step number to inspect"
+          option :report, type: :boolean, desc: "Read a validated report body for an explicit step and assignment"
           option :assignment, desc: "Target specific assignment ID"
           option :quiet, aliases: ["-q"], type: :boolean, default: false, desc: "Suppress non-essential output"
           option :debug, aliases: ["-d"], type: :boolean, default: false, desc: "Show debug output"
 
           def call(step: nil, **options)
             target = resolve_assignment_target(options)
+            if options[:report]
+              raise Ace::Support::Cli::Error, "--report requires an explicit step number" if step.to_s.strip.empty?
+
+              # Read the scanner-validated body even during an interrupted finish.
+              # Normal instructions remain blocked until the interruption is resolved.
+              selected = resolve_step(pinned_evidence_view(target), step, target)
+              raise StepErrors::InvalidState, "Step #{step} has no report" unless selected.report
+
+              print selected.report unless options[:quiet]
+              return
+            end
             view = resolve_assignment_view(target)
             view.scoped_state.check_recovery!
             inspected = resolve_step(view, step, target)
