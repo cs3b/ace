@@ -203,6 +203,8 @@ ace-assign step 010 --report --assignment "$ASSIGNMENT_TARGET"
 
 The summary shows progress, what to inspect first, active or upcoming work, unresolved failures, interruptions and the latest completed step. Scoped reads omit the parent task. Load `wfi://assign/drive-forks` when indicated. The summary leaves instructions and report bodies out of the response. It never expands task context or runs project commands.
 
+If the action is `blocked_by_assignment_recovery`, stop and notify the assignment owner. Even active work must wait. Recheck the same scope after recovery. For failed steps without a report, read the reason with `ace-assign status --mode full --assignment "$ASSIGNMENT_TARGET"`.
+
 Use the explicit step number to read the validated report body without frontmatter, even during an interrupted finish. A missing report, invalid attempt or step outside the selected scope fails the read. The queue stays unchanged.
 
 Check ownership, revision, test receipts and remote outcomes before continuing. A valid report alone cannot prove that a PR still exists or checks still apply. Resolve uncertainty before repeating an action. For authorized task work, confirm the step's task and use `ace-task plan REF --preview` to identify missing required context. Preserve explicit bundles and protected access boundaries.

@@ -50,7 +50,7 @@ module Ace
               step = view.state.find_by_number(explicit_step)
               raise StepErrors::NotFound, "Step #{explicit_step} not found in queue" unless step
 
-              if target.scope && !target.scope.strip.empty? && !view.scoped_state.in_subtree?(target.scope, step.number)
+              if view.scope_root && !view.scoped_state.in_subtree?(view.scope_root, step.number)
                 raise StepErrors::NotFound, "Step #{explicit_step} is outside subtree #{target.scope}"
               end
 

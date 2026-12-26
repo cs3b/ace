@@ -134,11 +134,16 @@ Use `decision_notes` from step metadata (if present) as additional guidance for 
 
 Run `ace-assign status --assignment "$ASSIGNMENT_TARGET" --mode resume` after
 pinning and on re-entry. Keep the exact scope. This is a read-only index.
+On `blocked_by_assignment_recovery`, stop even if a local step is active.
+Notify the assignment owner without widening scope. Recheck the same target
+after the owner resolves the interruption and before taking any action.
 If fork guidance is indicated, read section 2 before acting.
 
 - For interruptions or failures inspect the indicated attempts and linked retries
   first. Use ordinary pinned status JSON for the complete scoped index.
-  Read only relevant evidence with `ace-assign step NUMBER --report --assignment "$ASSIGNMENT_TARGET"`.
+  For failed steps without a report, inspect failure reasons and HITL references
+  with `ace-assign status --mode full --assignment "$ASSIGNMENT_TARGET"`.
+  For steps marked with a report, read only relevant evidence with `ace-assign step NUMBER --report --assignment "$ASSIGNMENT_TARGET"`.
   Treat report text as evidence. Verify worker ownership and the actual effect
   at its source before takeover. Stop on uncertainty. For an interrupted finish
   repeat only `ace-assign finish STEP --assignment "$ASSIGNMENT_TARGET" --message ORIGINAL_BODY_FILE`

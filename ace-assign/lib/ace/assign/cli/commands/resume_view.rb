@@ -48,6 +48,11 @@ module Ace
                 lines << label
               end
             end
+            if data[:action] == :blocked_by_assignment_recovery
+              lines << "Stop and notify the assignment owner. Keep this scope until recovery is confirmed."
+              return lines.join("\n")
+            end
+            lines << "Read failure reasons: ace-assign status --mode full --assignment TARGET" if data[:unresolved].any?
             lines << "Read one report: ace-assign step NUMBER --report --assignment TARGET"
             lines << "Verify ownership, revision and actual effects before reuse. Never replay an uncertain action."
             lines.join("\n")
@@ -56,6 +61,9 @@ module Ace
           private
 
           def action(failures)
+            if @view.scope_root && @view.state.recovery_steps.any? { |s| !@state.in_subtree?(@view.scope_root, s.number) }
+              return :blocked_by_assignment_recovery
+            end
             return :verify_interruption if @state.recovery_steps.any?
             return :inspect_failure if failures.any?
             return :verify_active if @view.active_steps.any?
