@@ -174,6 +174,14 @@ async function start() {
         JSON.stringify(read(previous + '/launch.json')) !== JSON.stringify(config)) fail()
   }
   if (!Number.isSafeInteger(policy.expires_at) || policy.expires_at <= Date.now() / 1000) fail()
+  // The checked policy carries the original lease expiry across session recovery.
+  // Pi appends both system prompts, preserving the packaged role instructions.
+  if (policy.lease) args.push('--append-system-prompt',
+    `Worker authorization ends at ${new Date(policy.expires_at * 1000).toISOString()}. Check UTC with date -u as needed. ` +
+    'Read focused excerpts and preserve required evidence in assignment records. ' +
+    'Reserve time for verification and reporting before expiry. Leave unfinished steps open. Check this assignment for a prior report. ' +
+    "Only if unable to finish, use the brief's ace-coworker report command once with --result error --message and a quoted account of the cause, " +
+    'verified progress and remaining steps. Never duplicate a report, retry uncertain delivery or claim unverified success.')
   const ops = http.createServer(workerRelay(config,policy,keys))
   if (!args.includes('--session')) args.unshift('--session',reserveSession(root))
   const expected = args[args.indexOf('--session')+1]

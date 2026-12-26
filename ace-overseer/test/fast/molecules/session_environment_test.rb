@@ -127,7 +127,7 @@ class SessionEnvironmentTest < AceOverseerTestCase
     end
   end
 
-  def test_leased_worker_isolated_from_credential_and_refuses_missing_handoff
+  def test_leased_worker_keeps_private_handoff_and_deadline_across_resume
     prepare_managed("worker")
     credential = File.join(@root, "lease")
     File.write(credential, "synthetic-worker-credential", perm: 0o400)
@@ -136,30 +136,49 @@ class SessionEnvironmentTest < AceOverseerTestCase
     stat = File.stat(lock)
     write_private(@role, @policy.except("token").merge("lease" => "lease-123", "credential" => credential,
       "state" => "active", "lifetime" => "#{stat.dev}:#{stat.ino}"))
+    sdk = File.expand_path("../../../../.ace-local/sdk/node_modules", __dir__)
+    sdk = nil unless File.directory?(sdk)
+    @document["session_runtime"]["path"] << sdk if sdk
     probe = File.join(@work, "leased.mjs")
     File.write(probe, <<~JS)
       import fs from 'node:fs'
       if (fs.existsSync(#{credential.inspect}) || fs.existsSync(#{@role.inspect}) ||
-          JSON.stringify(process.env).includes('synthetic-worker')) process.exit(1)
-      console.log('isolated')
+          /synthetic-|lease-123/.test(JSON.stringify([process.env,process.argv]))) process.exit(1)
+      const sdk = #{JSON.generate(sdk)}
+      const args = process.argv.slice(2)
+      const prompts = sdk
+        ? (await import(sdk+'/@earendil-works/pi-coding-agent/dist/cli/args.js')).parseArgs(args).appendSystemPrompt
+        : args.flatMap((arg,i) => arg === '--append-system-prompt' ? [args[i+1]] : [])
+      console.log(JSON.stringify(prompts))
       process.stdin.resume()
     JS
     File.chmod(0o700, probe)
     @document["session_runtime"]["pi"] = probe
-    %i[live occupied missing].each do |scenario|
+    deadline = Time.at(@policy.fetch("expires_at")).utc.iso8601(3)
+    guidance = "Worker authorization ends at #{deadline}. Check UTC with date -u as needed. " \
+      "Read focused excerpts and preserve required evidence in assignment records. " \
+      "Reserve time for verification and reporting before expiry. Leave unfinished steps open. Check this assignment for a prior report. " \
+      "Only if unable to finish, use the brief's ace-coworker report command once with --result error --message and a quoted account of the cause, " \
+      "verified progress and remaining steps. Never duplicate a report, retry uncertain delivery or claim unverified success."
+    previous = nil
+    %i[live resume occupied missing].each do |scenario|
       environment.with_environment(root: @work, assignment: "task", role: "worker") do |file, directory, args|
         @directories << directory
         env = JSON.parse(File.read(file)).merge("HERDR_ENV" => "1", "HERDR_PANE_ID" => "pane")
+        args += ["--session", Ace::Overseer::Molecules::SessionEnvironment.reserved_session(previous)] if scenario == :resume
+        args += ["--append-system-prompt", "original role"]
+        previous = directory
         File.open(lock) do |probe_lock|
           File.unlink(credential) if scenario == :missing
           probe_lock.flock(File::LOCK_EX) if scenario == :occupied
           Open3.popen3(env, "pi", *args, chdir: @work, unsetenv_others: true) do |input, output, error, wait|
-            if scenario == :live
-              assert_equal "isolated\n", output.gets
+            launched = %i[live resume].include?(scenario)
+            if launched
+              assert_equal ["original role", guidance], JSON.parse(output.gets)
               refute probe_lock.flock(File::LOCK_EX | File::LOCK_NB)
             end
             input.close
-            assert_equal scenario == :live, wait.value.success?
+            assert_equal launched, wait.value.success?
             assert probe_lock.flock(File::LOCK_EX | File::LOCK_NB)
             refute_includes error.read, "synthetic-worker"
           end
@@ -193,6 +212,7 @@ class SessionEnvironmentTest < AceOverseerTestCase
       import assert from 'node:assert/strict'
       import {execFileSync} from 'node:child_process'
       const file = #{@bundle.inspect} + '/Gemfile'
+      assert.equal(process.argv.includes("--append-system-prompt"),false)
       assert.equal(process.env.BUNDLE_GEMFILE,undefined)
       assert.equal(fs.readFileSync(#{@bundle.inspect}+'/.bundle/config','utf8').includes('private'),false)
       for (const name of [file,file+'.lock']) assert.throws(()=>fs.appendFileSync(name,'x'),{code:'EROFS'})
