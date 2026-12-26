@@ -69,23 +69,51 @@ class ResumeTest < AceAssignTestCase
       assert_equal "verify_interruption", data["action"]
       assert_equal "010", data.fetch("interrupted").first.fetch("number")
       refute data.key?("next")
+      sibling = "#{@id}@020"
+      blocked = JSON.parse(resume(sibling))
+      assert_equal "blocked_by_assignment_recovery", blocked["action"]
+      assert_empty blocked["interrupted"]
+      refute blocked.key?("next")
+      refute_includes resume(sibling), "010"
+      assert_includes resume(sibling, format: "table"), "notify the assignment owner"
       assert_equal "PR already exists", report("010")
       assert_equal data, JSON.parse(resume)
       @executor.finish_step(report_content: "PR already exists", step_number: "010", pinned: true)
       assert_equal "020", JSON.parse(resume).dig("next", "number")
+      assert_equal "inspect_next", JSON.parse(resume(sibling))["action"]
       File.open(Dir[File.join(@assignment.reports_dir, "*")].first, "a") { |f| f << "changed" }
       assert_raises(Ace::Assign::StepErrors::InvalidState) { report("010") }
       assert_raises(Ace::Assign::StepErrors::InvalidState) { resume }
     end
   end
 
+  def test_interruption_blocks_even_an_active_sibling
+    with_queue do
+      first = @executor.start_step.fetch(:started)
+      original = File.read(first.file_path)
+      @executor.finish_step(report_content: "private proof")
+      @executor.start_step
+      target = "#{@id}@020"
+      assert_equal "verify_active", JSON.parse(resume(target))["action"]
+      # Restore the active step to represent a crash just after its report landed.
+      File.write(first.file_path, original)
+      data = JSON.parse(resume(target))
+      assert_equal "020", data.fetch("active").first.fetch("number")
+      assert_equal "blocked_by_assignment_recovery", data["action"]
+      refute_includes resume(target), "private proof"
+    end
+  end
+
   def test_failure_and_retry_are_visible_without_claiming_success
     with_queue(task: nil) do
       @executor.start_step
-      @executor.fail(create_report(@cache, "needs verification"))
+      @executor.fail("needs verification")
       assert_equal "inspect_failure", JSON.parse(resume)["action"]
       refute JSON.parse(resume).key?("next")
       refute_includes resume(format: "table"), "ace-task plan"
+      assert_includes resume(format: "table"), "--mode full"
+      refute_includes resume, "needs verification"
+      assert_includes invoke(Ace::Assign::CLI::Commands::Status.new, assignment: @id, mode: "full"), "needs verification"
       @executor.retry_step("010")
       assert_equal "010", JSON.parse(resume).dig("next", "retry_of")
       assert_equal "010", JSON.parse(resume).fetch("unresolved").first.fetch("number")
@@ -110,6 +138,8 @@ class ResumeTest < AceAssignTestCase
       @executor.finish_step(report_content: "inside proof")
       assert_equal "verify_completion", JSON.parse(resume(target))["action"]
       assert_equal "inside proof", report("020", target)
+      assert_equal "inside proof", report("020", "#{@id}@20")
+      assert_raises(Ace::Assign::StepErrors::NotFound) { report("010", "#{@id}@20") }
       assert_equal "inspect_next", JSON.parse(resume)["action"]
     end
   end
