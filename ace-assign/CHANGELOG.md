@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-26
+
+### Added
+
+- [Resume from a pinned assignment and inspect reports on demand](migrations/8zpved-resume-evidence.md) with `status --mode resume` and `step NUMBER --report`. The driver loads parallel work instructions separately.
+
 ## [0.74.6] - 2026-12-26
 
 ### Changed

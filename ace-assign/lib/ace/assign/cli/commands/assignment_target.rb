@@ -32,6 +32,18 @@ module Ace
             explicit_target || env_target || Target.new(assignment_id: nil, scope: nil)
           end
 
+          def pinned_evidence_view(target)
+            unless /\A[a-zA-Z0-9_-]+\z/.match?(target.assignment_id.to_s)
+              raise Ace::Support::Cli::Error, "Pin --assignment ID or ID@SCOPE before inspecting recovery evidence"
+            end
+
+            view = resolve_assignment_view(target)
+            unless view.assignment.id == target.assignment_id
+              raise Ace::Support::Cli::Error, "Assignment metadata does not match the pinned target"
+            end
+            view
+          end
+
           def parse_assignment_target(raw)
             value = raw.to_s.strip
             raise Ace::Support::Cli::Error, "Assignment target cannot be empty" if value.empty?

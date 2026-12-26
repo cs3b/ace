@@ -1,7 +1,7 @@
 PATH
   remote: ace-assign
   specs:
-    ace-assign (0.74.6)
+    ace-assign (0.75.0)
       ace-b36ts (~> 0.14)
       ace-bundle (~> 0.47.0)
       ace-git (~> 0.30)

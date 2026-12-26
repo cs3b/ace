@@ -191,6 +191,22 @@ ace-assign status --assignment abc123
 ace-assign finish 020 --message report.md --assignment abc123
 ```
 
+### Resume an assignment
+
+Confirm the original assignment and worktree. Pin the ID including any scope, either explicitly or via `ACE_ASSIGN_DEFAULT_TARGET`. Both reads below reject implicit latest selection.
+
+```bash
+ace-assign status --assignment "$ASSIGNMENT_TARGET" --mode resume
+ace-assign status --assignment "$ASSIGNMENT_TARGET" --mode resume --format json
+ace-assign step 010 --report --assignment "$ASSIGNMENT_TARGET"
+```
+
+The summary shows progress, what to inspect first, active or upcoming work, unresolved failures, interruptions and the latest completed step. Scoped reads omit the parent task. Load `wfi://assign/drive-forks` when indicated. The summary leaves instructions and report bodies out of the response. It never expands task context or runs project commands.
+
+Use the explicit step number to read the validated report body without frontmatter, even during an interrupted finish. A missing report, invalid attempt or step outside the selected scope fails the read. The queue stays unchanged.
+
+Check ownership, revision, test receipts and remote outcomes before continuing. A valid report alone cannot prove that a PR still exists or checks still apply. Resolve uncertainty before repeating an action. For authorized task work, confirm the step's task and use `ace-task plan REF --preview` to identify missing required context. Preserve explicit bundles and protected access boundaries.
+
 ### Recover an interrupted finish
 
 Use the original assignment ID and exact step number. Check worker ownership,
