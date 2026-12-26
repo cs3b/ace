@@ -31,9 +31,9 @@ class ManagerWakeTest < AceOverseerTestCase
     super
   end
 
-  def manager(hold:, lease: false)
+  def manager(hold:, lease: false, launcher: File.join(ROOT, "ace-overseer/libexec/manager.mjs"))
     script = <<~JS
-      import {managerServer} from #{File.join(ROOT, "ace-overseer/libexec/manager.mjs").to_json}
+      import {managerServer} from #{launcher.to_json}
       import {createHash} from "node:crypto"
       import fs from "node:fs"
       const root=process.cwd(), eyes=root+'/eyes.json'
@@ -71,6 +71,40 @@ class ManagerWakeTest < AceOverseerTestCase
     File.write("#{@root}/next", JSON.generate(schema: "ace.hitl.observation/v1", events: events,
       sources: {tasks: {status: "ok"}}))
     File.rename("#{@root}/next", "#{@root}/observation.json")
+  end
+
+  def test_numbered_eyes_ref_survives_manager_relay_and_only_acks_presented_revision
+    # Substitute only the readiness peer. Keep the manager socket, CLI and Eyes real.
+    launcher = File.join(@root, "manager.mjs")
+    FileUtils.cp(File.join(ROOT, "ace-overseer/libexec/manager.mjs"), launcher)
+    File.write(File.join(@root, "manager-operation.rb"), <<~'RUBY')
+      require "json"
+      abort unless JSON.parse($stdin.read) == {"action" => "ready"}
+      print "true"
+    RUBY
+    executor = {id: "a" * 64, key: "a" * 64, revision: "b" * 64, type: "executor", path: "/project/ace-t.vj3"}
+    worktree = executor.merge(id: "c" * 64, key: "c" * 64, revision: "d" * 64, type: "worktree")
+    observe(executor, worktree)
+    manager(hold: false, launcher: launcher) do
+      request("eyes", "start", "--config", "#{@root}/eyes.json")
+      ref = state.dig("eyes", "pending", worktree[:key], "ref")
+      assert_equal "ace-t.vj3#2", ref
+      view = request("--present", "eyes", "status", ref)
+      assert_includes view.fetch("text"), ref
+      assert_equal [[worktree[:key], worktree[:revision]]], state.dig("targets", TARGET, "presented")
+
+      observe(executor, worktree.merge(revision: "e" * 64))
+      request("eyes", "observe")
+      stale = request("--present", "eyes", "ack", "worktree:#{ref}")
+      assert_includes stale.fetch("text"), "newer revision remains pending"
+      assert_equal worktree[:revision], state.dig("eyes", "acknowledged", worktree[:key])
+      assert_equal "e" * 64, state.dig("eyes", "pending", worktree[:key], "revision")
+
+      request("--present", "eyes", "status", ref)
+      assert_equal "acknowledged #{ref}", request("--present", "eyes", "ack", ref).fetch("text")
+      assert_equal [executor[:key]], state.dig("eyes", "pending").keys
+      assert_equal "e" * 64, state.dig("eyes", "acknowledged", worktree[:key])
+    end
   end
 
   def test_active_lease_restarts_quietly_and_delivers_the_changed_owner_once
