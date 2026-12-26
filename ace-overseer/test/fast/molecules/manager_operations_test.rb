@@ -90,42 +90,11 @@ class ManagerOperationsTest < AceOverseerTestCase
     end
   end
 
-  def test_installed_tool_routes_an_overseer_task_without_retrying_an_effect
-    script = <<~JS
-      import assert from "node:assert/strict"
-      import net from "node:net"
-      import {EventEmitter} from "node:events"
-      import install from "./manager-tools.mjs"
-      import {operation} from "./manager.mjs"
-      let tool
-      install({on(){}, registerTool(t){tool=t}})
-      const requests=[]
-      let response=""
-      net.connect=()=>{
-        const socket=new EventEmitter()
-        socket.setEncoding=()=>{}
-        socket.write=data=>{
-          requests.push(JSON.parse(data))
-          if (response) socket.emit("data",response)
-          socket.emit("close")
-        }
-        return socket
-      }
-      const id="abc.t.321",revision="a".repeat(64)
-      const ask=async args=>(await tool.execute("",args)).content[0].text
-      const lookup={action:"intake",id}
-      operation(lookup)
-      assert.throws(()=>operation({...lookup,page:0}))
-      assert.match(tool.description,/overseer-task.*intake.*id/)
-      assert.match(await ask({action:"read",id,revision}),/overseer-task.*intake.*id/)
-      assert.match(await ask({action:"delegate",id,revision}),/unconfirmed/)
-      response=JSON.stringify({tasks:[{id,revision,eligible:true}]})
-      assert.equal(await ask(lookup),response)
-      assert.deepEqual(requests,[{action:"read",id,revision},{action:"delegate",id,revision},lookup])
-    JS
-    _, err, status = Open3.capture3("node", "--input-type=module", "-e", script,
-      chdir: File.expand_path("../../../libexec", __dir__))
-    assert status.success?, err
+  def test_installed_manager_request_contract
+    Dir.mktmpdir("manager-tools") do |dir|
+      _, err, status = Open3.capture3("node", File.join(__dir__, "manager_tools.mjs"), File.join(dir, "manager"))
+      assert status.success?, err
+    end
   end
 
   def test_paging_prioritizes_valid_commissions_without_loading_inactive_history

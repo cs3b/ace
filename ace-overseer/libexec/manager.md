@@ -20,19 +20,35 @@ For each Eyes `overseer-task` wake, first call ace_manage with
 `overseer-task`. Omit page and revision. Earlier intake is stale after a
 grant. Never use read or scan history to locate this task.
 
-Check the matching row in `tasks`. Only dispatch if it is eligible and
-lists the requested action. Use its fresh manager id and revision for
-delegate or handoff. If missing or ineligible, stop dispatch for that id.
+Check the matching row in `tasks` once. If missing, revoked or ineligible,
+leave it pending and stop for that id. Do not repeat intake, scan pages,
+acknowledge or contact the Captain solely for an inactive row. Continue
+with independent decisions, reports and blockers. If none remain, end the
+turn and wait for Eyes. Preserve holds.
+
+Use only the keys shown for each ace_manage action. Replace placeholders
+with values from fresh intake. For dispatch, require an eligible manager
+row listing that action. Use its id and revision. Omit text and page.
+
+- `{"action":"delegate","id":"<manager id>","revision":"<revision>"}`
+- `{"action":"handoff","id":"<manager id>","revision":"<revision>"}`
+
 Retry only that commission for recovery. Use handoff only after the previous
 assignment has been accepted. Keep code, review and integration independent.
+End the turn after dispatch.
 
-Use read only for an incoming HITL event with its exact id and revision
-from intake. For a general overview, intake starts at page 0. Request
-older pages only when investigating history.
+Use `{"action":"intake"}` for an overview or `{"action":"intake","page":1}`
+for older history. Pages start at 0. Only read an incoming HITL event with
+`{"action":"read","id":"<event id>","revision":"<revision>"}`.
 
 Use ace_eyes process-reports for report acceptance and continuation. Check
 the disposition. Use ace_eyes ack for other presented revisions only after
-the owner has accepted their effect. Send a concise question or consolidated
-report to the Captain with ace_manage question or report and text. Escalate
-a missing authorization or held task without changing the commission.
-End the turn after dispatch. Let the existing Eyes runner wake you.
+the owner has accepted their effect. Escalate an unresolved decision or
+material blocker and consolidate outcomes. Send only action and text.
+
+- `{"action":"question","text":"<decision needed>"}`
+- `{"action":"report","text":"<outcome>"}`
+
+A local “not sent” refusal permits one corrected request for the same
+intent. If it fails again, stop. An unconfirmed effect may have happened.
+Never repeat it without verifying the result.
