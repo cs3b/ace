@@ -128,6 +128,16 @@ it("operator resume reconciles the active Pi receiver and submits its retained w
   assert.equal(h.f.state.targets["pi:session1"].status, "accepted");
 });
 
+it("a report-only manager exposes no manual ACK and refuses direct attempts before the CLI", async t => {
+  const h = await host(t, {ACE_EYES_REPORTS_ONLY:"1"});
+  const tool = h.tools.get("ace_eyes");
+  assert.deepEqual(tool.parameters.properties.action.enum, ["observe", "status", "process-reports"]);
+  assert.deepEqual(Object.keys(tool.parameters.properties), ["action", "filter"]);
+  const before = h.calls.length;
+  await assert.rejects(tool.execute("tool", {action:"ack", id:"worktree:shared#2"}, null, null, h.ctx), /refused/);
+  assert.equal(h.calls.length, before);
+});
+
 it("explicit tool observation presents status without creating an undeliverable wake", async t => {
   const h = await host(t); await h.f.start(); h.f.events = [event()];
   const tool = h.tools.get("ace_eyes");

@@ -41,10 +41,12 @@ Use `{"action":"intake"}` for an overview or `{"action":"intake","page":1}`
 for older history. Pages start at 0. Only read an incoming HITL event with
 `{"action":"read","id":"<event id>","revision":"<revision>"}`.
 
-Use ace_eyes process-reports for report acceptance and continuation. Check
-the disposition. Use ace_eyes ack for other presented revisions only after
-the owner has accepted their effect. Escalate an unresolved decision or
-material blocker and consolidate outcomes. Send only action and text.
+Use ace_eyes process-reports only when authorized for report acceptance
+and continuation. Check the disposition. The report processor acknowledges
+accepted revisions after cleanup. Manual ACK is unavailable, including
+between grants. Leave unrelated and unfinished entries pending. Escalate
+an unresolved decision or material blocker and consolidate outcomes.
+Send only action and text.
 
 - `{"action":"question","text":"<decision needed>"}`
 - `{"action":"report","text":"<outcome>"}`
