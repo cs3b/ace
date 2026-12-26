@@ -64,6 +64,71 @@ it("only actually rendered receipt rows authorize model ACK; terminal and operat
   assert.equal(f.state.eyes.pending["a".repeat(64)].revision,"c".repeat(64));
 });
 
+for (const [ack, refs] of [
+  ["ace-t.vj3", ["ace-t.vj3", "ace-t.vj3#2"]],
+  ["worktree:ace-t.vj3#2", ["ace-t.vj3", "ace-t.vj3#2", "ace-t.vj3#3"]],
+  ["event-1", ["event-1", "event-2"]],
+]) {
+  it(`repeated ACK of ${ack} cannot adopt a pending peer after snapshot restore`, async t => {
+    const f = fixture(); t.after(f.close); await f.start();
+    const target = {target:"pi:session"};
+    const rows = refs.map((ref, i) => ({
+      key:String(i).repeat(64), revision:"b".repeat(64), id:String(i).repeat(64),
+      ...(ref.startsWith("event-") ? {} : {type:i ? "worktree" : "executor", path:`/project/${i}/ace-t.vj3`}),
+    }));
+    f.events = rows;
+    await f.call(["delivery","ready"], target);
+    const delivery = await f.call(["eyes","observe"], target);
+    await f.confirm(delivery, target);
+    // Each command restores the persisted ledger and target presentation.
+    const all = await f.call(["eyes","status"], {...target,present:true});
+    for (const ref of refs) assert.ok(all.text.includes(ref));
+    const survivor = rows.at(-1), stable = refs.at(-1);
+    const accepted = rows.at(-2);
+    await f.call(["eyes","ack",ack], target);
+    for (const order of [rows, [...rows].reverse()]) {
+      f.events = order;
+      assert.deepEqual((await f.call(["eyes","observe"], target)).events, []);
+      await assert.rejects(f.call(["eyes","ack",ack], target), /No pending event matches/);
+      assert.deepEqual(f.state.eyes.acknowledged, {[accepted.key]:accepted.revision});
+      assert.equal(f.state.eyes.pending[survivor.key].ref, stable);
+    }
+    assert.equal(f.state.eyes.window.wakes, 1);
+    survivor.revision = "c".repeat(64);
+    await f.call(["delivery","busy"], target);
+    await f.call(["eyes","observe"], target);
+    assert.match((await f.call(["eyes","ack",stable], target)).text, /newer revision remains pending/);
+    const pending = f.state.eyes.pending[survivor.key];
+    assert.equal(pending.revision, survivor.revision);
+    assert.equal(pending.ref, stable);
+    assert.ok(pending.note.includes(stable));
+    await f.call(["delivery","ready"], target);
+    assert.equal((await f.call(["eyes","observe"], target)).events.length, 1);
+  });
+}
+
+it("settlement preserves a pending report's ref while a new revision replaces its receipt", async t => {
+  const f = fixture(); t.after(f.close); await f.start();
+  const target = {target:"pi:session"};
+  const first = {...event(), type:"report", terminal_receipt:"1".repeat(64)};
+  const second = {...first, key:"d".repeat(64), id:"event2", terminal_receipt:"2".repeat(64)};
+  f.events = [first, second];
+  await f.call(["eyes","observe"], target);
+  await f.call(["eyes","status"], {...target,present:true});
+  f.settled = [first];
+  f.events = [second];
+  await f.call(["eyes","observe"], target);
+  await assert.rejects(f.call(["eyes","ack","report:t1"], target), /No pending event matches/);
+  assert.equal(f.state.eyes.pending[second.key].terminalReceipt, second.terminal_receipt);
+  f.events = [{...second, revision:"c".repeat(64), terminal_receipt:"3".repeat(64)}];
+  await f.call(["eyes","observe"], target);
+  assert.equal(f.state.eyes.pending[second.key].ref, "t1#2");
+  assert.equal(f.state.eyes.pending[second.key].terminalReceipt, f.events[0].terminal_receipt);
+  await assert.rejects(f.call(["eyes","ack","t1#2"], {target:"pi:other"}), /presented/);
+  assert.match((await f.call(["eyes","ack","t1#2"], target)).text, /newer revision remains pending/);
+  assert.equal(f.state.eyes.pending[second.key].revision, f.events[0].revision);
+});
+
 it("UTF-8 payload bounds do not authorize a truncated-away revision",async t=>{
   const f=fixture();t.after(f.close);await f.start();
   f.events=Array.from({length:40},(_,i)=>({key:i.toString(16).padStart(64,"0"),revision:"b".repeat(64),id:`e${i}`,type:"task",source_id:`t${i}`,title:"界".repeat(80)}));
