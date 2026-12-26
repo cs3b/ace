@@ -7,6 +7,7 @@ const config = JSON.parse(process.argv[2]);
 const parentPid = process.ppid;
 const prefix = [...config.cli.slice(1), "--actor", config.actor, "--target", config.target, "--json", "--defer-confirm"];
 if (config.deferDelivery) prefix.push("--defer-delivery");
+if (config.changesOnly) prefix.push("--changes-only");
 let stopping = false, lastEyes = 0, lastFlush = 0, lastAsk = 0;
 const errors = new Map();
 const watches = new Map();

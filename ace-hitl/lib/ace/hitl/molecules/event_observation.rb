@@ -16,7 +16,13 @@ module Ace
 
         def call(scope: "current", limit: 500, owner: nil, in_folder: "next")
           events = incoming_events(scope: scope, limit: limit, owner: owner, in_folder: in_folder)
-          rows = events.map { |event| observation_row(event) }
+          rows = events.map do |event|
+            row = observation_row(event)
+            # Let a local report consumer check the same allocation as the
+            # inbox without publishing the role or re-reading a mutable event.
+            yield row.fetch("key"), event.metadata["role"] if block_given? && event.type == "report"
+            row
+          end
           {"schema" => "ace.hitl.observation/v1", "events" => rows.sort_by { |row| row["key"] }}
         end
 

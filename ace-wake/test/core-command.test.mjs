@@ -203,3 +203,225 @@ it("deferring automatic delivery preserves queued notifications and direct recei
   await f.confirm(queued,active);
   assert.deepEqual(f.state.subscriptions.pending,{});
 });
+
+it("a commissioning session retains exact pre-start revisions without receipt or ACK authority", async t => {
+  const f = fixture(); t.after(f.close);
+  const target = "pi:fresh", options = {target, changes_only:true};
+  const call = (...args) => f.call(args, options);
+  const owner = {...event(), type:"overseer-task", source_id:"owner"};
+  const report = {...event(), key:"c".repeat(64), type:"report", source_id:"report1", terminal_receipt:"d".repeat(64)};
+  f.events = [owner, report];
+  await f.start();
+  await call("state", "import");
+  await call("delivery", "busy");
+  const changed = {...owner, revision:"e".repeat(64), commission_active:true};
+  f.events = [changed, report];
+  await f.call(["eyes", "start"], {...options, config:path.join(f.cwd, "eyes.json")});
+  // A repeated attach before the starter completes must not rebase away the change.
+  await call("state", "import");
+  await call("delivery", "settle-busy");
+  assert.deepEqual((await call("eyes", "observe")).events, []);
+  assert.equal(f.state.eyes.window.wakes, 0);
+  assert.deepEqual(f.state.targets[target].presented, []);
+  await call("delivery", "ready");
+  const wake = await call("eyes", "observe");
+  assert.equal(wake.events.length, 1);
+  assert.match(wake.text, /overseer-task owner/);
+  assert.doesNotMatch(wake.text, /report1|more pending/);
+  await f.confirm(wake, options);
+  assert.deepEqual((await call("eyes", "observe")).events, []);
+  assert.deepEqual(f.state.targets[target].presented, [[owner.key, changed.revision]]);
+  assert.deepEqual(f.state.eyes.acknowledged, {});
+  const question = {...event(), key:"f".repeat(64), type:"question", source_id:"new-question"};
+  f.events = [changed, {...report, revision:"9".repeat(64)}, question];
+  const fresh = await call("eyes", "observe");
+  assert.match(fresh.text, /new-question/);
+  assert.match(fresh.text, /report1/);
+  assert.deepEqual(fresh.events[0].receipts, [report.terminal_receipt]);
+  await f.confirm(fresh, options);
+  assert.deepEqual((await call("eyes", "observe")).events, []);
+  assert.equal(f.state.eyes.window.wakes, 2);
+  assert.equal(Object.keys(f.state.eyes.pending).length, 3);
+
+  // The same authorized revision remains actionable in a new session.
+  const next = {...options, target:"pi:restart"};
+  await f.call(["state","import"], next);
+  await f.call(["delivery","ready"], next);
+  const restart = await f.call(["eyes","observe"], next);
+  assert.match(restart.text, /overseer-task owner/);
+  assert.doesNotMatch(restart.text, /report1|new-question/);
+  const standalone = await f.call(["eyes","observe"]);
+  assert.match(standalone.text, /report1/);
+  assert.match(standalone.text, /new-question/);
+});
+
+it("an active owner remains visible when fresh changes exceed the wake digest", async t => {
+  const f = fixture(); t.after(f.close);
+  const options = {target:"pi:fresh", changes_only:true};
+  const rows = Array.from({length:24}, (_, i) => ({...event(), key:i.toString(16).padStart(64,"0"), source_id:"task"+i}));
+  const owner = {...event(), type:"overseer-task", source_id:"owner"};
+  f.events = [...rows, owner];
+  await f.start();
+  await f.call(["state","import"], options);
+  f.events = [...rows, {...owner, commission_active:true}].map(row => ({...row, revision:"d".repeat(64)}));
+  await f.call(["delivery","ready"], options);
+  const wake = await f.call(["eyes","observe"], options);
+  assert.match(wake.text.split("\n")[1], /overseer-task owner/);
+  await f.confirm(wake, options);
+  assert.equal(f.state.targets[options.target].presented[0][0], owner.key);
+  const next = await f.call(["eyes","observe"], options);
+  assert.match(next.text, /task19/);
+  assert.doesNotMatch(next.text, /overseer-task/);
+});
+
+it("ACKed reversions and other settlements leave inherited pending revisions quiet", async t => {
+  const f = fixture(); t.after(f.close);
+  const options = {target:"pi:fresh", changes_only:true};
+  const a = event("a"), b = event("b", "failed");
+  f.events = [a];
+  await f.start();
+  await f.call(["eyes","ack","t1"], {revision:a.revision});
+  f.events = [b];
+  await f.call(["eyes","observe"], {defer_delivery:true});
+  await f.call(["state","import"], options);
+  await f.call(["delivery","ready"], options);
+  for (const settled of [false, true]) {
+    f.events = settled ? [] : [a];
+    f.settled = settled ? [a] : [];
+    assert.deepEqual((await f.call(["eyes","observe"], options)).events, []);
+    assert.deepEqual(f.state.targets[options.target].presented, []);
+    assert.equal(f.state.eyes.pending[a.key].revision, b.revision);
+    assert.deepEqual(f.state.eyes.acknowledged, {[a.key]:a.revision});
+    assert.equal(f.state.eyes.window.wakes, 0);
+  }
+  f.settled = [];
+  f.events = [event("c")];
+  const wake = await f.call(["eyes","observe"], options);
+  assert.equal(wake.events.length, 1);
+  await f.confirm(wake, options);
+  assert.deepEqual((await f.call(["eyes","observe"], options)).events, []);
+});
+
+it("an inherited commission requires current evidence after source degradation", async t => {
+  const f = fixture(); t.after(f.close);
+  const options = {target:"pi:fresh", changes_only:true};
+  const owner = {...event(), type:"overseer-task", commission_active:true};
+  f.events = [owner];
+  await f.start();
+  f.sources = {overseer_tasks:{status:"degraded"}};
+  f.events = [{...event(), key:"c".repeat(64), type:"source-health", source_key:"source:overseer_tasks", status:"degraded"}];
+  await f.call(["eyes","observe"], {defer_delivery:true});
+  await f.call(["state","import"], options);
+  await f.call(["delivery","ready"], options);
+  assert.deepEqual((await f.call(["eyes","observe"], options)).events, []);
+  f.events.push(owner);
+  assert.deepEqual((await f.call(["eyes","observe"], options)).events, []);
+  f.sources = {overseer_tasks:{status:"ok"}};
+  const wake = await f.call(["eyes","observe"], options);
+  assert.match(wake.text, /overseer-task t1/);
+  await f.confirm(wake, options);
+  assert.deepEqual((await f.call(["eyes","observe"], options)).events, []);
+  assert.equal(f.state.eyes.window.wakes, 1);
+});
+
+it("the initial baseline includes validated legacy Eyes imports", async t => {
+  const old = fixture(), f = fixture(); t.after(old.close); t.after(f.close);
+  const options = {target:"pi:fresh", changes_only:true};
+  old.events = f.events = [event()];
+  await old.start();
+  await f.call(["state","import"], options, {eyes:old.state.eyes});
+  await f.call(["eyes","start"], {...options, config:path.join(old.cwd,"eyes.json")});
+  await f.call(["delivery","ready"], options);
+  assert.deepEqual((await f.call(["eyes","observe"], options)).events, []);
+  assert.equal(f.state.eyes.window.wakes, 0);
+  assert.deepEqual(f.state.eyes.pending, old.state.eyes.pending);
+  f.events = [event("c")];
+  assert.equal((await f.call(["eyes","observe"], options)).events.length, 1);
+});
+
+it("a report acquired while busy survives restart after its commissioned owner was ACKed", async t => {
+  const f = fixture(); t.after(f.close);
+  const first = {target:"pi:first", changes_only:true}, next = {...first, target:"pi:restart"};
+  const owner = {...event(), type:"overseer-task", source_id:"owner", commission_active:true};
+  const report = {...event(), key:"c".repeat(64), type:"report", source_id:"result", assignment:"a1",
+    commission_report:true, terminal_receipt:"d".repeat(64)};
+  const unrelated = {...report, key:"e".repeat(64), source_id:"history", assignment:"a2", commission_report:false, terminal_receipt:"f".repeat(64)};
+  await f.start();
+  f.events = [owner];
+  await f.call(["state","import"], first);
+  await f.call(["delivery","ready"], first);
+  await f.confirm(await f.call(["eyes","observe"], first), first);
+  await f.call(["eyes","ack","owner"], first);
+  await f.call(["delivery","busy"], first);
+  f.events = [unrelated, report, owner];
+  assert.deepEqual((await f.call(["eyes","observe"], first)).events, []);
+  await f.call(["state","import"], next);
+  await f.call(["delivery","busy"], next);
+  await f.call(["eyes","start"], {...next, config:path.join(f.cwd,"eyes.json")});
+  await f.call(["delivery","settle-busy"], next);
+  assert.deepEqual((await f.call(["eyes","observe"], next)).events, []);
+  await f.call(["delivery","ready"], next);
+  const wake = await f.call(["eyes","observe"], next);
+  assert.equal(wake.events.length, 1);
+  assert.match(wake.text, /report result/);
+  assert.doesNotMatch(wake.text, /history|overseer-task/);
+  assert.deepEqual(wake.events[0].receipts, [report.terminal_receipt]);
+  await f.confirm(wake, next);
+  assert.deepEqual((await f.call(["eyes","observe"], next)).events, []);
+  assert.deepEqual(f.state.eyes.acknowledged, {[owner.key]:owner.revision});
+  assert.equal(Object.keys(f.state.eyes.pending).length, 2);
+});
+
+it("repeated settlement of A preserves the confirmed delivery of B and permits fresh C", async t => {
+  const f = fixture(); t.after(f.close);
+  const target = "pi:fresh", options = {target, changes_only:true};
+  const a = {...event("a"), type:"report"};
+  const b = {...event("b"), type:"report", commission_report:true};
+  const c = {...event("c"), type:"report", commission_report:true};
+  f.events = [a];
+  await f.start();
+  await f.call(["state","import"], options);
+  await f.call(["delivery","ready"], options);
+  f.events = [b];
+  const initial = await f.call(["eyes","observe"], options);
+  assert.equal(initial.events.length, 1);
+  await f.confirm(initial, options);
+  f.events = [];
+  f.settled = [a];
+  for (let i = 0; i < 4; i++) {
+    assert.deepEqual((await f.call(["eyes","observe"], options)).events, []);
+    assert.deepEqual(f.state.targets[target].sent, [[b.key, b.revision]]);
+    assert.equal(f.state.eyes.pending[b.key].revision, b.revision);
+  }
+  assert.equal(f.state.eyes.window.wakes, 1);
+  f.settled = [];
+  f.events = [c];
+  const fresh = await f.call(["eyes","observe"], options);
+  assert.equal(fresh.events.length, 1);
+  await f.confirm(fresh, options);
+  assert.deepEqual(f.state.targets[target].sent, [[c.key, c.revision]]);
+  f.events = [];
+  f.settled = [c];
+  assert.deepEqual((await f.call(["eyes","observe"], options)).events, []);
+  assert.deepEqual(f.state.targets[target].sent, []);
+  assert.deepEqual(f.state.eyes.pending, {});
+  assert.equal(f.state.eyes.acknowledged[c.key], c.revision);
+});
+
+it("settlement without a matching pending revision cannot overwrite an explicit ACK", async t => {
+  const f = fixture(); t.after(f.close);
+  const a = event("a"), b = event("b"), c = event("c");
+  f.events = [b];
+  await f.start();
+  await f.call(["eyes","ack","t1"], {revision:b.revision});
+  f.events = [];
+  f.settled = [a];
+  await f.call(["eyes","observe"]);
+  assert.equal(f.state.eyes.acknowledged[b.key], b.revision);
+  f.settled = [];
+  f.events = [b];
+  assert.deepEqual((await f.call(["eyes","observe"])).events, []);
+  assert.equal(f.state.eyes.window.wakes, 0);
+  f.events = [c];
+  assert.equal((await f.call(["eyes","observe"])).events.length, 1);
+});

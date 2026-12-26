@@ -47,7 +47,11 @@ module Ace
           overseer_tasks = []
           collect(sources, events, Atoms::ObservationSources::OVERSEER_TASKS) do
             overseer_tasks = @tasks.list(in_folder: "_overseer")
-            task_events(overseer_tasks, "overseer-task")
+            rows = task_events(overseer_tasks, "overseer-task")
+            # Share the exact ReportProcessor population with the in-process
+            # observer. Do not publish private task objects on the wire.
+            yield overseer_tasks if block_given?
+            rows
           end
           collect(sources, events, Atoms::ObservationSources::WORKTREES) { worktree_events }
           collect(sources, events, Atoms::ObservationSources::COWORKERS) { coworker_events(overseer_tasks) }
@@ -103,10 +107,20 @@ module Ace
             payload = {"id" => task.id, "status" => task.status,
               "dependencies" => Array(task.dependencies).sort,
               "subtasks" => Array(task.subtasks).map { |sub| [sub.id, sub.status] }.sort}
+            record = commission_decision(task) if type == "overseer-task"
+            payload["commission"] = record.values_at("state", "revision") if record
             {"key" => "#{type}:#{task.id}", "revision" => revision(payload),
              "type" => type, "id" => task.id, "status" => task.status,
-             "title" => task.title, "dependencies" => Array(task.dependencies).sort}
+             "title" => task.title, "dependencies" => payload["dependencies"]}
           end
+        end
+
+        # A native decision consumes a revision. Provisioning only refreshes
+        # its binding and must not wake the manager again.
+        def commission_decision(task)
+          record = task.metadata&.[]("owner_commission")
+          return unless record.is_a?(Hash) && !task.subtask? && %w[active revoked].include?(record["state"])
+          record if record["revision"].is_a?(String) && record["revision"].match?(/\A[a-f0-9]{64}\z/)
         end
 
         def worktree_events

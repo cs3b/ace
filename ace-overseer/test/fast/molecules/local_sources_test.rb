@@ -55,6 +55,27 @@ module Molecules
       )
     end
 
+    def test_only_top_level_private_decisions_revise_existing_task_rows
+      task = Ace::Task::Models::Task.new(id: "abc.t.123", status: "pending", metadata: {})
+      step = Ace::Task::Models::Task.new(id: "step", parent_id: task.id, status: "pending", metadata: {})
+      source = sources(tasks: {"next" => [task], "_overseer" => [task, step]})
+      events = -> { source.call.fetch("events").to_h { |row| [row["key"], row] } }
+      before = events.call
+      key = "overseer-task:#{task.id}"
+      legacy = {"id" => task.id, "status" => task.status, "dependencies" => [], "subtasks" => []}
+      assert_equal Digest::SHA256.hexdigest(JSON.generate(legacy)), before.fetch(key)["revision"]
+      refute before.fetch(key).key?("commission_active")
+      record = {"state" => "active", "revision" => "a" * 64, "expires_at" => Time.now.to_i + 60,
+        "binding" => "private", "actions" => ["delegate"]}
+      task.metadata["owner_commission"] = step.metadata["owner_commission"] = record
+      active = events.call
+      assert_equal before.except(key), active.except(key)
+      refute_equal before.fetch(key)["revision"], active.fetch(key)["revision"]
+      record["binding"] = "refreshed"
+      task.metadata["notes"] = "cosmetic"
+      assert_equal active, events.call
+    end
+
     def test_native_executor_disappearance_revises_the_worktree_without_assignment_change
       worktree = Worktree.new("/lab/ace/.ace-wt/task-1", "work", false)
       worker = {"terminal_id" => "term_123abc", "cwd" => worktree.path,

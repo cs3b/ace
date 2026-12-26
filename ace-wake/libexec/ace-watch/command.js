@@ -15,6 +15,17 @@ const output = (frame) => process.stdout.write(JSON.stringify(frame) + "\n");
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const pairs = (object) => Object.entries(object ?? {});
 
+// Only current observations may make inherited work actionable. In
+// particular, an ACKed owner can still have an unconsumed worker report.
+// Store exact identities in the acquisition evidence, never assignment data.
+function commissionedRevisions({ events, sources }) {
+  if (sources?.overseer_tasks && sources.overseer_tasks.status !== "ok") return {};
+  const actionable = events.filter(row =>
+    (row.type === "overseer-task" && row.commission_active === true) ||
+    (row.type === "report" && row.commission_report === true));
+  return Object.fromEntries(actionable.map(row => [row.key, row.revision]));
+}
+
 export async function command(request, checkpoint = () => {}, ports = {}) {
   const { actor, cwd, path: statePath, options: o, input } = request;
   let args = request.args;
@@ -41,6 +52,13 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
   if (!existingTarget && Object.keys(state.targets).length >= 32) throw new Error("Too many delivery targets; detach a retired target");
   const target = existingTarget ?? { ready: o.target === "terminal", queueReady: o.target === "terminal", suspended: false,
     status: "accepted", sent: [], lastDelivery: [], presented: [], notifications: {} };
+  // Freeze the inherited queue before the first acquisition, never at
+  // readiness. Rebinding the same session cannot hide a change observed
+  // during its first turn. This is neither delivery nor ACK authority.
+  const changesOnly = o.changes_only && o.target.startsWith("pi:") && !o.defer_delivery;
+  function captureBaseline() {
+    if (changesOnly) target.baseline ??= Object.fromEntries(pairs(state.eyes?.pending).map(([key, row]) => [key, row.revision]));
+  }
   const events = [];
   const save = () => {
     state.targets = { ...state.targets, [o.target]: target };
@@ -54,7 +72,27 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
       try { return await (ports.observe ?? observeHitl)(cwd, config); }
       catch { acquisitionError = true; throw new Error("Observation owner unavailable"); }
     },
-    onObserved: (result) => { state.observerEvidence = { observedAt: now(), sources: result.sources }; },
+    onObserved: (result) => {
+      state.observerEvidence = { observedAt: now(), sources: result.sources };
+      if (changesOnly) state.observerEvidence.commissioned = {target: o.target, revisions: commissionedRevisions(result)};
+    },
+    selectDelivery: rows => {
+      if (!changesOnly) return rows;
+      // An ACKed or settled observation can leave a different pending
+      // revision untouched. Only retire baselines after reconciliation.
+      for (const [key, revision] of pairs(target.baseline)) {
+        if (eyes.s.pending[key]?.revision !== revision) delete target.baseline[key];
+      }
+      // This hint grants no authority. The owner validates every operation.
+      const evidence = state.observerEvidence?.commissioned;
+      const priority = [], changes = [];
+      for (const entry of rows) {
+        const [key, row] = entry;
+        if (evidence?.target === o.target && evidence.revisions[key] === row.revision) priority.push(entry);
+        else if (target.baseline?.[key] !== row.revision) changes.push(entry);
+      }
+      return priority.concat(changes);
+    },
     onObservationUnavailable: () => { state.observerEvidence = { observedAt: null, sources: {} }; },
     canDeliver: () => !o.defer_delivery && !acquiring && target.ready && !target.suspended && target.status === "accepted",
     deliveryStatus: () => target.status,
@@ -63,8 +101,9 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
       const expires = target.terminal[receipt];
       return expires > now();
     },
-    deliver: async (batch) => {
-      const omitted = Math.max(0, Object.keys(eyes.s.pending).length - batch.length);
+    deliver: async (batch, eligibleCount) => {
+      const count = changesOnly ? eligibleCount : Object.keys(eyes.s.pending).length;
+      const omitted = Math.max(0, count - batch.length);
       const id = randomUUID();
       const text = renderWake(batch, omitted);
       const shown = wakePresentation(batch, omitted);
@@ -165,14 +204,17 @@ export async function command(request, checkpoint = () => {}, ports = {}) {
             if (row.kind === "loop") { requireInterval(row.intervalSeconds); row.lastTick = now(); }
           }
         }
-        state.importedFrom = clip(input?.session ?? "manual", 100); save();
+        state.importedFrom = clip(input?.session ?? "manual", 100);
       }
+      captureBaseline();
+      if (!request.snapshot || changesOnly) save();
       text = "actor state ready; existing state was not overwritten"; break;
     case "eyes":
       switch (args[1]) {
         case "start":
           arity(2);
           if (!o.config) throw new Error("Eyes start requires --config PATH");
+          captureBaseline();
           acquiring = true; eyes.start(JSON.parse(fs.readFileSync(o.config, "utf8"))); await observe();
           present(); text = cliText(renderStatus(snapshot())); break;
         case "observe":

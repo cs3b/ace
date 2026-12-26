@@ -118,6 +118,17 @@ a successful assistant response. An abort, an error, or an unrelated turn
 leaves delivery closed. Pending revisions and hourly limits carry forward.
 Ordinary Pi sessions have no first-prompt requirement.
 
+An active manager with a worker lease uses `--changes-only` for its Pi
+target. Before the first acquisition, Wake records the inherited pending
+keys and revisions once for that session. Those exact revisions remain
+available through status without triggering another automatic turn.
+Current observations can still wake the manager to reconcile active
+commissions and outstanding reports verified by their owner, even
+after the manager acknowledged the corresponding task revision.
+New and changed revisions observed during startup wait for readiness.
+The baseline grants no presentation, delivery receipt or acknowledgement.
+A held manager continues observing with automatic delivery deferred.
+
 ace-handbook sync --provider pi and the existing ace-lab installer still
 project the adapter from this gem. The host must install the new pinned gem
 closure, expose ace-watch and project the matching adapter before restarting

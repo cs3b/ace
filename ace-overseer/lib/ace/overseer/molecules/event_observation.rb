@@ -2,6 +2,7 @@
 require "ace/hitl/molecules/event_observation"
 require "digest"
 require_relative "project_observations"
+require_relative "manager_operations"
 require_relative "../atoms/observation_sources"
 
 module Ace
@@ -31,13 +32,17 @@ module Ace
         def call(owner:, scope: "current", limit: 500)
           projection = nil
           hitl_error = nil
+          report_roles = {}
           begin
-            projection = @hitl.call(owner: owner, scope: scope, limit: limit)
+            projection = @hitl.call(owner: owner, scope: scope, limit: limit) do |key, role|
+              report_roles[key] = role
+            end
           rescue StandardError => e
             hitl_error = e
           end
 
-          local = @local_sources.call
+          private_managers = []
+          local = @local_sources.call { |snapshot| private_managers = snapshot }
           remote = remote_projection
           projects = @project_observations.call(owner: owner, scope: scope, limit: limit)
           managers = begin
@@ -57,6 +62,12 @@ module Ace
             []
           end
 
+          active = current_commissions(owner, private_managers, local)
+          local.fetch("events").each do |row|
+            next unless row["type"] == "overseer-task" && active[row["id"]]&.intersect?(%w[delegate handoff])
+            row["commission_active"] = true
+          end
+
           if projection.nil?
             # A degraded HITL source degrades only itself: the local
             # sources keep projecting and the failure is visible data.
@@ -71,19 +82,38 @@ module Ace
                     "settled" => [], "sources" => sources.merge(projects.fetch("sources"))}
           end
 
-          settled, pending = (projection.fetch("events") + projects.fetch("events")).partition do |event|
-            next false unless event["type"] == "report"
-            verdict = Atoms::ReportInterpretation.evaluate(event: event, managers: managers)
-            next false unless verdict[:status] == :duplicate
-            manager = managers.find { |task| task.id.to_s == verdict[:manager_ref] }
-            step = Array(manager&.subtasks).find { |candidate| candidate.id.to_s == verdict[:step_ref] } || manager
-            receipt = step&.metadata&.fetch("report_receipt", nil)
-            next false unless receipt.is_a?(Hash) && receipt["key"] == event["key"] &&
-              receipt["revision"] == event["revision"] && receipt["cleanup"] == "complete" && receipt["continuation"] == "complete"
-            # A persisted report alone is not proof its continuation ran. Keep
-            # active managers eligible after restart; their existing gates reconcile
-            # the same attempt. Only completed trees suppress historical reports.
-            manager && ([manager] + Array(manager.subtasks)).all? { |task| Ace::Task::Atoms::TaskValidationRules.terminal_status?(task.status.to_s) }
+          # Bind the restart hint to the exact report, never a global assignment
+          # lookup: two projects can use the same assignment id. The owner must
+          # still be visible on this observation, even if its revision was ACKed.
+          settled = []
+          pending = []
+          (projection.fetch("events") + projects.fetch("events")).each do |event|
+            unless event["type"] == "report"
+              pending << event
+              next
+            end
+            role = report_roles.fetch(event["key"], event["role"])
+            report = event.merge("role" => role)
+            # Only the current private tree can allocate a report. Public
+            # references and archived managers belong to settlement history.
+            if report_roles.key?(event["key"]) && !active.empty?
+              manager, step, complete = report_match(private_managers, report)
+              assignment = report["assignment"]
+              if manager && active[manager.id]&.include?("process-reports") && !complete &&
+                  assignment.is_a?(String) && !assignment.strip.empty? && assignment == step.metadata["assignment"]
+                pending << event.merge("commission_report" => true)
+                next
+              end
+            end
+
+            manager, _, complete = report_match(managers, report)
+            # A persisted report alone is not proof its continuation ran.
+            # Only completed trees suppress historical reports.
+            if complete && ([manager] + Array(manager.subtasks)).all? { |task| Ace::Task::Atoms::TaskValidationRules.terminal_status?(task.status.to_s) }
+              settled << event
+            else
+              pending << event
+            end
           end
 
           sources = local.fetch("sources").merge(remote.fetch("sources")).merge(
@@ -97,6 +127,40 @@ module Ace
         end
 
         private
+
+        def report_match(managers, event)
+          verdict = Atoms::ReportInterpretation.evaluate(event: event, managers: managers)
+          return unless verdict[:manager_ref]
+          owners = managers.select { |task| task.id.to_s == verdict[:manager_ref] }
+          return unless owners.one?
+          manager = owners.first
+          steps = Atoms::ReportInterpretation.steps_of(manager).select { |step| step.id.to_s == verdict[:step_ref] }
+          return unless steps.one?
+          step = steps.first
+          receipt = step.metadata["report_receipt"]
+          complete = verdict[:status] == :duplicate && receipt.is_a?(Hash) && receipt["key"] == event["key"] &&
+            receipt["revision"] == event["revision"] && receipt["cleanup"] == "complete" && receipt["continuation"] == "complete"
+          [manager, step, complete]
+        end
+
+        # Restart priority is optional, never permission to act. Resolve once
+        # per current owner using the intake gate. Missing or invalid policy
+        # removes only the hints; semantic revisions remain observable.
+        def current_commissions(owner, managers, local)
+          return {} unless ENV.key?("ACE_MANAGER_POLICY") &&
+            local.dig("sources", Atoms::ObservationSources::OVERSEER_TASKS, "status") == "ok"
+          policy = ManagerOperations.active_policy!
+          return {} unless policy.fetch("recipient") == owner
+          commission = ManagerCommission.new(policy: policy, tasks: @tasks)
+          owners = managers.reject(&:subtask?)
+          return {} unless owners.map(&:id).uniq.size == owners.size
+          owners.each_with_object({}) do |manager, index|
+            actions = commission.current_actions(manager)
+            index[manager.id] = actions unless actions.empty?
+          end
+        rescue StandardError
+          {}
+        end
 
         def ensure_budget!(count, limit)
           return if count <= limit

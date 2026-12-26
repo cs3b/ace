@@ -25,6 +25,7 @@ module Ace
         Options: --actor NAME (default self), --target NAME (default terminal), --json,
           --present (record this target's model-visible status), --defer-confirm,
           --defer-delivery (observe and retain automatic notifications without sending),
+          --changes-only (Pi session starts with existing pending revisions quiet),
           --command-string TEXT (shared Pi/operator argument grammar), --help, --version
         run stays in the foreground. No command starts a model or background service.
       TEXT
@@ -34,7 +35,7 @@ module Ace
         parser = OptionParser.new do |o|
           o.on("--actor NAME") { |v| options[:actor] = v }
           o.on("--target NAME") { |v| options[:target] = v }
-          %w[json attached present scheduled redact quota-verified defer-confirm defer-delivery delta-stdin].each do |name|
+          %w[json attached present scheduled redact quota-verified defer-confirm defer-delivery changes-only delta-stdin].each do |name|
             o.on("--#{name}") { options[name.tr("-", "_").to_sym] = true }
           end
           %w[config path message revision delta command-string].each do |name|
@@ -132,7 +133,7 @@ module Ace
           end
           request = {actor: store.actor, target: options[:target], cwd: store.cwd, path: store.path,
             json: options[:json], attached: options[:attached], deferDelivery: options[:defer_delivery],
-            cli: [RbConfig.ruby, cli_path]}
+            changesOnly: options[:changes_only], cli: [RbConfig.ruby, cli_path]}
           child = Process.spawn(ENV.fetch("NODE_BIN", "node"), core_path("runner.js"), JSON.generate(request))
           previous = %w[INT TERM].to_h { |signal| [signal, Signal.trap(signal) { Process.kill(signal, child) rescue nil }] }
           _, status = Process.wait2(child)

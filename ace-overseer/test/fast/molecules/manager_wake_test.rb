@@ -31,13 +31,13 @@ class ManagerWakeTest < AceOverseerTestCase
     super
   end
 
-  def manager(hold:)
+  def manager(hold:, lease: false)
     script = <<~JS
       import {managerServer} from #{File.join(ROOT, "ace-overseer/libexec/manager.mjs").to_json}
       import {createHash} from "node:crypto"
       import fs from "node:fs"
       const root=process.cwd(), eyes=root+'/eyes.json'
-      const policy={hold:#{hold},recipient:'self',home:root,expires_at:Date.now()/1000+60}
+      const policy={worker_lease:#{lease ? "{}" : "null"},hold:#{hold},recipient:'self',home:root,expires_at:Date.now()/1000+60}
       const hash=data=>createHash("sha256").update(data).digest("hex")
       const runtime={path:process.env.PATH.split(':'),herdr:{}}
       await managerServer(root,{root,gems:root,runtime,eyes,eyesDigest:hash(fs.readFileSync(eyes)),
@@ -57,7 +57,7 @@ class ManagerWakeTest < AceOverseerTestCase
 
   def request(*args)
     UNIXSocket.open("#{@root}/manager") do |socket|
-      socket.puts JSON.generate(watch: ["--actor", "self", "--target", TARGET, "--json", *args])
+      socket.puts JSON.generate(watch: ["--actor", "self", "--target", @target || TARGET, "--json", *args])
       return yield socket if block_given?
       JSON.parse(socket.gets)
     end
@@ -71,6 +71,54 @@ class ManagerWakeTest < AceOverseerTestCase
     File.write("#{@root}/next", JSON.generate(schema: "ace.hitl.observation/v1", events: events,
       sources: {tasks: {status: "ok"}}))
     File.rename("#{@root}/next", "#{@root}/observation.json")
+  end
+
+  def test_active_lease_restarts_quietly_and_delivers_the_changed_owner_once
+    backlog = Array.new(138) do |index|
+      {key: "%064x" % index, revision: "a" * 64, id: "old#{index}", type: "report"}
+    end
+    owner = {key: "b" * 64, revision: "c" * 64, id: "owner", source_id: "8yf.t.imq", type: "overseer-task"}
+    observe(*backlog, owner)
+    manager(hold: true, lease: true) do
+      request("eyes", "start", "--config", "#{@root}/eyes.json")
+      request("delivery", "ready", "--pid", "123")
+      assert_empty request("eyes", "observe").fetch("events")
+    end
+    prior = state
+    @target = TARGET.tr("a", "b")
+    manager(hold: false, lease: true) do
+      request("state", "import")
+      request("delivery", "busy", "--pid", "123")
+      request("eyes", "start", "--config", "#{@root}/eyes.json")
+      request("run", "--attached") do |runner|
+        request("delivery", "settle-busy")
+        request("delivery", "ready", "--pid", "123")
+        Timeout.timeout(8) do
+          count = state.dig("eyes", "window", "count")
+          sleep 0.02 until state.dig("eyes", "window", "count") > count
+        end
+        snapshot = state
+        refute IO.select([runner], nil, nil, 0)
+        assert_equal prior.dig("eyes", "pending"), snapshot.dig("eyes", "pending")
+        assert_equal prior.dig("targets", TARGET), snapshot.dig("targets", TARGET)
+        assert_empty snapshot.dig("targets", @target, "sent")
+        assert_empty snapshot.dig("targets", @target, "presented")
+        assert_equal 0, snapshot.dig("eyes", "window", "wakes")
+        observe(*backlog, owner.merge(revision: "d" * 64, commission_active: true))
+        event = JSON.parse(Timeout.timeout(8) { runner.gets }).fetch("events").fetch(0)
+        assert_includes event["text"], "overseer-task 8yf.t.imq"
+        refute_includes event["text"], "more pending"
+        refute_includes event["text"], "report old"
+        request("delivery", "confirm", event.fetch("id"))
+        request("delivery", "settle")
+        assert_empty request("eyes", "observe").fetch("events")
+        assert_equal 1, state.dig("eyes", "window", "wakes")
+        assert_equal 139, state.dig("eyes", "pending").size
+        assert_empty state.dig("eyes", "acknowledged")
+        assert_equal [[owner[:key], "d" * 64]], state.dig("targets", @target, "presented")
+      end
+      Timeout.timeout(5) { sleep 0.02 while state["runner"] }
+    end
   end
 
   def test_hold_keeps_live_observation_and_defers_existing_and_late_work_until_active_launch
