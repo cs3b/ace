@@ -4,13 +4,15 @@ ACE gems ship short tips for existing projects. For example, a team can [try a m
 
 ## Start in a project
 
-Use `$as-ace-modernize` in your agent, or launch the same packaged instructions with an interactive ACE target such as `bundle exec ace-config modernize run codex`. The latter needs `ace-llm` and a configured interactive provider.
+In an existing project, follow `bundle exec ace-config modernize skill` on every run, including when the list is empty. Record this in the project's upgrade procedure. A local `$as-ace-modernize` can start the process if it reads the installed guidance after updating. Named sync preserves older copies and local overrides. See the [refresh guidance](../ace-handbook/migrations/8zimby-baseline.md).
+
+You can also launch the packaged instructions with `bundle exec ace-config modernize run codex`. The latter needs `ace-llm` and a configured interactive provider.
 
 For an older project with neither command nor skill, give your agent this prompt.
 
 > Update this project's ACE gems within existing constraints, preserve local choices and unrelated dependencies, then read and follow `bundle exec ace-config modernize skill` here.
 
-The prompt assumes the project's bundle includes `ace-handbook`. If missing, include it in the project's development tools. The first versions with this flow are `ace-handbook` 0.38.0 and `ace-support-config` 0.19.0. With explicit version pins, check with the project owner before relaxing them.
+The prompt assumes the project's bundle includes `ace-handbook`. If missing, include it in the project's development tools. For ordered review and repeat adoption checks use `ace-handbook` 0.39.1 or later with `ace-support-config` 0.20.0 or later. With explicit version pins, check with the project owner before relaxing them.
 
 The agent updates the ACE gems together, including indirect dependencies, and reviews the advice. It can apply any useful parts. It checks actual project changes and prepares a PR following the project's own process. Merging stays with the project.
 
@@ -23,7 +25,7 @@ Run the CLI in the project's bundle. Listing and reading do not write files.
 ```sh
 bundle exec ace-config modernize
 bundle exec ace-config modernize show ace-bundle.module-context
-bundle exec ace-config modernize mark ace-bundle.module-context --revision 1
+bundle exec ace-config modernize mark ace-bundle.module-context --revision 3
 bundle exec ace-config modernize finish
 bundle exec ace-config modernize status
 ```
@@ -58,11 +60,11 @@ From a local package or the monorepo, run `ace-config modernize new ace-bundle m
 ```markdown
 ---
 id: ace-bundle.module-context
-revision: 2
-after: [ace-bundle.baseline]
+revision: 3
+after: [ace-bundle.baseline, ace-docs.tools-index]
 introduced_in: "0.46.0"
-published_in: "0.47.0"
-title: Offer module context without changing onboarding defaults
+published_in: "0.47.3"
+title: Verify module ownership before enabling selective onboarding
 ---
 
 If your project has distinct modules, preview a map before adopting it.

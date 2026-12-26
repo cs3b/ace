@@ -9,7 +9,7 @@ module Ace
     module Config
       class PortableModernizationTest < TestCase
         ROOT = File.expand_path("../../..", __dir__)
-        TIPS = %w[ace-docs.tools-index ace-bundle.module-context ace-task.task-planning ace-assign.selective-context]
+        TIPS = %w[ace-handbook.baseline ace-docs.tools-index ace-bundle.module-context ace-task.task-planning ace-assign.selective-context]
         STATE = ".ace/config/modernization.yml"
 
         def test_clean_project_reviews_packaged_tips_without_activating_a_map
@@ -31,7 +31,7 @@ module Ace
               next if id == "ace-assign.selective-context"
 
               entry = packages[row.fetch("gem")] ||= {"modernized" => "0.1.0", "reviewed" => {}}
-              entry["reviewed"][id] = {"ace-docs.tools-index" => 1, "ace-bundle.module-context" => 2,
+              entry["reviewed"][id] = {"ace-handbook.baseline" => 1, "ace-docs.tools-index" => 1, "ace-bundle.module-context" => 2,
                 "ace-task.task-planning" => 1}.fetch(id, row.fetch("revision"))
             end
             FileUtils.mkdir_p(".ace/config")
@@ -39,12 +39,20 @@ module Ace
             local = ".agents/skills/as-onboard/SKILL.md"
             FileUtils.mkdir_p(File.dirname(local))
             File.write(local, "Keep project-base")
+            stale = ".agents/skills/as-ace-modernize/SKILL.md"
+            FileUtils.mkdir_p(File.dirname(stale))
+            File.write(stale, "Check only unread tips")
             rows = suggestions
             assert_equal TIPS, rows.map { |row| row.fetch("id") }
             review(rows)
             snapshot = File.read(STATE)
             assert_equal "0.1.0", YAML.safe_load(snapshot).dig("packages", "ace-task", "previous")
             assert_empty suggestions
+            assert_includes cli("show", "ace-handbook.baseline"), "ace-config modernize skill"
+            installed = cli("skill")
+            assert_includes installed, "even when the list is empty"
+            assert_includes installed, "deferred"
+            assert_equal "Check only unread tips", File.read(stale)
             cli("finish")
             assert_equal snapshot, File.read(STATE)
             assert_equal "Keep project-base", File.read(local)
