@@ -10,7 +10,7 @@ const refuse = () => { throw new Error('manager request refused') }
 const hash = value => createHash('sha256').update(value).digest('hex')
 const id = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,255}$/.test(value)
 // Eyes also names PRs as forge#number and suffixes collisions with #2, #3, ...
-// Keep the total id bound and forward the exact ref for target/revision checks.
+// Keep the total id bound and forward the exact status filter.
 const eyesRef = value => id(value) || (typeof value === 'string' && value.length <= 256 &&
   /^[a-zA-Z0-9][a-zA-Z0-9:._-]*#[1-9]\d*(?:#(?:[2-9]|[1-9]\d+))?$/.test(value))
 const same = (left,right) => JSON.stringify(left) === JSON.stringify(right)
@@ -40,9 +40,11 @@ export function wakeCommand(argv, actor, eyes, session) {
       return {argv:[...prefix,'delivery','quota','--message','provider request failed']}
     }
   }
+  // A manager commission never grants arbitrary queue acknowledgment.
+  // Readiness and a presented revision cannot substitute for owner approval.
   if (kind === 'eyes' && ((args.length === 2 && ['status','observe','process-reports'].includes(action)) ||
-      (args.length === 3 && ['status','ack'].includes(action) && eyesRef(value)))) {
-    return {argv:[...prefix,...args],effect:['ack','process-reports'].includes(action)}
+      (args.length === 3 && action === 'status' && eyesRef(value)))) {
+    return {argv:[...prefix,...args],effect:action === 'process-reports'}
   }
   refuse()
 }
@@ -76,7 +78,7 @@ function projection(row, watch) {
 export async function managerServer(dir, config, policy, key, read) {
   const {root, gems, runtime, eyes} = config
   let target
-  const host = {PATH:[gems+'/bin', ...runtime.path].join(':'),GEM_HOME:gems,GEM_PATH:gems,ACE_TOOLCHAIN:'installed',
+  const host = {PATH:[gems+'/bin', ...runtime.path].join(':'),GEM_HOME:gems,GEM_PATH:gems,ACE_TOOLCHAIN:'installed',ACE_EYES_REPORTS_ONLY:'1',
     GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
     GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'core.hooksPath',GIT_CONFIG_VALUE_0:'/dev/null',
     HOME:policy.home, LANG:'C.UTF-8', TMPDIR:path.dirname(dir), HERDR_ENV:'1',
@@ -107,7 +109,7 @@ export async function managerServer(dir, config, policy, key, read) {
           // Keep the first prompt and readiness handshake independent of
           // automatic delivery. Only the supervisor can supply this flag.
           if (policy.hold === true) command.argv.push('--defer-delivery')
-          // ACK and report processing never acquire wakes. The protected
+          // Report processing never acquires wakes. The protected
           // report launcher requires the exact validated argument list.
           else if (policy.hold === false && policy.worker_lease && !command.effect) command.argv.push('--changes-only')
           target ??= command.argv[3]
@@ -165,7 +167,7 @@ export function managerFlags(dir, config, env, expected) {
   const wake = extensions+'/ace-wake'
   const herdr = extensions+'/herdr-agent-state.ts'
   const inner = {HOME:'/tmp/home',PATH:'/usr/bin',TERM:'xterm-256color',LANG:'C.UTF-8',
-    PI_CODING_AGENT_DIR:dir, PI_SKIP_VERSION_CHECK:'1', ACE_TOOLCHAIN:'installed',
+    PI_CODING_AGENT_DIR:dir, PI_SKIP_VERSION_CHECK:'1', ACE_TOOLCHAIN:'installed',ACE_EYES_REPORTS_ONLY:'1',
     HERDR_ENV:'1',HERDR_PANE_ID:env.HERDR_PANE_ID,HERDR_SOCKET_PATH:'/run/reports',
     ACE_OVERSEER_FIRST_PROMPT:config.prompt,ACE_OVERSEER_EYES_CONFIG:eyes,ACE_WATCH_EXECUTABLE:'/run/watch-proxy'}
   const flags=['--unshare-all','--die-with-parent','--new-session','--cap-drop','ALL','--clearenv',

@@ -15,6 +15,7 @@ assert.equal(process.argv.filter(v=>v==='--session').length,1)
 assert(process.argv[process.argv.indexOf('--session')+1].startsWith(process.env.PI_CODING_AGENT_DIR+'/sessions/'))
 assert(!process.argv.includes(host+'/auth.json'))
 assert(process.argv.includes('ace_eyes,ace_manage'))
+assert.equal(process.env.ACE_EYES_REPORTS_ONLY,'1')
 assert(process.argv.includes('zai/glm-5.4'))
 const tools={},handlers={}
 install({on:(name,fn)=>handlers[name]=fn,registerTool:tool=>tools[tool.name]=tool,

@@ -20,8 +20,11 @@ class ManagerWakeTest < AceOverseerTestCase
     RUBY
     File.write("#{@root}/bin/ace-overseer", <<~RUBY, perm: 0o700)
       #!#{RbConfig.ruby}
-      abort unless ARGV.first == "observe"
-      puts File.read("observation.json")
+      case ARGV.first
+      when "observe" then puts File.read("observation.json")
+      when "process-reports" then puts File.read("receipt.json")
+      else abort
+      end
     RUBY
     File.write("#{@root}/eyes.json", JSON.generate(intervalSeconds: 1, maxObservationsPerHour: 3600))
   end
@@ -73,8 +76,8 @@ class ManagerWakeTest < AceOverseerTestCase
     File.rename("#{@root}/next", "#{@root}/observation.json")
   end
 
-  def test_numbered_eyes_ref_survives_manager_relay_and_only_acks_presented_revision
-    # Substitute only the readiness peer. Keep the manager socket, CLI and Eyes real.
+  def test_manager_cannot_ack_presented_revisions_even_when_ready
+    # Leave readiness positive. Only the trusted report processor can retire a row.
     launcher = File.join(@root, "manager.mjs")
     FileUtils.cp(File.join(ROOT, "ace-overseer/libexec/manager.mjs"), launcher)
     File.write(File.join(@root, "manager-operation.rb"), <<~'RUBY')
@@ -82,28 +85,36 @@ class ManagerWakeTest < AceOverseerTestCase
       abort unless JSON.parse($stdin.read) == {"action" => "ready"}
       print "true"
     RUBY
-    executor = {id: "a" * 64, key: "a" * 64, revision: "b" * 64, type: "executor", path: "/project/ace-t.vj3"}
-    worktree = executor.merge(id: "c" * 64, key: "c" * 64, revision: "d" * 64, type: "worktree")
-    observe(executor, worktree)
-    manager(hold: false, launcher: launcher) do
-      request("eyes", "start", "--config", "#{@root}/eyes.json")
-      ref = state.dig("eyes", "pending", worktree[:key], "ref")
-      assert_equal "ace-t.vj3#2", ref
-      view = request("--present", "eyes", "status", ref)
-      assert_includes view.fetch("text"), ref
-      assert_equal [[worktree[:key], worktree[:revision]]], state.dig("targets", TARGET, "presented")
-
-      observe(executor, worktree.merge(revision: "e" * 64))
-      request("eyes", "observe")
-      stale = request("--present", "eyes", "ack", "worktree:#{ref}")
-      assert_includes stale.fetch("text"), "newer revision remains pending"
-      assert_equal worktree[:revision], state.dig("eyes", "acknowledged", worktree[:key])
-      assert_equal "e" * 64, state.dig("eyes", "pending", worktree[:key], "revision")
-
-      request("--present", "eyes", "status", ref)
-      assert_equal "acknowledged #{ref}", request("--present", "eyes", "ack", ref).fetch("text")
-      assert_equal [executor[:key]], state.dig("eyes", "pending").keys
-      assert_equal "e" * 64, state.dig("eyes", "acknowledged", worktree[:key])
+    worktree = {id: "a" * 64, key: "a" * 64, revision: "b" * 64, type: "worktree", path: "/project/shared"}
+    executor = worktree.merge(id: "c" * 64, key: "c" * 64, revision: "d" * 64, type: "executor")
+    report = {id: "done", key: "e" * 64, revision: "f" * 64, type: "report"}
+    observe(worktree, executor, report)
+    File.write("#{@root}/receipt.json", JSON.generate(dry_run: false, counts: {success: 1}, outcomes: [
+      report.merge(status: "success", acknowledge: true, accepted: true, cleanup: "complete"),
+      executor.merge(status: "unmatched", acknowledge: false, accepted: false)
+    ]))
+    [true, false].each do |leased|
+      manager(hold: false, lease: leased, launcher: launcher) do
+        request("eyes", "start", "--config", "#{@root}/eyes.json")
+        request("--present", "eyes", "status")
+        ref = state.dig("eyes", "pending", executor[:key], "ref")
+        assert_equal "shared#2", ref
+        assert_includes request("--present", "eyes", "status", ref).fetch("text"), ref
+        assert_includes state.dig("targets", TARGET, "presented"), [executor[:key], executor[:revision]]
+        before = state
+        ["shared", ref, "executor:#{ref}", "done"].each do |id|
+          [[], ["--present"]].each do |prefix|
+            request(*prefix, "eyes", "ack", id) { |socket| assert_nil socket.gets }
+            assert_equal before, state
+          end
+        end
+      end
+    end
+    manager(hold: false, lease: true, launcher: launcher) do
+      result = request("--present", "eyes", "process-reports")
+      assert_equal 1, result.dig("processing", "acknowledged")
+      assert_equal({report[:key] => report[:revision]}, state.dig("eyes", "acknowledged"))
+      assert_equal [worktree[:key], executor[:key]].sort, state.dig("eyes", "pending").keys.sort
     end
   end
 
@@ -141,6 +152,8 @@ class ManagerWakeTest < AceOverseerTestCase
         observe(*backlog, owner.merge(revision: "d" * 64, commission_active: true))
         event = JSON.parse(Timeout.timeout(8) { runner.gets }).fetch("events").fetch(0)
         assert_includes event["text"], "overseer-task 8yf.t.imq"
+        refute_includes event["text"], "ace_eyes action ack"
+        assert_includes event["text"], "leave it pending"
         refute_includes event["text"], "more pending"
         refute_includes event["text"], "report old"
         request("delivery", "confirm", event.fetch("id"))

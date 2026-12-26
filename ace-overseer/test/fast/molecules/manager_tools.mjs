@@ -9,9 +9,9 @@ const target = 'pi:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const prefix = ['--actor','self','--target',target,'--json']
 const relay = (...args) => wakeCommand([...prefix,...args],'self','eyes.json',target)
 for (const ref of ['ace-t.vj3#2','executor:ace-t.vj3#12','github#1','pr-activity:github#370#2']) {
-  for (const action of ['status','ack']) {
-    assert.deepEqual(relay('eyes',action,ref),{argv:[...prefix,'eyes',action,ref],effect:action==='ack'})
-  }
+  assert.deepEqual(relay('eyes','status',ref),{argv:[...prefix,'eyes','status',ref],effect:false})
+  assert.throws(()=>relay('eyes','ack',ref))
+  assert.throws(()=>relay('--present','eyes','ack',ref))
   for (const action of ['confirm','reject']) assert.throws(()=>relay('delivery',action,ref))
 }
 for (const ref of ['#2','x#','x#02','x#0','x#2#1','x#2#2#2','x#2 --present','x#2/','x#2\n','x'.repeat(255)+'#2']) {

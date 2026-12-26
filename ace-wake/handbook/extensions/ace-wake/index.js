@@ -280,14 +280,23 @@ export default function (pi, ports = {}) {
       } catch { notify(ctx, `${kind} refused; inspect ace-watch status or ace-watch --help`, "error"); }
     },
   });
+  // Presentation only. The installed manager socket enforces the restriction.
+  const reportsOnly = env.ACE_EYES_REPORTS_ONLY === "1";
+  const actions = reportsOnly ? ["observe", "status", "process-reports"]
+    : ["start", "observe", "status", "ack", "process-reports", "deadline", "cancel", "resume", "retire"];
   pi.registerTool?.({ name: "ace_eyes", label: "Eyes observation",
-    description: "Operate the installed ace-watch Eyes owner. Status is compact. ACK uses only revisions presented to this model session. Observation starts no model.",
+    description: reportsOnly
+      ? "Observe or filter Eyes status. Only authorized report processing can acknowledge completed reports. Leave other entries pending."
+      : "Operate the installed ace-watch Eyes owner. Status is compact. ACK uses only revisions presented to this model session. Observation starts no model.",
     parameters: { type: "object", properties: {
-      action: { type: "string", enum: ["start", "observe", "status", "ack", "process-reports", "deadline", "cancel", "resume", "retire"] },
-      configPath: { type: "string" }, id: { type: "string" }, filter: { type: "string" },
-      revision: { type: "string" }, at: { type: "integer" }, quotaVerified: { type: "boolean" },
+      action: { type: "string", enum: actions }, filter: { type: "string" },
+      ...(!reportsOnly && {
+        configPath: { type: "string" }, id: { type: "string" },
+        revision: { type: "string" }, at: { type: "integer" }, quotaVerified: { type: "boolean" },
+      }),
     }, required: ["action"], additionalProperties: false },
     execute: async (_id, args, _signal, _onUpdate, ctx) => {
+      if (reportsOnly && !actions.includes(args.action)) throw new Error("Eyes operation refused for this manager");
       const scope = await ensure(ctx);
       const argv = ["eyes", args.action];
       if (args.action === "start") argv.push("--config", args.configPath ?? "");

@@ -202,6 +202,11 @@ export function describeEntry(entry) {
 }
 
 function nextAction(entry) {
+  if (process.env.ACE_EYES_REPORTS_ONLY === "1") {
+    return entry.kind === "report"
+      ? "use ace_eyes action process-reports only if authorized"
+      : "check the owner and leave it pending";
+  }
   switch (entry.kind) {
     case "source-health":
       return "inspect ace-overseer observe for this source; repair at its owner before accepting work";
