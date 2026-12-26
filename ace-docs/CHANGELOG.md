@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.9] - 2026-12-26
+
+### Changed
+
+- [Audit startup guidance and keep a short tools index](migrations/8zitz7-tools-index.md).
+
 ## [0.34.8] - 2026-12-20
 
 ### Changed

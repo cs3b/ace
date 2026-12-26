@@ -35,6 +35,14 @@ Use the revision you read. `list --json` returns the short headers. `status --js
 - The last tip for a gem advances its reviewed version. `finish` also records versions with no new advice. Unread tips stay on the list.
 - Commit `.ace/config/modernization.yml` with the project. Git keeps the history. Changing `Gemfile.lock` alone leaves this file untouched.
 
+## Verify adoption
+
+An empty list means no unread suggestions were found. A project may still have a proposed map awaiting approval. Check the effective configuration and local workflows. Compare the installed skill with any local copy after updating. Preserve overrides.
+
+For selective context, review the [startup index](../ace-docs/migrations/8zitz7-tools-index.md), [module map](../ace-bundle/migrations/8zimby-module-context.md), [planning inputs](../ace-task/migrations/8zpcuq-task-planning.md) and [assignment steps](../ace-assign/migrations/8zppay-selective-context.md) in order. A small project can keep a named preset. Use `ace-config modernize show ID` to revisit a reviewed tip.
+
+Report the evidence in the PR or handoff. For example, a project may retain its explicit step 000 preset, verify inline planning with a real task and defer map activation pending owner approval. Do not add adoption flags to the per-gem history.
+
 ## Review order
 
 The CLI orders unread tips across installed gems. It considers `after` first, then the oldest available six-character B36TS (UTC, 2sec, year zero 2000), then the full ID. Older unprefixed files sort first among independent tips. Parallel branches may share timestamps. A rename or tie never changes review history.
