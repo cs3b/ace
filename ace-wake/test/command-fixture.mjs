@@ -16,7 +16,7 @@ export function fixture() {
       state => {snapshot=structuredClone(state);}, {
         now:()=>f.clock,
         observe:async()=>{ f.observations++; if(f.unavailable)throw new Error("private source error");
-          return {schema:"ace.hitl.observation/v1",events:f.events,sources:f.sources}; },
+          return {schema:"ace.hitl.observation/v1",events:f.events,settled:f.settled,sources:f.sources}; },
         processReports:async()=>f.receipt,
       });
     },

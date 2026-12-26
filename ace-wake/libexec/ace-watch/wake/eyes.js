@@ -25,7 +25,7 @@ export function validateConfig(input) {
 /** Observation/delivery bookkeeping in the existing Pi session, not a work
  * queue. It never starts tasks or accepts reports on behalf of their owner. */
 export class Eyes {
-  constructor({ snapshot, save, observe, deliver, now = Date.now, status = () => {}, deliveryStatus = () => "accepted", canDeliver = () => true, onObserved = () => {}, consumeTerminal = () => false, onObservationUnavailable = () => {} }) {
+  constructor({ snapshot, save, observe, deliver, now = Date.now, status = () => {}, deliveryStatus = () => "accepted", canDeliver = () => true, selectDelivery = rows => rows, onObserved = () => {}, consumeTerminal = () => false, onObservationUnavailable = () => {} }) {
     this.s = structuredClone(snapshot || { enabled: false, retired: false, config: defaults,
       pending: {}, acknowledged: {}, deadlines: {}, breaker: null, errors: 0, window: null });
     this.s.config = validateConfig(this.s.config);
@@ -50,7 +50,7 @@ export class Eyes {
     this.save = save; this.observe = observe; this.deliver = deliver; this.now = now; this.status = status;
     this.deliveryStatus = deliveryStatus; this.canDeliver = canDeliver; this.onObserved = onObserved;
     this.onObservationUnavailable = onObservationUnavailable;
-    this.consumeTerminal = consumeTerminal;
+    this.consumeTerminal = consumeTerminal; this.selectDelivery = selectDelivery;
     this.busy = null; this.delivering = false; this.disposed = false;
     // A process restart does not imply receipt acknowledgement. Reconcile the
     // same pending revisions; business-effect idempotence remains with .5.4.
@@ -258,9 +258,12 @@ export class Eyes {
         this.s.observationUnavailable = false;
         this.onObserved(result);
         for (const e of result.settled || []) {
-          this.s.acknowledged[e.key] = e.revision;
-          if (this.s.pending[e.key]?.revision === e.revision) delete this.s.pending[e.key];
-          this.sent.delete(e.key);
+          // A restored receipt can describe another revision of this key.
+          // Advance an existing ACK only when settling the pending revision.
+          const matches = this.s.pending[e.key]?.revision === e.revision;
+          if (matches || !Object.hasOwn(this.s.acknowledged, e.key)) this.s.acknowledged[e.key] = e.revision;
+          if (matches) delete this.s.pending[e.key];
+          if (this.sent.get(e.key) === e.revision) this.sent.delete(e.key);
         }
         if (this.inflight && this.sent.size === 0) this.inflight = false;
         for (const e of result.events) {
@@ -321,8 +324,9 @@ export class Eyes {
       }
       // An accepted turn may deliberately leave work unacknowledged while a
       // source is degraded. A fresh revision must still reach the idle owner.
-      const batch = Object.entries(this.s.pending)
-        .filter(([key, value]) => this.sent.get(key) !== value.revision).slice(0, 20);
+      const candidates = this.selectDelivery(Object.entries(this.s.pending)
+        .filter(([key, value]) => this.sent.get(key) !== value.revision));
+      const batch = candidates.slice(0, 20);
       if (delivery === "accepted" && !this.s.breaker && batch.length && this.canDeliver() &&
           this.wakeLimitedUntil() === null) {
         // Retain identities before attempting delivery. A rejected send leaves
@@ -331,7 +335,7 @@ export class Eyes {
         this.persist(); // Includes uncertain notification attempts, never token billing.
         this.delivering = true;
         let delivered;
-        try { delivered = await this.deliver(batch); } finally { this.delivering = false; }
+        try { delivered = await this.deliver(batch, candidates.length); } finally { this.delivering = false; }
         if (generation !== this.generation || this.disposed) return;
         if (!delivered) throw new Error("wake delivery refused");
         this.lastDelivery = new Map();
