@@ -269,12 +269,18 @@ export class Eyes {
         for (const e of result.events) {
           if (this.s.acknowledged[e.key] !== e.revision) {
             const described = describeEvent(e);
+            // A presentation binds a key and revision, not the spelling of its ref.
+            // Keep pending peers' numbers when an ACK or settlement frees a slot.
+            const previous = this.s.pending[e.key];
+            const priorRef = previous?.kind === described.kind && typeof previous.ref === "string" ? previous.ref : "";
             // Keep kind:ref unique across pending entries: a colliding second
             // event gets a numbered ref (named in its note) so the kind:id
             // form stays resolvable instead of dead-ending in ambiguity.
             if (described.ref !== undefined) {
               const original = described.ref;
-              let candidate = original;
+              const suffix = priorRef.startsWith(original + "#")
+                ? priorRef.slice(original.length + 1) : "";
+              let candidate = /^(?:[2-9]|[1-9]\d+)$/.test(suffix) ? priorRef : original;
               let sequence = 2;
               while (Object.entries(this.s.pending).some(([k, v]) => k !== e.key && (v.ref === candidate || `${v.kind}:${v.ref}` === `${described.kind}:${candidate}`))) {
                 candidate = `${original}#${sequence++}`;
@@ -287,8 +293,10 @@ export class Eyes {
               // An unknown or malformed event shape derives no ref; without one
               // it could never be acknowledged and would only feed the breaker.
               let sequence = 1;
-              let candidate;
-              do { candidate = `event-${sequence++}`; } while (Object.entries(this.s.pending).some(([k, v]) => k !== e.key && (v.ref === candidate || `${v.kind}:${v.ref}` === `event:${candidate}`)));
+              let candidate = /^event-[1-9]\d*$/.test(priorRef) ? priorRef : undefined;
+              while (!candidate || Object.entries(this.s.pending).some(([k, v]) => k !== e.key && (v.ref === candidate || `${v.kind}:${v.ref}` === `event:${candidate}`))) {
+                candidate = `event-${sequence++}`;
+              }
               described.ref = candidate;
               described.note = clip(`${described.note} — ack id ${candidate}`, MAX_NOTE_CHARS);
             }
