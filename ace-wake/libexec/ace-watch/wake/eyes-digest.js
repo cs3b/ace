@@ -184,7 +184,15 @@ export function describeEvent(event) {
   const note = !safeRef ? `${kind} changed`
     : kind === "event" ? `${safeRef} changed`
     : subjectNote(kind, event ?? {}, safeRef);
-  return { kind, ref: safeRef, note: clip(note, MAX_NOTE_CHARS) };
+  const description = { kind, ref: safeRef, note: clip(note, MAX_NOTE_CHARS) };
+  // Only local HITL ids can be looked up through the manager's inbox.
+  // Never infer identity or worker allocation from clipped display text.
+  if (event?.type === "report" && event.status === "recorded" &&
+      event.task === null && event.assignment === null && !event.commission_report &&
+      event.project == null && event.source_id == null) {
+    description.unboundReport = true;
+  }
+  return description;
 }
 
 /**
@@ -201,8 +209,17 @@ export function describeEntry(entry) {
   return { kind: "event", ref: undefined, note: "event changed (restored session state)" };
 }
 
-function nextAction(entry) {
+function nextAction(entry, pending) {
   if (process.env.ACE_EYES_REPORTS_ONLY === "1") {
+    if (entry.kind === "report" && pending.unboundReport === true) {
+      // Numbered collision references are not HITL event ids.
+      if (pending.id !== entry.ref || typeof entry.ref !== "string" ||
+          !/^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/.test(entry.ref) || HEX64.test(entry.ref)) {
+        return "ambiguous report; leave it pending";
+      }
+      return `ace_manage ${JSON.stringify({ action: "intake", id: entry.ref })} ` +
+        "then read the exact unrestricted event before judgment; preserve holds";
+    }
     return entry.kind === "report"
       ? "use ace_eyes action process-reports only if authorized"
       : "check the owner and leave it pending";
@@ -241,7 +258,13 @@ function wakeLayout(batch, omitted = 0) {
   // The header reports the whole delivered batch; the prefix below shows as
   // many readable lines as the layout budget allows, with overflow markers.
   const lines = [`[ace-eyes] ${total} pending change${total === 1 ? "" : "s"}:`];
-  for (const entry of entries) lines.push(`- ${entry.note} — ${nextAction(entry)}`);
+  entries.forEach((entry, i) => {
+    const pending = pairs[i][1];
+    // Keep untrusted result text out of the report intake instruction.
+    const note = process.env.ACE_EYES_REPORTS_ONLY === "1" && pending?.unboundReport === true
+      ? "report recorded" : entry.note;
+    lines.push(`- ${note} — ${nextAction(entry, pending)}`);
+  });
   if (pairs.length < total) lines.push(`(+${total - pairs.length} more in this batch — run ace_eyes action status)`);
   if (pendingOverflow) lines.push(`(+${Number(omitted)} more pending — run ace_eyes action status)`);
   lines.push(WAKE_GUIDANCE);

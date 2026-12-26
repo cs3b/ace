@@ -2,6 +2,8 @@ import net from 'node:net'
 
 const taskLookup = 'For an overseer-task wake, call {"action":"intake","id":"<manager id from Eyes>"} afresh. Omit page and revision. Never scan history for that id.'
 
+const reportLookup = 'For a report wake marked for intake, use intake with that exact HITL id, then call read_request from the matching unrestricted event before judgment. Preserve holds.'
+
 // Feedback only. The privileged server independently validates every request.
 function correction(args) {
   const unknown = 'Choose intake, read, delegate, handoff, question or report.'
@@ -54,11 +56,11 @@ export default function install(pi) {
   })
   pi.on('user_bash',()=>({result:{output:'Manager shell denied',exitCode:1,cancelled:false,truncated:false}}))
   pi.registerTool({name:'ace_manage',label:'Coordinate',
-    description:taskLookup+' Read (HITL only), delegate and handoff require only action, id and revision. Question and report require only action and text.',
+    description:taskLookup+' '+reportLookup+' Read (HITL only), delegate and handoff require only action, id and revision. Question and report require only action and text.',
     parameters:{type:'object',additionalProperties:false,required:['action'],properties:{
       action:{type:'string',enum:['intake','read','delegate','handoff','question','report']},
       page:{type:'integer',minimum:0,maximum:999,description:'Optional zero-based intake history page, only without id. The first page is 0.'},
-      id:{type:'string',description:'Use the overseer-task id for targeted intake. Use a HITL event id for read.'},
+      id:{type:'string',description:'For targeted intake use the exact overseer-task or HITL event id from Eyes. Read takes a HITL event id.'},
       revision:{type:'string',description:'Copy from fresh intake for read, delegate or handoff only.'},
       text:{type:'string',description:'Only for question and report. One nonblank line, at most 2000 UTF-8 bytes. Omit id, revision and page.'}}},
     // Pi can coerce values during schema validation. Check the original
