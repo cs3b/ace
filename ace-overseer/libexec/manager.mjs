@@ -9,6 +9,10 @@ import {createInterface} from 'node:readline'
 const refuse = () => { throw new Error('manager request refused') }
 const hash = value => createHash('sha256').update(value).digest('hex')
 const id = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,255}$/.test(value)
+// Eyes also names PRs as forge#number and suffixes collisions with #2, #3, ...
+// Keep the total id bound and forward the exact ref for target/revision checks.
+const eyesRef = value => id(value) || (typeof value === 'string' && value.length <= 256 &&
+  /^[a-zA-Z0-9][a-zA-Z0-9:._-]*#[1-9]\d*(?:#(?:[2-9]|[1-9]\d+))?$/.test(value))
 const same = (left,right) => JSON.stringify(left) === JSON.stringify(right)
 
 // Only the packaged Wake adapter receives this interface. The attached
@@ -37,7 +41,7 @@ export function wakeCommand(argv, actor, eyes, session) {
     }
   }
   if (kind === 'eyes' && ((args.length === 2 && ['status','observe','process-reports'].includes(action)) ||
-      (args.length === 3 && ['status','ack'].includes(action) && id(value)))) {
+      (args.length === 3 && ['status','ack'].includes(action) && eyesRef(value)))) {
     return {argv:[...prefix,...args],effect:['ack','process-reports'].includes(action)}
   }
   refuse()
