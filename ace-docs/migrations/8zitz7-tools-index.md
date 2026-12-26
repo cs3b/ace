@@ -1,9 +1,11 @@
 ---
 id: ace-docs.tools-index
-revision: 1
+revision: 2
 introduced_in: "0.34.7"
-published_in: "0.34.7"
-title: Link to procedures from a short tools index
+published_in: "0.34.9"
+title: Audit startup guidance and keep a short tools index
 ---
 
-If setup requires reading unrelated procedures, keep `## Agent Engineering Practices` and shared rules in `docs/tools.md`. Link directly to each owning runbook or skill. Use `as-docs-update-tools` to update the owner. Check incoming links, review scopes, existing assignment recovery and generated projections before removing any duplicate instructions. A short existing guide can stay as it is.
+Trace what a fresh agent reads through AGENTS.md, docs/tools.md, as-onboard, presets and assignment overrides. Compare the installed instructions from `ace-config modernize skill` with local copies. Preserve project choices and use the installed reporting guidance for this run.
+
+Keep shared rules and Agent Engineering Practices in the index. Link to owning runbooks or skills for occasional procedures. Use as-docs-update-tools where available. Keep a concise guide intact. Before removing duplication, check incoming links, recovery, review scope and generated projections. Verify a fresh start can find a required procedure without reading unrelated material.
