@@ -84,13 +84,23 @@ module Ace::Overseer::Molecules
           rows.select! { |row| row.id == request["id"] }
           owners.select! { |row| row.id == request["id"] }
         end
-        {"events" => recent(rows, page).map { |event| event_row(event) },
+        events = recent(rows, page).map { |event| event_row(event) }
+        # Only an exact lookup can suggest a separate, revision-checked read.
+        # Overviews and manager grants never prompt reading the inbox.
+        if request.keys.sort == %w[action id] && owners.empty? && events.one?
+          row = events.first
+          if unbound_report?(row, request["id"])
+            row["read_request"] = row.slice("id", "revision").merge("action" => "read")
+          end
+        end
+        {"events" => events,
          "tasks" => task_page(owners, page),
          "more" => [owners.size, rows.size].max > (page + 1) * PAGE_SIZE}
       when "read"
         event = incoming.fetch(request.fetch("id")) { refuse! }
         row = event_row(event)
         refuse! unless row["revision"] == request["revision"] && !event.metadata["secret"]
+        row["truncated"] = true if row["type"] == "report" && event.content.to_s.size > 4096
         row.merge("content" => event.content.to_s[0, 4096], "answer" => event.answer.to_s[0, 4096],
           "questions" => Array(event.questions).map { |q| q.to_s[0, 1024] }.first(8))
       when "question", "report"
@@ -161,6 +171,13 @@ module Ace::Overseer::Molecules
       index = rows.to_h { |event| [event.id, event] }
       refuse! unless index.size == rows.size
       index
+    end
+
+    def unbound_report?(row, id)
+      row["type"] == "report" && row["status"] == "recorded" && row["restricted"] == false &&
+        row.fetch("task").nil? && row.fetch("assignment").nil? && row["id"] == id &&
+        /\A[a-zA-Z0-9][a-zA-Z0-9:._-]{0,63}\z/.match?(id) && !/\A[a-f0-9]{64}\z/.match?(id) &&
+        /\A[a-f0-9]{64}\z/.match?(row["revision"])
     end
 
     def event_row(event)

@@ -45,6 +45,7 @@ net.connect = path=>{
 }
 try {
   assert.match(tool.description,/overseer-task.*intake.*id/)
+  assert.match(tool.description,/report wake.*intake.*HITL id.*read_request.*before judgment/)
   for (const bad of [
     {...lookup,id:id+'#2'}, ...['read','delegate','handoff'].map(action=>({action,id:id+'#2',revision})),
     {...delegate,text}, {...question,id}, {...delegate,page:0}, {...lookup,page:0},

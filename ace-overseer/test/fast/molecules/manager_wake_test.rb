@@ -118,6 +118,31 @@ class ManagerWakeTest < AceOverseerTestCase
     end
   end
 
+  def test_one_unbound_report_prompts_targeted_intake_without_processing_or_rewake
+    observe
+    manager(hold: false, lease: true) do
+      request("delivery", "busy", "--pid", "123")
+      request("eyes", "start", "--config", "#{@root}/eyes.json")
+      request("run", "--attached") do |runner|
+        request("delivery", "settle-busy")
+        request("delivery", "ready", "--pid", "123")
+        assert_empty request("eyes", "observe").fetch("events")
+        observe({key: "a" * 64, revision: "c" * 64, id: "8aa123", type: "report",
+          status: "recorded", task: nil, assignment: nil, result: "success"})
+        event = JSON.parse(Timeout.timeout(8) { runner.gets }).fetch("events").fetch(0)
+        assert_includes event["text"], 'ace_manage {"action":"intake","id":"8aa123"}'
+        assert_includes event["text"], "read the exact unrestricted event before judgment"
+        refute_match(/process-reports|action ack|#2|[a-f0-9]{64}/, event["text"])
+        request("delivery", "confirm", event.fetch("id"))
+        request("delivery", "settle")
+        assert_empty request("eyes", "observe").fetch("events")
+        assert_equal 1, state.dig("eyes", "window", "wakes")
+        assert_equal ["a" * 64], state.dig("eyes", "pending").keys
+        assert_empty state.dig("eyes", "acknowledged")
+      end
+    end
+  end
+
   def test_active_lease_restarts_quietly_and_delivers_the_changed_owner_once
     backlog = Array.new(138) do |index|
       {key: "%064x" % index, revision: "a" * 64, id: "old#{index}", type: "report"}
