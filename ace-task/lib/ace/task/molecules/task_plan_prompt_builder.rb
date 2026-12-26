@@ -2,19 +2,21 @@
 
 require "fileutils"
 require "open3"
+require_relative "task_plan_context"
 require "ace/b36ts"
 
 module Ace
   module Task
     module Molecules
       # Assembles and persists prompt files for task plan generation.
-      # System prompt = project context + task/plan workflow (composed via ace-bundle).
-      # User prompt = ace-bundle <task.s.md> (task spec + bundle: frontmatter context).
+      # System prompt = planning workflow plus the legacy project preset on unmapped projects.
+      # User prompt = task spec and explicit bundle, followed by any mapped context.
       # Config files saved alongside output for debugging/introspection.
       # Files stored in .ace-local/task/<task-id>/prompts/.
       class TaskPlanPromptBuilder
         def initialize(task:, cache_dir:)
           @task = task
+          @context = TaskPlanContext.new(task)
           @cache_dir = cache_dir
         end
 
@@ -47,12 +49,14 @@ module Ace
           config_path = File.join(prompts_dir, "#{timestamp}-user.config.md")
           output_path = File.join(prompts_dir, "#{timestamp}-user.md")
           FileUtils.cp(@task.file_path, config_path)
+          packet = @context.load if @context.mapped?
           run_ace_bundle(@task.file_path, output_path)
+          File.open(output_path, "a") { |file| file.puts "\n\n", packet.content } if packet
           output_path
         end
 
         def write_system_config(path)
-          File.write(path, <<~CONFIG)
+          config = <<~CONFIG
             ---
             bundle:
               params:
@@ -73,6 +77,12 @@ module Ace
                     - tmpl://agent/plan-mode
             ---
           CONFIG
+          if @context.mapped?
+            document = YAML.safe_load(config)
+            document.fetch("bundle").fetch("sections").delete("project_context")
+            config = YAML.dump(document) + "---\n"
+          end
+          File.write(path, config)
         end
 
         def run_ace_bundle(input, output_path)

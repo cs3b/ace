@@ -115,7 +115,7 @@ Create high-level behavioral specifications that define WHAT the system should d
      * Unit test scenarios (or equivalent validation for non-code tasks)
      * Integration/E2E scenarios when behavior crosses boundaries
      * At least one invalid/failure-path scenario
-   * Capture required context files per slice for fresh sessions in `bundle.files`
+   * Capture required context files per slice for fresh sessions in `plan_context.required` (unmapped projects use `bundle.files`)
    * Draft real child subtasks immediately when a parent has multiple original intentions
    * Do not preserve major goals only in parent prose; if an intention matters, it must exist as a real child task/subtask
 
@@ -154,16 +154,8 @@ Create high-level behavioral specifications that define WHAT the system should d
    For each created task/subtask:
    * Create task file with proper ID sequencing
    * Set status to "draft" automatically
-   * Include canonical frontmatter context bundle in this exact order:
-     * `bundle.presets`
-     * `bundle.files`
-     * `bundle.commands`
-   * Default bundle:
-     * `presets: ["project"]`
-     * `files: []`
-     * `commands: []`
-   * If additional files are required context for implementation, list them in `bundle.files`
-   * For subtasks, list required shared context files explicitly in EACH subtask's bundle (no implicit inheritance)
+   * For projects with `.ace/bundle/context.yml`, omit the default project bundle. Add optional `plan_context.paths` (likely changed paths, including new files), `modules` or `view` only when useful. List mandatory extra local files in `plan_context.required` for each affected task. Use `bundle.presets: [project]` only for platform-wide work or an explicit requirement.
+   * Without a map keep existing project conventions. Reserve `bundle.files`, presets and commands for deliberate eager inputs. Subtasks do not inherit these fields.
    * Include behavioral specification template
    * Focus on behavioral content, leave implementation for replan step
    * When drafting from a forge issue:
@@ -251,8 +243,8 @@ When requirements are uncertain, do not create a special spike task. Draft the r
      * [ ] Vertical slices are defined using task/subtask model (no horizontal-only decomposition)
      * [ ] Every original intention is represented as a real task/subtask, not only parent prose
      * [ ] Verification Plan includes unit/equivalent validation, integration/E2E when needed, and failure path checks
-     * [ ] `bundle` frontmatter exists with canonical key order (`presets`, `files`, `commands`)
-     * [ ] Required context artifacts are explicitly listed in `bundle.files` for each task/subtask
+     * [ ] Explicit bundle inputs, if any, are intentional and scoped to this task
+     * [ ] Required context artifacts are explicitly listed in `plan_context.required` (unmapped projects use `bundle.files`) for each task/subtask
      * [ ] Draft is decision-complete: no unresolved behavior choices left for implementer
      * [ ] Defaults are explicit where behavior could otherwise be ambiguous
      * [ ] Usage documentation created in `ux/usage.md` (when task changes any API surface)
@@ -311,7 +303,7 @@ When requirements are uncertain, do not create a special spike task. Draft the r
 * Draft indicates behavioral specification complete, readiness validation needed
 * Clear handoff to review-task for readiness validation
 * No mixing of behavioral and implementation concerns
-* Every task/subtask includes canonical `bundle` frontmatter for fresh-session context loading
+* Each task identifies any essential inputs beyond project defaults
 
 ### Capture-It Integration
 
@@ -346,7 +338,7 @@ All code implementation happens during `ace-bundle wfi://task/work` (status: in-
 * Measurable success criteria defined
 * Vertical slicing captured in task/subtask structure
 * Verification Plan included for each drafted task/subtask
-* Canonical `bundle` frontmatter included with explicit context references
+* Optional planning hints and mandatory exceptions checked for this task
 * All tasks have status: draft
 * No implementation details mixed with behavioral requirements
 * Clear handoff to review-task for readiness validation and promotion to pending
@@ -399,10 +391,10 @@ status: draft
 priority: {priority}
 estimate: TBD
 dependencies: {dependencies}
-bundle:
-  presets: ["project"]
-  files: []
-  commands: []
+# Optional for mapped tasks only. Omit unused keys.
+# plan_context:
+#   paths: [src/example.rb]
+#   required: [docs/contract.md]
 ---
 
 # {title}

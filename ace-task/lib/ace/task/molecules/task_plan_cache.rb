@@ -39,16 +39,16 @@ module Ace
           plan_files.max_by { |path| File.mtime(path) }
         end
 
-        def fresh?(plan_path, task_file:)
+        def fresh?(plan_path, task_file:, fingerprint: nil)
           return false unless File.file?(plan_path)
 
           metadata = read_metadata(plan_path)
-          return false unless metadata
+          return false unless metadata && metadata["map_fingerprint"] == fingerprint
 
           fresh_task_file?(metadata, task_file) && fresh_context_files?(metadata)
         end
 
-        def write_plan(content:, model:, task_file:, context_files:, prompt_files: nil)
+        def write_plan(content:, model:, task_file:, context_files:, prompt_files: nil, fingerprint: nil)
           FileUtils.mkdir_p(cache_dir)
 
           plan_path = build_unique_plan_path
@@ -69,6 +69,7 @@ module Ace
             }
           }
 
+          metadata["map_fingerprint"] = fingerprint if fingerprint
           if prompt_files
             metadata["prompt_files"] = prompt_files.transform_values { |path|
               relative_path(path)

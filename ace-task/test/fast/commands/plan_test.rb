@@ -53,6 +53,84 @@ class TaskPlanCommandTest < AceTaskTestCase
     FileUtils.rm_rf(@tmpdir)
   end
 
+  def configure_map
+    FileUtils.mkdir_p(".ace/bundle")
+    File.write(".ace/bundle/context.yml", <<~YAML)
+      bundle:
+        map:
+          required: [core]
+          modules:
+            web:
+              paths: ["web/**"]
+              description: Website
+              required: [frontend]
+            admin:
+              paths: ["admin/**"]
+              description: Admin
+              required: [private]
+        sections:
+          core:
+            files: [README.md]
+          frontend:
+            files: [web.md]
+          private:
+            files: [absent.md]
+    YAML
+    File.write("web.md", "Website implementation")
+    File.write("contract.md", "Contract")
+    File.write(@task_file, File.read(@task_file).sub("bundle:", "plan_context: {paths: [web/page], required: [contract.md]}\nbundle:"))
+  end
+
+  def test_preview_selects_owned_and_required_files_without_generation
+    configure_map
+    result = run_cli(%w[plan q7w --preview])
+    assert_equal 0, result[:exit_code], result[:stderr]
+    %w[web.md contract.md README.md omitted].each { |item| assert_includes result[:stdout], item }
+    refute_includes result[:stdout], "Website implementation"
+    refute_includes result[:stdout], "absent.md"
+    assert_nil FakeGenerator.last_init_kwargs
+    refute File.exist?(".ace-local/task")
+  end
+
+  def test_context_is_available_without_delegating
+    configure_map
+    result = run_cli(%w[plan q7w --context])
+    assert_equal 0, result[:exit_code], result[:stderr]
+    assert_includes result[:stdout], "Website implementation"
+    assert_includes result[:stdout], "Contract"
+    assert_nil FakeGenerator.last_init_kwargs
+  end
+
+  def test_mapped_cache_tracks_selection_and_exceptions
+    configure_map
+    first = run_cli(%w[plan q7w])
+    assert_equal 0, first[:exit_code], first[:stderr]
+    assert_equal first[:stdout], run_cli(%w[plan q7w])[:stdout]
+    File.write("web.md", "Website implementatioN")
+    second = run_cli(%w[plan q7w])
+    refute_equal first[:stdout], second[:stdout]
+    File.open(".ace/bundle/context.yml", "a") { |f| f.puts "# revision" }
+    refute_equal second[:stdout], run_cli(%w[plan q7w])[:stdout]
+    File.delete("contract.md")
+    assert_equal 1, run_cli(%w[plan q7w])[:exit_code]
+  end
+
+  def test_no_map_remains_explicit_and_never_ignores_required_inputs
+    assert_includes run_cli(%w[plan q7w --preview])[:stdout], "ace-bundle project"
+    configure_map
+    File.delete(".ace/bundle/context.yml")
+    assert_equal 1, run_cli(%w[plan q7w])[:exit_code]
+    assert_nil FakeGenerator.last_init_kwargs
+  end
+
+  def test_rejects_bad_options_and_does_not_dispatch
+    configure_map
+    assert_equal 1, run_cli(%w[plan q7w --preview --refresh])[:exit_code]
+    File.write(@task_file, File.read(@task_file).sub("required:", "commands:"))
+    assert_equal 1, run_cli(%w[plan q7w --context])[:exit_code]
+    assert_nil FakeGenerator.last_init_kwargs
+  end
+
   def test_generates_plan_and_prints_path
     result = run_cli(%w[plan q7w])
 

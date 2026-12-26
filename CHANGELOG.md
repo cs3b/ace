@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **ace-task 0.43.0 and ace-bundle 0.47.2** support [mapped task planning](ace-task/docs/usage.md#ace-task-plan-ref), local context loading and delegated plan freshness checks (#324, stage 3).
 - **ace-support-config v0.20.0 and ace-handbook v0.39.0** order [unread suggestions](docs/modernization.md#review-order) across gems and draft timestamped tips without resetting project history.
 - **ace-bundle v0.47.0** offers a [read-only project map proposal](ace-bundle/docs/usage.md#review-a-proposal). **ace-assign v0.74.3** selects the compatible bundle version. **ace-docs v0.34.7** helps projects keep [tools guidance](ace-docs/migrations/8zitz7-tools-index.md) easy to find. Both suggestions are available through `ace-config modernize`.
 - **ace-support-config v0.19.0 and ace-handbook v0.38.0** bring [optional project tips](docs/modernization.md) to `ace-config modernize` and `$as-ace-modernize`. Each project decides what helps and records only which revisions it considered.
