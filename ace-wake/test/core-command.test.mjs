@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
+import { MAX_STATUS_CHARS, renderProcessing } from "../libexec/ace-watch/wake/eyes-digest.js";
 import { fixture,event } from "./command-fixture.mjs";
 
 it("a day of unchanged observations has no delivery or model request; polling is counted separately",async t=>{
@@ -49,6 +50,60 @@ it("a known rejected submission retries without a new filesystem or source event
   await f.call(["delivery","reject",result.events[0].id]);
   assert.equal((await f.call(["eyes","observe"])).events.length,1);
   assert.equal(Object.keys(f.state.eyes.pending).length,1);
+});
+
+it("shows a matched worker error after eight unmatched reports without acknowledging or re-waking", async t => {
+  const f = fixture(); t.after(f.close); await f.start();
+  const target = {target:"pi:manager"};
+  f.events = Array.from({length:9}, (_, i) => ({
+    type:"report", id:`report${i}`, key:String(i).repeat(64), revision:"b".repeat(64), status:"recorded",
+  }));
+  await f.call(["eyes","observe"], target);
+  f.receipt = {dry_run:false, counts:{error:1, unmatched:8}, outcomes:f.events.map(({key, revision, id}, i) => ({
+    key, revision, event_id:id, status:i === 8 ? "error" : "unmatched",
+    message:i === 8 ? "step held open" : "commission inactive", accepted:i === 8,
+    cleanup:i === 8 ? "complete" : "pending", acknowledge:false,
+  }))};
+  const result = await f.call(["eyes","process-reports"], {...target, present:true});
+  assert.match(result.text, /9 outcomes — 1 error, 8 unmatched\n- report8 error — step held open/);
+  assert.match(result.text, /\(\+2 more outcomes\)\nacknowledged 0 completed report revision/);
+  assert.doesNotMatch(result.text, /report[67]|[0-9a-f]{64}/);
+  assert.equal(result.processing.acknowledged, 0);
+  assert.deepEqual(result.events, []);
+  assert.equal(f.state.eyes.window.wakes, 0);
+  assert.deepEqual(f.state.eyes.acknowledged, {});
+  assert.equal(Object.keys(f.state.eyes.pending).length, 9);
+  const presented = f.state.targets[target.target].presented;
+  assert.deepEqual(presented, [8,0,1,2,3,4,5].map(i => [String(i).repeat(64),"b".repeat(64)]));
+  await assert.rejects(f.call(["eyes","ack","report7"], target), /presented/);
+});
+
+it("uses the actual pending count for presentation when the footer changes the byte budget", async t => {
+  const f = fixture(); t.after(f.close); await f.start();
+  const target = {target:"pi:manager"};
+  f.events = Array.from({length:142}, (_, i) => ({
+    type:i < 45 ? "report" : "task", id:`r${i}`, key:String(i).padStart(64,"0"),
+    revision:"b".repeat(64), status:"recorded",
+  }));
+  await f.call(["eyes","observe"], target);
+  f.receipt = {dry_run:false, counts:{error:1, unmatched:7}, outcomes:f.events.slice(0,8).map(({key, revision, id}, i) => ({
+    key, revision, event_id:id, status:i === 7 ? "error" : "unmatched", message:"条".repeat(68),
+  }))};
+  // Eight rows fit exactly with a one-digit pending count. The real
+  // three-digit count must trigger the same overflow choice for both views.
+  const space = MAX_STATUS_CHARS - Buffer.byteLength(renderProcessing(f.receipt, 0));
+  for (let i = 0; i < space; i++) f.receipt.outcomes[i % 8].message += "x";
+  const singleDigit = renderProcessing(f.receipt, 0);
+  assert.equal(Buffer.byteLength(singleDigit), MAX_STATUS_CHARS);
+  assert.doesNotMatch(singleDigit, /more outcomes/);
+  const result = await f.call(["eyes","process-reports"], {...target, present:true});
+  assert.equal(result.text, renderProcessing(f.receipt, 142));
+  assert.match(result.text, /\n- r7 error/);
+  assert.match(result.text, /\(\+1 more outcomes\)/);
+  assert.doesNotMatch(result.text, /r6 unmatched/);
+  assert.deepEqual(f.state.targets[target.target].presented,
+    [7,0,1,2,3,4,5].map(i => [f.events[i].key,f.events[i].revision]));
+  await assert.rejects(f.call(["eyes","ack","r6"], target), /presented/);
 });
 
 it("only actually rendered receipt rows authorize model ACK; terminal and operator views do not",async t=>{

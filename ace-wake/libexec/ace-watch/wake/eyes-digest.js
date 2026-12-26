@@ -431,15 +431,32 @@ function processingLayout(processing, pendingAfter = 0) {
   const outcomes = Array.isArray(processing?.outcomes) ? processing.outcomes : [];
   const acknowledged = outcomes.filter((row) =>
     row.acknowledge === true && row.accepted === true && row.cleanup === "complete").length;
-  const lines = [`process-reports: ${outcomes.length} outcome${outcomes.length === 1 ? "" : "s"} — ${countsPhrase(processing?.counts)}`];
-  const detailBudget = Math.max(0, MAX_STATUS_LINES - 2 - (outcomes.length > MAX_STATUS_LINES - 2 ? 1 : 0));
-  const shown = outcomes.slice(0, detailBudget);
-  for (const row of shown) {
-    const message = has(row.message) ? ` — ${clip(row.message, 140)}` : "";
-    lines.push(`- ${clip(row.event_id ?? "?", 64)} ${clip(row.status ?? "unknown", 24)}${message}`);
+  const header = `process-reports: ${outcomes.length} outcome${outcomes.length === 1 ? "" : "s"} — ${countsPhrase(processing?.counts)}`;
+  const footer = `acknowledged ${acknowledged} completed report revision(s); ${Number(pendingAfter)} pending change(s) remain`;
+  const format = (shown) => {
+    const lines = [header];
+    for (const row of shown) {
+      const message = has(row.message) ? ` — ${clip(row.message, 140)}` : "";
+      lines.push(`- ${clip(row.event_id ?? "?", 64)} ${clip(row.status ?? "unknown", 24)}${message}`);
+    }
+    if (outcomes.length > shown.length) lines.push(`(+${outcomes.length - shown.length} more outcomes)`);
+    return [...lines, footer];
+  };
+  const fits = (lines) => Buffer.byteLength(lines.join("\n")) <= MAX_STATUS_CHARS;
+  let shown = outcomes.slice(0, MAX_STATUS_LINES - 2);
+  let lines = format(shown);
+  if (shown.length < outcomes.length || !fits(lines)) {
+    // The owner classifies new matches. Preserve its order within each
+    // group and never reorder the actual receipt used for acknowledgment.
+    const active = row => ["success", "error", "needs_answer"].includes(row.status);
+    shown = outcomes.filter(active).concat(outcomes.filter(row => !active(row))).slice(0, MAX_STATUS_LINES - 3);
+    lines = format(shown);
+    // Keep the omitted count and acknowledgment summary even for UTF-8.
+    while (shown.length && !fits(lines)) {
+      shown.pop();
+      lines = format(shown);
+    }
   }
-  if (outcomes.length > shown.length) lines.push(`(+${outcomes.length - shown.length} more outcomes)`);
-  lines.push(`acknowledged ${acknowledged} completed report revision(s); ${Number(pendingAfter)} pending change(s) remain`);
   return { lines, rows: shown.map((row, index) => ({ key: row.key, revision: row.revision, line: index + 1 })) };
 }
 
@@ -447,8 +464,8 @@ function processingLayout(processing, pendingAfter = 0) {
  * runtime binds them against current pending entries so the digest presents
  * nothing it does not name. Rows are numbered by render position before
  * filtering, so a key-less row cannot shift another row's line. */
-export function processingPresentation(processing) {
-  const { lines, rows } = processingLayout(processing);
+export function processingPresentation(processing, pendingAfter = 0) {
+  const { lines, rows } = processingLayout(processing, pendingAfter);
   return presentedWithinCharBound(
     rows.filter((row) => typeof row.key === "string" && typeof row.revision === "string"),
     lines.slice(0, MAX_STATUS_LINES));
