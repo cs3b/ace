@@ -29,6 +29,16 @@ class ContextBundleTest < AceTestCase
     FileUtils.remove_entry(@root)
   end
 
+  def test_required_files_share_map_dedup_validation_and_preview
+    File.write(File.join(@root, "extra.md"), "secret body")
+    data = loader.load(required_files: %w[same.md extra.md], preview: true)
+    assert_equal %w[rules.md extra.md], data.files.map { |file| file[:path] }
+    refute_includes data.content, "secret body"
+    assert_raises(Invalid) { loader.load(required_files: ["../escape"], preview: true) }
+    assert_raises(Invalid) { loader.load(required_files: "extra.md", preview: true) }
+    assert_raises(Invalid) { loader.load(required_files: ["missing"], preview: true) }
+  end
+
   def test_preview_reads_only_metadata_even_for_selected_files
     reader = Ace::Core::Atoms::FileReader
     reader.stub(:read, ->(*) { flunk "read source" }) do

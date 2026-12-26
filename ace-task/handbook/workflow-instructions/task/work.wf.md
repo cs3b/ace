@@ -26,22 +26,11 @@ ace-docs:
 You have context sources already loaded from prior sub-steps:
 - **Project** (`project-base`) — vision, architecture, CLI tools, conventions, and repo-level onboarding context
 - **Task** (`ace-bundle task://<ref>`) — behavioral spec, success criteria, interface contract
-- **Plan** (`ace-task plan <ref> --content`) — implementation checklist with steps, file paths, verification commands
+- **Plan** (inline work order or delegated plan) — implementation checklist with steps, file paths, verification commands
 - **Pre-commit review** runs after implementation and before verification when enabled
 - **Verification** runs in-tree per-package only via `verify-test` before subtree release; no full suite is executed at this level
 
-If the plan is missing or stale: run `ace-task plan <ref> --content` and wait before proceeding.
-
-### Plan Retrieval Guard
-
-To avoid known `--content` stalls in some environments:
-1. Prefer `ace-task plan <ref>` first and read the returned plan path.
-2. Use `ace-task plan <ref> --content` only when inline output is explicitly required.
-3. If `--content` shows no progress after about 3 minutes, stop it and fall back to:
-   - `ace-task plan <ref>` (path mode, reuse cached plan when available)
-   - The most recent plan artifact plus current task spec, documented in the step report
-4. If stalls repeat, add a follow-up fix task and capture evidence in the retrospective.
-5. If implementation reveals the spec is materially wrong, stale, or missing an adoption path, stop and either update the spec or add a follow-up task before continuing.
+If the plan is missing or stale, follow the project’s planning rules. The lead can plan inline with `as-task-plan` or delegate with `ace-task plan <ref>` and read the returned file. Reuse a current inline plan without calling a second planner. If generation stalls, report the gap and reassess the inputs before switching modes. Keep independent review gates in force.
 
 ## Primary Directive
 

@@ -2,6 +2,6 @@
 
 module Ace
   module Task
-    VERSION = "0.42.2"
+    VERSION = "0.43.0"
   end
 end

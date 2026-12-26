@@ -30,6 +30,8 @@ module Ace
 
           argument :ref, required: true, desc: "Task reference (full ID, short ref, or suffix)"
 
+          option :preview, type: :boolean, desc: "Preview mapped planning sources without running commands or a model"
+          option :context, type: :boolean, desc: "Load mapped project context for local planning without a model"
           option :refresh, type: :boolean, desc: "Force plan regeneration"
           option :content, type: :boolean, desc: "Print full plan content instead of path"
           option :model, type: :string, desc: "Provider:model override for plan generation"
@@ -45,6 +47,25 @@ module Ace
 
           def call(ref:, **options)
             task = resolve_task(ref)
+            context = Molecules::TaskPlanContext.new(task)
+            if options[:preview] || options[:context]
+              if %i[preview context model timeout refresh content].count { |key| options[key] } > 1
+                raise Ace::Support::Cli::Error, "Use --preview or --context alone"
+              end
+              if task.metadata&.key?("bundle")
+                puts "Task bundle is separate. Inspect bundle presets, files and commands before loading."
+                if Array(task.metadata.dig("bundle", "presets")).include?("project")
+                  puts "Explicit project preset requests full context during delegated planning."
+                end
+              end
+              unless context.mapped?
+                puts "No map configured. Use ace-bundle project for project context."
+                return
+              end
+              puts context.load(preview: !!options[:preview]).content
+              return
+            end
+            fingerprint = context.fingerprint
             cache = Molecules::TaskPlanCache.new(task_id: task.id)
             config = Molecules::TaskConfigLoader.load
 
@@ -52,7 +73,7 @@ module Ace
             refresh = options[:refresh]
 
             unless refresh
-              if plan_path && cache.fresh?(plan_path, task_file: task.file_path)
+              if plan_path && cache.fresh?(plan_path, task_file: task.file_path, fingerprint: fingerprint)
                 output_plan(plan_path, options)
                 return
               end
@@ -71,6 +92,7 @@ module Ace
               model: model,
               task_file: task.file_path,
               context_files: context_files,
+              fingerprint: fingerprint,
               prompt_files: generator.prompt_paths
             )
 

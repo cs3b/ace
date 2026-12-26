@@ -28,9 +28,9 @@ This workflow can be invoked standalone for ad-hoc planning or as a step within 
 
 ## Output Contract
 
-Output the complete plan as your response. Do NOT write files, use Bash, or attempt cache operations.
+Return the complete plan inline. Do not edit files or manage the cache. A delegated planner with a supplied packet uses that packet without running commands.
 
-The plan will be consumed by a separate execution agent that has no access to this system prompt or project context. Therefore the plan must be:
+A later execution agent may lack the current context. Therefore the plan must be:
 - **Complete**: Fill out ALL applicable templates (Technical Approach, File Modifications, Anchored Checklist)
 - **Self-contained**: Include all file paths, code references, and context needed for execution
 
@@ -44,7 +44,10 @@ The plan will be consumed by a separate execution agent that has no access to th
 
 ## Project Context Loading
 
-- Read and follow: `ace-bundle wfi://bundle`
+- The lead can plan inline or delegate within project rules. Keep required independent reviews separate.
+- For inline preparation, read the task and inspect its explicit bundle. Run `ace-task plan <ref> --preview` before `ace-task plan <ref> --context` when the mapped packet is missing. Without a map, follow project onboarding. Reuse supplied context.
+- Explore omitted sources as needed. Resolve ambiguous and unowned paths explicitly. Name who verifies each shared contract and its affected consumers. Report missing mandatory inputs. Do not automatically load all modules.
+- For delegated generation use `ace-task plan <ref>`. Never recursively invoke a planner from a delegated packet.
 
 ## Task Type Considerations
 
@@ -84,7 +87,7 @@ The plan will be consumed by a separate execution agent that has no access to th
        - Existing scope and deliverables
        - Any existing implementation notes
    - **Capture Freshness Inputs:**
-     - Build the freshness input set from the task file and loaded context files (`bundle.files`, plus optional usage/docs/research files read during planning)
+     - Build the freshness input set from the task file and loaded context files (map, selected sources, `bundle.files`, plus optional usage/docs/research files read during planning)
      - If any freshness input is missing, flag the plan as stale with an explicit gap note
      - If any freshness input mtime is newer than the candidate plan, treat the plan as stale
      - Default stale behavior: automatically regenerate (no interactive prompt)

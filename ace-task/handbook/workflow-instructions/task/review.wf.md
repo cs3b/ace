@@ -48,7 +48,7 @@ Validate draft behavioral specifications and promote to pending when ready. This
        - Validation Questions
        - Vertical Slice Decomposition (Task/Subtask Model)
        - Verification Plan
-       - Frontmatter `bundle` block (`presets`, `files`, `commands`)
+       - Optional `plan_context` and explicit `bundle` inputs
      - Identify gaps, ambiguities, or assumptions that need clarification
 
 2. **Autonomous Research and Draft Repair Phase:**
@@ -118,8 +118,7 @@ Validate draft behavioral specifications and promote to pending when ready. This
    - [ ] **Verification Plan Present**: Spec includes explicit verification plan with concrete scenarios and commands/checks
    - [ ] **Verification Coverage**: Verification includes unit/equivalent checks, integration/E2E checks when needed, and at least one failure/invalid-path check
    - [ ] **Success Criteria ↔ Verification Mapping**: Each success criterion has corresponding verification evidence path
-   - [ ] **Bundle Frontmatter Present**: Task frontmatter includes `bundle` with keys `presets`, `files`, `commands` in canonical order
-   - [ ] **Bundle Context Completeness**: `bundle.files` includes all critical context artifacts required for fresh-session execution
+   - [ ] **Planning context**. When preparing this task in a mapped project, inspect old `bundle` entries individually. Keep deliberate inputs and explicit full-project requirements. Replace incidental broad presets with optional `plan_context.paths`, `modules` or `view`. Use `plan_context.required` for mandatory local files. Run `ace-task plan <ref> --preview`, resolve missing requirements and note unclear ownership for exploration. Leave unrelated tasks and unmapped projects alone.
    - [ ] **No Contradictory Directives**: Scan spec for conflicting instructions (e.g., "replace X" and "preserve X" for same entity; "add" and "remove" same dependency). Flag any contradictions as HIGH priority questions
    - [ ] **Consumer Packages Listed**: When interfaces change (CLI flags, config keys, protocol URIs), spec identifies which packages consume the interface and will need updates
    - [ ] **Deliverables Match Scope**: Number of deliverables is proportional to scope -- flag if spec lists 3 deliverables but scope implies 15+ file changes
@@ -268,7 +267,7 @@ For non-draft tasks, skip the Readiness Checklist and Promote/Block steps. Focus
 - Default assumptions provided for all questions
 - Vertical slice quality validated using task/subtask model
 - Verification Plan quality validated against success criteria
-- Bundle frontmatter (`presets`, `files`, `commands`) validated for completeness
+- Planning inputs validated against project rules
 - Task promoted to pending if ready, or blocked with `needs_review: true`
 - Orchestrator parents are promoted only after draft child subtasks have also passed review
 - Review can rewrite, split, reorder, skip, or dependency-shape draft children when research proves the initial draft wrong

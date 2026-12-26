@@ -261,6 +261,8 @@ Resolve or generate a task implementation plan. Reuses fresh cached plans when a
 
 | Option | Description |
 |--------|-------------|
+| `--preview` | Explain mapped selection without executing section commands, generating a plan or updating the cache |
+| `--context` | Render the selected project packet for local planning, including trusted map commands |
 | `--refresh` | Force plan regeneration |
 | `--content` | Print full plan content instead of path |
 | `--model` | Provider:model override for plan generation |
@@ -273,6 +275,22 @@ ace-task plan q7w --content
 ace-task plan q7w --timeout 30
 ace-task plan q7w --model gemini:flash-latest
 ```
+
+For inline planning, read the task separately and run `ace-task plan q7w --preview` followed by `ace-task plan q7w --context` as needed. Both options stand alone. Neither calls a model nor expands the task's own bundle. Inspect explicit presets, files and commands separately. The lead chooses inline or delegated planning subject to project rules.
+
+With `.ace/bundle/context.yml`, a task starts with the map's core and navigation. All fields below are optional. Use concrete project-relative paths, including proposed changes. Paths guide selection without loading those files directly. Modules and views use the same names as `ace-bundle`. Required files must exist inside the project.
+
+```yaml
+plan_context:
+  paths: [web/src/example.ts]
+  modules: [web]
+  view: architecture
+  required: [docs/api.md]
+```
+
+A delegated plan receives the task with its explicit bundle plus the mapped packet. Use `bundle.presets: [project]` only for deliberate platform-wide context. With no map, the original project preset remains the default and declaring `plan_context` is an error. Migrate one task during readiness review. Existing task files are never rewritten automatically.
+
+Mapped cache checks cover the spec, map, selected file contents and selection preview. Command output and exploratory reads are not replayed for freshness. Use `--refresh` if they change.
 
 By default, `ace-task plan` uses `role:planner`. Override with `--model` when you need a specific provider/model.
 
