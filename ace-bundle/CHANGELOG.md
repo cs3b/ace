@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog][1], and this project adheres to [Seman
 
 ## [Unreleased]
 
+## [0.47.3] - 2026-12-26
+
+### Changed
+
+- [Verify module ownership before enabling selective onboarding](migrations/8zimby-module-context.md).
+
+## [0.47.2] - 2026-12-26
+
+### Added
+
+- The map loader accepts mandatory extra local files for task planning. They share source validation, deduplication and preview with mapped sections.
+
 ## [0.47.1] - 2026-12-20
 
 ### Changed

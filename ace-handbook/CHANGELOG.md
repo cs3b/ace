@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-26
+
+### Changed
+
+- Report verified adoption and deferred decisions separately from reviewed revisions. [Use the installed skill](migrations/8zimby-baseline.md) on repeat runs. Require ace-support-config 0.20 or newer for ordered suggestions.
+
 ## [0.39.0] - 2026-12-20
 
 ### Added

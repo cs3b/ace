@@ -39,7 +39,7 @@ Gem::Specification.new do |spec|
   spec.executables = spec.files.grep(%r{\Aexe/}) { |f| File.basename(f) }
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "ace-support-config", "~> 0.19"
+  spec.add_dependency "ace-support-config", "~> 0.20"
   spec.add_dependency "ace-support-core", "~> 0.31"
   spec.add_dependency "ace-support-nav", "~> 0.28"
   spec.add_dependency "ace-support-cli", "~> 0.6"

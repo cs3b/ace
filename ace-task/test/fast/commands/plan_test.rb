@@ -3,6 +3,7 @@
 require "test_helper"
 require "ace/task/cli"
 require "stringio"
+require "open3"
 
 class TaskPlanCommandTest < AceTaskTestCase
   include Ace::TestSupport::ConfigHelpers
@@ -53,6 +54,138 @@ class TaskPlanCommandTest < AceTaskTestCase
     Ace::Task::CLI::Commands::Plan.generator_class = @original_generator
     Dir.chdir(@original_dir)
     FileUtils.rm_rf(@tmpdir)
+  end
+
+  def configure_map
+    FileUtils.mkdir_p(".ace/bundle")
+    File.write(".ace/bundle/context.yml", <<~YAML)
+      bundle:
+        map:
+          required: [core]
+          modules:
+            web:
+              paths: ["web/**"]
+              description: Website
+              required: [frontend]
+            admin:
+              paths: ["admin/**"]
+              description: Admin
+              required: [private]
+        sections:
+          core:
+            files: [README.md]
+          frontend:
+            files: [web.md]
+          private:
+            files: [absent.md]
+    YAML
+    File.write("web.md", "Website implementation")
+    File.write("contract.md", "Contract")
+    File.write(@task_file, File.read(@task_file).sub("bundle:", "plan_context: {paths: [web/page], required: [contract.md]}\nbundle:"))
+  end
+
+  def test_inline_workflow_loads_mapped_core_without_selectors_even_for_required_only_tasks
+    configure_map
+    FileUtils.mkdir_p(".git")
+    File.write(@task_file, File.read(@task_file).sub("paths: [web/page], ", ""))
+    workflow = File.read(File.expand_path("../../../handbook/workflow-instructions/task/plan.wf.md", __dir__))
+    assert_includes workflow, "With no selectors, including required-only tasks, run `ace-bundle --onboard`"
+    assert_includes workflow, "Verify each `plan_context.required` file separately"
+    assert_includes workflow, "a missing map stops preparation"
+    executable = File.expand_path("../../../../bin/ace-bundle", __dir__)
+    preview, status = Open3.capture2e(executable, "--preview")
+    assert status.success?, preview
+    assert_includes preview, "README.md"
+    refute_includes preview, "# context"
+    packet, status = Open3.capture2e(executable, "--onboard")
+    assert status.success?, packet
+    assert_includes packet, "# context"
+    refute_includes packet, "Website implementation"
+    metadata = YAML.safe_load_file(@task_file, permitted_classes: [Date, Time])
+    assert_equal ["contract.md"], metadata.fetch("plan_context").fetch("required")
+    assert_equal "Contract", File.read("contract.md")
+    File.delete(".ace/bundle/context.yml")
+    _output, status = Open3.capture2e(executable, "--preview")
+    refute status.success?, "missing map must stop before --onboard"
+  end
+
+  def test_preview_selects_owned_and_required_files_without_generation
+    configure_map
+    result = run_cli(%w[plan q7w --preview])
+    assert_equal 0, result[:exit_code], result[:stderr]
+    %w[web.md contract.md README.md omitted].each { |item| assert_includes result[:stdout], item }
+    refute_includes result[:stdout], "Website implementation"
+    refute_includes result[:stdout], "absent.md"
+    assert_nil FakeGenerator.last_init_kwargs
+    refute File.exist?(".ace-local/task")
+  end
+
+  def test_context_is_available_without_delegating
+    configure_map
+    result = run_cli(%w[plan q7w --context])
+    assert_equal 0, result[:exit_code], result[:stderr]
+    assert_includes result[:stdout], "Website implementation"
+    assert_includes result[:stdout], "Contract"
+    assert_nil FakeGenerator.last_init_kwargs
+  end
+
+  def test_mapped_cache_tracks_selection_and_exceptions
+    configure_map
+    first = run_cli(%w[plan q7w])
+    assert_equal 0, first[:exit_code], first[:stderr]
+    assert_equal first[:stdout], run_cli(%w[plan q7w])[:stdout]
+    File.write("web.md", "Website implementatioN")
+    second = run_cli(%w[plan q7w])
+    refute_equal first[:stdout], second[:stdout]
+    File.open(".ace/bundle/context.yml", "a") { |f| f.puts "# revision" }
+    refute_equal second[:stdout], run_cli(%w[plan q7w])[:stdout]
+    File.delete("contract.md")
+    assert_equal 1, run_cli(%w[plan q7w])[:exit_code]
+  end
+
+  def test_no_map_remains_explicit_and_never_ignores_required_inputs
+    assert_includes run_cli(%w[plan q7w --preview])[:stdout], "ace-bundle project"
+    configure_map
+    File.delete(".ace/bundle/context.yml")
+    assert_equal 1, run_cli(%w[plan q7w])[:exit_code]
+    assert_nil FakeGenerator.last_init_kwargs
+  end
+
+  def test_rejects_bad_options_and_does_not_dispatch
+    configure_map
+    assert_equal 1, run_cli(%w[plan q7w --preview --refresh])[:exit_code]
+    File.write(@task_file, File.read(@task_file).sub("required:", "commands:"))
+    assert_equal 1, run_cli(%w[plan q7w --context])[:exit_code]
+    assert_nil FakeGenerator.last_init_kwargs
+  end
+
+  def test_nested_task_never_runs_the_enclosing_map
+    FileUtils.mkdir_p(".git")
+    FileUtils.mkdir_p(".ace/bundle")
+    File.write(".ace/bundle/context.yml", <<~YAML)
+      bundle:
+        map:
+          required: [core]
+          modules:
+            web:
+              paths: ["web/**"]
+              description: Web
+        sections:
+          core:
+            commands: ["touch outer-marker"]
+    YAML
+    FileUtils.mkdir_p("nested")
+    Dir.chdir("nested") do
+      File.write("package.json", "{}")
+      create_task_fixture(".ace-tasks", id: "8pp.t.s9z", slug: "nested", status: "pending")
+      [%w[plan s9z --context], %w[plan s9z --preview], %w[plan s9z]].each do |args|
+        result = run_cli(args)
+        assert_equal 1, result[:exit_code], result[:stderr]
+        assert_includes result[:stderr], "project root"
+      end
+      refute File.exist?("../outer-marker")
+      assert_nil FakeGenerator.last_init_kwargs
+    end
   end
 
   def test_generates_plan_and_prints_path
@@ -163,6 +296,16 @@ class TaskPlanCommandTest < AceTaskTestCase
     end
   ensure
     Ace::LLM::QueryInterface.define_singleton_method(:query, original) if original
+  end
+
+  def test_inline_policy_blocks_mapped_plan_modes_before_task_resolution
+    with_test_config({"llm" => {"policy" => {"model" => "pi:zai/glm-5.4", "planning" => "inline"}}}) do
+      %i[preview context].each do |mode|
+        error = run_plan_command(ref: "missing", **{mode => true})
+        assert_includes error.message, "llm.policy.planning: inline"
+      end
+      assert_nil FakeGenerator.last_init_kwargs
+    end
   end
 
   def test_inline_planning_refusal_wins_over_task_resolution_and_names_the_policy_file

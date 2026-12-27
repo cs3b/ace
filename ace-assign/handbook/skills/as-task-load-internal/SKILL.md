@@ -6,6 +6,7 @@ description: Internal helper for loading task context into assignment execution
 user-invocable: false
 allowed-tools:
   - Bash(ace-bundle:*)
+  - Bash(ace-task:*)
   - Read
   - Write
 argument-hint: "[taskref]"

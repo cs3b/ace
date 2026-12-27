@@ -19,7 +19,16 @@ class AssignDriveContractTest < AceAssignTestCase
   end
 
   def test_drive_workflow_documents_status_and_callback_fork_resume_paths
-    content = drive_workflow
+    forks = File.read(File.expand_path("../../../handbook/workflow-instructions/assign/drive-forks.wf.md", __dir__))
+    assert_includes drive_workflow, "wfi://assign/drive-forks"
+    assert_includes drive_workflow, "--mode resume"
+    assert_includes drive_workflow, "`llm.policy.planning: inline`"
+    assert_includes drive_workflow, "Never run a planning command"
+    assert_includes drive_workflow, "authorized packet or `ace-bundle --preview`"
+    assert_includes drive_workflow, "Only when planning commands are allowed, use `ace-task plan REF --preview`"
+    assert_includes drive_workflow, "any permitted `ace-task plan REF --context`"
+    refute_includes drive_workflow, "sleep 360"
+    content = drive_workflow + forks
 
     assert_includes content, "If fork session metadata includes `callback_pane`, callback mode is active."
     assert_includes content, "do not poll the forked subtree on a timer"

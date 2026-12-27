@@ -28,8 +28,6 @@ assign:
         - "Implementation plan already exists"
       effort: light
       tags: [planning, analysis]
-      context:
-        default: fork
 ---
 
 Load and run `ace-bundle wfi://task/plan` in the current project, then follow the loaded workflow as the source of truth and execute it end-to-end instead of only summarizing it.

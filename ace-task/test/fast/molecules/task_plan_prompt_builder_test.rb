@@ -54,6 +54,31 @@ class TaskPlanPromptBuilderTest < AceTaskTestCase
     assert result[:prompt_file].start_with?(prompts_dir)
   end
 
+  def test_real_mapped_prompts_keep_project_out_of_system_and_deliver_task_and_core
+    FileUtils.mkdir_p(".ace/bundle")
+    File.write("rules.md", "Mapped rules sentinel")
+    File.write(".ace/bundle/context.yml", <<~YAML)
+      bundle:
+        map:
+          required: [core]
+          modules:
+            web:
+              paths: ["web/**"]
+              description: Web
+        sections:
+          core:
+            files: [rules.md]
+    YAML
+    File.write(@task_file, "---\nid: 8pp.t.q7w\nstatus: pending\n---\n# Task sentinel\n")
+    result = build_builder.build
+    system = File.read(result[:system_file])
+    user = File.read(result[:prompt_file])
+    assert_includes system, "task/plan.wf.md"
+    refute_includes system, "Mapped rules sentinel"
+    assert_match(/task[ _]sentinel/i, user)
+    assert_equal 1, user.scan("Mapped rules sentinel").size
+  end
+
   def test_system_config_file_written_with_bundle_frontmatter
     builder = build_builder
     stub_ace_bundle(builder) { builder.build }
@@ -184,7 +209,7 @@ class TaskPlanPromptBuilderTest < AceTaskTestCase
 
   def test_plan_mode_template_contains_all_required_headings
     template_path = File.expand_path(
-      "../../../ace-llm/handbook/templates/agent/plan-mode.template.md",
+      "../../../../ace-llm/handbook/templates/agent/plan-mode.template.md",
       __dir__
     )
     skip "plan-mode.template.md not found" unless File.exist?(template_path)
@@ -209,7 +234,7 @@ class TaskPlanPromptBuilderTest < AceTaskTestCase
 
   def test_plan_wf_contains_all_required_headings
     wf_path = File.expand_path(
-      "../../handbook/workflow-instructions/task/plan.wf.md",
+      "../../../handbook/workflow-instructions/task/plan.wf.md",
       __dir__
     )
     skip "task/plan.wf.md not found" unless File.exist?(wf_path)

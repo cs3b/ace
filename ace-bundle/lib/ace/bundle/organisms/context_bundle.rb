@@ -32,7 +32,7 @@ module Ace
           false
         end
 
-        def load(modules: [], paths: [], view: nil, preview: false, format: "markdown")
+        def load(modules: [], paths: [], view: nil, required_files: [], preview: false, format: "markdown")
           raise PresetLoadError, "Use markdown or json for context maps" unless %w[markdown json].include?(format)
           config = read_config
           selector = Molecules::ContextSelector.new(config["map"], root: @root)
@@ -42,7 +42,16 @@ module Ace
           plan[:navigation].each do |mod|
             mod[:unavailable_links] = mod[:links].reject { |path| available_link?(path) }
           end
-          sources = collect(plan, config.fetch("sections"))
+          sections = config.fetch("sections")
+          unless required_files == []
+            extra = "required-files"
+            extra += "-" while sections.key?(extra)
+            addition = {extra => {"files" => required_files}}
+            validate_sections(addition)
+            sections = sections.merge(addition)
+            plan[:sections] << extra
+          end
+          sources = collect(plan, sections)
           expand(plan, sources) unless preview
           plan[:source_bytes] = plan[:files].sum { |file| file[:bytes] }
           plan[:command_bytes] = plan[:commands].sum { |cmd| cmd[:bytes] } unless preview

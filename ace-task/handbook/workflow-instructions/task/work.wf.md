@@ -35,6 +35,11 @@ Plan in this session, yourself. There is no external planner and no planning
 command: never run a plan generator and never start another model or session
 to plan for you — the project model policy refuses both before any model call.
 
+Before expanding a pending task's legacy bundle, inspect its raw spec under
+project access rules. Keep explicit requirements and return incidental
+full-project presets to task preparation. Preserve independent review.
+On resume reuse the current inline plan. Never overwrite an approved plan.
+
 1. Read the task spec (`ace-bundle task://<ref>`). When the task names an
    approved plan file, read that file directly and follow it.
 2. Otherwise derive the implementation checklist here: concrete steps with

@@ -11,6 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Project model policy at fork execution (`Molecules::ForkPolicy`, reading `llm.policy` through ace-llm `ModelPolicy`): `fork-run` and `ForkSessionLauncher` refuse, before any query or interactive command is built and before the subtree is marked active, a provider that is not the policy model (including role fallback candidates) or an enabled fallback, and — under `planning: inline` — a planner subtree (`as-task-plan`, `wfi://task/plan`, a `plan-task` step). Without a declared policy nothing is enforced.
 
+## [0.75.0] - 2026-12-26
+
+### Added
+
+- [Resume from a pinned assignment and inspect reports on demand](migrations/8zpved-resume-evidence.md) with `status --mode resume` and `step NUMBER --report`. The driver loads parallel work instructions separately.
+
+## [0.74.6] - 2026-12-26
+
+### Changed
+
+- [Check selective context across assignment steps](migrations/8zppay-selective-context.md).
+
+## [0.74.5] - 2026-12-26
+
+### Changed
+
+- Inspect mapped pending tasks before expanding legacy presets. Preserve protected access and explicit project context.
+
 ## [0.74.4] - 2026-12-20
 
 ### Changed

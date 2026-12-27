@@ -39,9 +39,9 @@ This workflow can be invoked standalone for ad-hoc planning or as a step within 
 
 ## Output Contract
 
-Output the complete plan as your response. Do NOT write files, use Bash, or attempt cache operations.
+Return the complete plan inline. Outside the same-agent persistence rule above, do not edit files or manage the cache. A delegated planner with a supplied packet uses that packet without running commands.
 
-The plan will be consumed by a separate execution agent that has no access to this system prompt or project context. Therefore the plan must be:
+A later execution agent may lack the current context. Therefore the plan must be:
 - **Complete**: Fill out ALL applicable templates (Technical Approach, File Modifications, Anchored Checklist)
 - **Self-contained**: Include all file paths, code references, and context needed for execution
 
@@ -55,7 +55,17 @@ The plan will be consumed by a separate execution agent that has no access to th
 
 ## Project Context Loading
 
-- Read and follow: `ace-bundle wfi://bundle`
+- Before choosing a planner for a pending task, inspect its raw spec if permitted. In a mapped project, check legacy presets before expansion. Preserve deliberate full-project requests. Return incidental broad inputs to task preparation for migration to optional `plan_context.paths` or `modules` and mandatory `plan_context.required` files. Never edit the task in this planning step. A delegated planner uses the supplied packet directly.
+- The lead can plan inline or delegate within project rules. Keep required independent reviews separate.
+- Reuse supplied context. For protected tasks use only the authorized packet. Otherwise inspect the raw task and explicit bundle. If `plan_context` is present, a missing map stops preparation. For unmapped tasks without hints, follow project onboarding.
+- Under `llm.policy.planning: inline`, never run a planning command, even for preview or context. Preserve any approved plan unchanged. If a mapped packet is missing:
+  1. Check that the trusted `.ace/bundle/context.yml` belongs to the task project root. Preview with `ace-bundle --preview`. Translate `plan_context.paths`, `modules` and `view` to repeated `--changed`, repeated `--module` and a single `--view` as applicable.
+  2. Verify each `plan_context.required` file separately within the project and authorized scope. Read approved files directly. Stop on denied or missing inputs, failed preview, or mismatched roots.
+  3. Review map commands and confirm the same map is still present before loading. Stop if it changed or disappeared. Never substitute the legacy project preset.
+  4. With selectors, repeat the selection without `--preview`. With no selectors, including required-only tasks, run `ace-bundle --onboard` to load the mapped core. Verify the required sections arrived before continuing.
+- Only when project rules permit planning commands, run `ace-task plan <ref> --preview` before `ace-task plan <ref> --context` to prepare a missing packet.
+- Explore omitted sources as needed. Resolve ambiguous and unowned paths explicitly. Name who verifies each shared contract and its affected consumers. Report missing mandatory inputs. Do not automatically load all modules.
+- Only when project policy allows delegation, use `ace-task plan <ref>`. Never recursively invoke a planner from a delegated packet.
 
 ## Task Type Considerations
 
@@ -95,7 +105,7 @@ The plan will be consumed by a separate execution agent that has no access to th
        - Existing scope and deliverables
        - Any existing implementation notes
    - **Capture Freshness Inputs:**
-     - Build the freshness input set from the task file and loaded context files (`bundle.files`, plus optional usage/docs/research files read during planning)
+     - Build the freshness input set from the task file and loaded context files (map, selected sources, `bundle.files`, plus optional usage/docs/research files read during planning)
      - If any freshness input is missing, flag the plan as stale with an explicit gap note
      - If any freshness input mtime is newer than the candidate plan, treat the plan as stale
      - Default stale behavior: automatically regenerate (no interactive prompt)
@@ -399,7 +409,7 @@ This workflow creates JIT implementation plans that guide the work-on-task step,
 
 ## REPORT
 
-Your response IS the plan artifact. Output it directly — do not write files or use tools.
+Return the plan directly. Follow the Planning Mode persistence rule above. Read-only exploration and context commands belong to inline preparation. A delegated planner uses only the supplied packet.
 
 This plan will be passed to a separate execution agent that has NO access to:
 - This system prompt

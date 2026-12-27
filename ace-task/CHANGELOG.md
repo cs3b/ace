@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Shipped workflow text: `task/work` plans inline (same-agent planning) and no longer runs or retrieves a plan through a planning command; the `Plan Retrieval Guard` is replaced by `Same-Agent Inline Planning` and the workflow's assign sub-steps compose no `plan-task` step. `task/plan` states its inline mode: under the inline-planning policy the executing agent follows it in its own session, writes the plan into the task folder and never invokes a plan generator or another model.
 
+## [0.43.1] - 2026-12-26
+
+### Changed
+
+- [Verify required planning context before choosing a planner](migrations/8zpcuq-task-planning.md).
+
+## [0.43.0] - 2026-12-26
+
+### Added
+
+- Preview task context with `plan REF --preview` and load it with `--context` without delegation. Mapped plans include selected sources and validate cached inputs. See the [preparation tip](migrations/8zpcuq-task-planning.md).
+
 ## [0.42.2] - 2026-12-20
 
 ### Changed
