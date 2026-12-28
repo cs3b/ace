@@ -47,6 +47,23 @@ class Policy(unittest.TestCase):
             self.assertEqual([p for p in group if not (p / "report.md").exists()], [group[1]])
             self.assertTrue(all((p / "summary.json").exists() for p in group))
 
+    def test_reservation_covers_only_final_check_and_removal(self):
+        item = self.reports("active")[0] / "report.md"
+        reservation = self.root / "producer.lock"
+
+        def inspect(root):
+            with core.lock(reservation):
+                return ""
+
+        with patch.object(core, "process_paths", inspect):
+            self.job.expire(item, 1, reservation=reservation)
+        self.assertFalse(item.exists())
+        item.touch()
+        self.job.cutoff = time.time() + 60
+        with core.lock(reservation), self.assertRaises(BlockingIOError):
+            self.job.expire(item, 1, reservation=reservation)
+        self.assertTrue(item.exists())
+
     def test_recent_link_and_lock(self):
         item = self.reports("a")[0] / "report.md"
         self.assertFalse(core.unchanged_tree(item, time.time() - core.GRACE))

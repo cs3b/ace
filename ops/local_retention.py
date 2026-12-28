@@ -113,9 +113,9 @@ class Pass:
             with os.fdopen(fd, "a") as log:
                 print(json.dumps(event), file=log)
 
-    def expire(self, path, finished, owner=None, verify=lambda: True):
+    def expire(self, path, finished, owner=None, verify=lambda: True, reservation=None):
         owner = owner or path
-        if not self.local in path.parents or '..' in path.parts or not 0 < finished < self.cutoff or not path.exists():
+        if self.local not in path.parents or '..' in path.parts or not 0 < finished < self.cutoff or not path.exists():
             return
         if str(owner) in self.processes or owner.name in self.prs or not unchanged_tree(path, self.cutoff):
             return
@@ -124,17 +124,21 @@ class Pass:
         if not self.apply:
             self.record("eligible", path)
             return
-        if path.is_dir() or time.monotonic() - self.observed > 1:
+        if time.monotonic() - self.observed > 1:
             self.recent_processes = process_paths(self.root)
             self.observed = time.monotonic()
-        if str(owner) in self.recent_processes or not unchanged_tree(path, self.cutoff) or not verify():
+        if str(owner) in self.recent_processes:
             return
-        self.record("removing", path)
-        if path.is_dir():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
-        self.record("removed", path)
+        # Never hold a producer's lock while waiting for the OS process inventory.
+        with lock(reservation) if reservation else contextlib.nullcontext():
+            if not unchanged_tree(path, self.cutoff) or not verify():
+                return
+            self.record("removing", path)
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+            self.record("removed", path)
 
 
 def worktrees(root):
@@ -370,4 +374,3 @@ def main(handler=ace):
 
 if __name__ == "__main__":
     main()
-
