@@ -88,6 +88,47 @@ class Policy(unittest.TestCase):
         retire.assert_called_once()
         self.assertEqual(retire.call_args.args[2]["HEAD"], "1" * 40)
 
+    @patch.object(core.subprocess, "run")
+    @patch.object(core, "run")
+    def test_squash_requires_published_merge_and_exact_head(self, query, command):
+        record = {"HEAD": "f" * 40, "branch": "refs/heads/topic"}
+        pr = dict(headRefName="topic", headRefOid=record["HEAD"], isCrossRepository=False,
+                  mergedAt="2026-01-01T00:00:00Z", mergeCommit={"oid": "a" * 40})
+        query.return_value = json.dumps([pr])
+        command.return_value.returncode = 0
+        self.assertTrue(core.merged_at(self.root, record))
+        self.assertEqual(command.call_args.args[0][-2:], ["a" * 40, "origin/main"])
+        command.return_value.returncode = 1
+        self.assertIsNone(core.merged_at(self.root, record))
+        command.return_value.returncode = 0
+        for changes in (dict(headRefOid="c" * 40), dict(isCrossRepository=True), dict(mergeCommit=None)):
+            query.return_value = json.dumps([dict(pr, **changes)])
+            self.assertIsNone(core.merged_at(self.root, record))
+
+    @patch.object(core, "git")
+    def test_npm_ownership(self, git):
+        git.side_effect = lambda _, cmd, *args: "package-lock.json" if cmd == "ls-files" else "node_modules/"
+        modules = self.root / "node_modules"
+        (modules / "demo").mkdir(parents=True)
+        data = json.dumps({"packages": {"node_modules/demo": {"version": "1"}}})
+        (self.root / "package-lock.json").write_text(data)
+        (modules / ".package-lock.json").write_text(data)
+        self.assertTrue(core.npm_install(self.root))
+        (modules / "notes").touch()
+        self.assertFalse(core.npm_install(self.root))
+        (modules / "notes").unlink()
+        (self.root / "package-lock.json").write_text('{"packages": {}}')
+        self.assertFalse(core.npm_install(self.root))
+
+    @patch.object(core, "worktrees")
+    @patch.object(core, "git", return_value="")
+    @patch.object(core, "retire")
+    def test_one_completed_development_checkout_can_retire(self, retire, git, trees):
+        path = Path.home() / ".codex/worktrees/example/topic"
+        trees.return_value = {path: {"branch": "refs/heads/topic", "HEAD": "f" * 40}}
+        core.checkout_policy(self.job, "example", {}, None)
+        retire.assert_called_once()
+
     def test_codex_locked_or_open(self):
         path = Path.home() / ".codex/worktrees/ace/test"
         record = {"HEAD": "f" * 40, "branch": "refs/heads/topic"}

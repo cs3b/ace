@@ -174,14 +174,31 @@ def submodule_safe(path, root):
 
 
 def quiet(path, cutoff):
-    def fail(error):
-        raise error
-    for root, dirs, files in os.walk(path, onerror=fail):
-        for name in dirs + files:
-            info = (Path(root) / name).lstat()
+    with os.scandir(path) as entries:
+        for entry in entries:
+            info = entry.stat(follow_symlinks=False)
             if max(info.st_mtime, info.st_ctime) >= cutoff:
                 return False
+            if stat.S_ISDIR(info.st_mode) and not quiet(entry.path, cutoff):
+                return False
     return True
+
+
+def merged_at(root, record):
+    """Match the exact head, including squash merges, against published main."""
+    branch = record["branch"].removeprefix("refs/heads/")
+    merged = json.loads(run(root, "gh", "pr", "list", "--state", "merged",
+                            "--head", branch, "--base", "main", "--limit", "20",
+                            "--json", "headRefName,headRefOid,mergedAt,mergeCommit,isCrossRepository"))
+    dates = []
+    for pr in merged:
+        commit = (pr.get("mergeCommit") or {}).get("oid", "")
+        if (pr.get("isCrossRepository") is False and pr["headRefName"] == branch
+                and pr["headRefOid"] == record["HEAD"] and SHA.fullmatch(commit)
+                and subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/main"],
+                                   cwd=root).returncode == 0):
+            dates.append(timestamp(pr["mergedAt"]))
+    return max(dates, default=None)
 
 
 def can_retire(job, path, record, prs, processes):
@@ -197,17 +214,16 @@ def can_retire(job, path, record, prs, processes):
         return False
     if git(path, "status", "--porcelain", "-uall") or not submodule_safe(path, job.root):
         return False
-    return quiet(path, job.cutoff) and subprocess.run(["git","merge-base","--is-ancestor",sha,"origin/main"], cwd=job.root).returncode == 0
+    if branch:
+        date = merged_at(job.root, record)
+        return date is not None and date < job.cutoff and quiet(path, job.cutoff)
+    if not quiet(path, job.cutoff):
+        return False
+    return subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"],
+                          cwd=job.root).returncode == 0
 
 
-# Only generated dependency trees and build outputs can be discarded. Preserve
-# the rest outside the worktree, including local configuration and test logs.
-DISPOSABLE = {"node_modules", "coverage", "apps/admin/dist", "apps/web/dist",
-              "workers/control-api/dist", "workers/publisher/dist"}
-for package in ("apps/admin", "apps/web", "workers/control-api", "workers/publisher", "workers/source-intelligence"):
-    DISPOSABLE.add(package + "/node_modules")
-
-
+# Preserve ignored data except verified npm installs.
 def inventory(path, cutoff):
     raw = run(path, "git", "--no-optional-locks", "status", "--ignored", "--short", "-z", "--untracked-files=normal")
     saved = []
@@ -220,7 +236,7 @@ def inventory(path, cutoff):
         src = path / name
         if not physical(src.parent) or src.lstat().st_mtime >= cutoff:
             raise ValueError("recent or unsafe ignored path")
-        if name not in DISPOSABLE:
+        if name != "node_modules" or not npm_install(path):
             saved.append(name)
     return raw, saved
 
@@ -234,16 +250,11 @@ def retire(job, path, record, allowed):
         return
     backup = job.local / ("retired-" + str(uuid.uuid4()))
     backup.mkdir(mode=0o700)
-    for name in saved:
-        src, dst = path / name, backup / name
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        if src.is_symlink():
-            dst.symlink_to(os.readlink(src))
-        elif src.is_dir():
-            shutil.copytree(src, dst, symlinks=True)
-        else:
-            shutil.copy2(src, dst, follow_symlinks=False)
-    (backup / "retention-receipt.json").write_text(json.dumps(record))
+    if saved:
+        archive = backup / "ignored.tar.gz"
+        subprocess.run(["/usr/bin/tar", "-czf", archive, "--", *saved], cwd=path, check=True)
+        subprocess.run(["/usr/bin/gzip", "-t", archive], check=True)
+    (backup / "retention-receipt.json").write_text(json.dumps(dict(record, saved=saved)))
     if (inventory(path, job.cutoff)[0] != initial or not allowed() or
             not can_retire(job, path, record, pull_requests(job.root), process_paths(job.root))):
         job.record("deferred", path)
@@ -253,7 +264,60 @@ def retire(job, path, record, allowed):
     if (path / "dataseed/.git").is_file():
         cmd.append("--force")  # Git requires this for an initialized, separately checked submodule.
     subprocess.run(cmd, cwd=job.root, check=True)
+    if path.exists() or path in worktrees(job.root):
+        raise ValueError("removal not confirmed")
     job.record("removed-worktree", path)
+
+
+def npm_install(path):
+    modules = path / "node_modules"
+    if (not modules.is_dir() or not physical(modules) or
+            not (modules / ".package-lock.json").is_file() or
+            git(path, "ls-files", "package-lock.json", "node_modules") != "package-lock.json" or
+            git(path, "check-ignore", "node_modules/") != "node_modules/"):
+        return False
+    locked = read(path / "package-lock.json")["packages"]
+    installed = read(modules / ".package-lock.json")["packages"]
+    fields = ("version", "integrity", "resolved", "link")
+    if not installed or any(key not in locked or any(value.get(k) != locked[key].get(k)
+                            for k in fields) for key, value in installed.items()):
+        return False
+    for child in modules.iterdir():
+        if child.name in {".package-lock.json", ".bin", ".vite", ".vite-temp", ".mf"}:
+            continue
+        if child.name.startswith("@") and (child.is_symlink() or not child.is_dir()):
+            return False
+        for package in child.iterdir() if child.name.startswith("@") else [child]:
+            entry = installed.get(str(package.relative_to(path)))
+            if not entry or package.is_symlink() != bool(entry.get("link")):
+                return False
+            if not package.is_symlink() and not package.is_dir():
+                return False
+    return True
+
+
+def prune_dependencies(job, path, record, idle):
+    modules = path / "node_modules"
+    if path.is_symlink() or not modules.is_dir() or not record.get("branch") or record["branch"] == "refs/heads/main":
+        return
+
+    def safe(processes):
+        return ("locked" not in record and str(path) not in processes and idle(path, record)
+                and worktrees(job.root).get(path) == record
+                and git(path, "rev-parse", "--show-toplevel") == str(path)
+                and git(path, "rev-parse", "HEAD") == record["HEAD"]
+                and not git(path, "status", "--porcelain", "-uall")
+                and npm_install(path) and quiet(path, job.cutoff)
+                and str(path) not in process_paths(job.root) and idle(path, record))
+
+    if not safe(job.processes):
+        return
+    if not job.apply:
+        job.record("eligible-dependencies", modules)
+    elif safe(process_paths(job.root)):
+        job.record("removing-dependencies", modules)
+        shutil.rmtree(modules)
+        job.record("removed-dependencies", modules)
 
 
 def checkout_policy(job, project, releases, terminal, idle=lambda path, record: True):
@@ -265,20 +329,17 @@ def checkout_policy(job, project, releases, terminal, idle=lambda path, record: 
         sha = record["HEAD"]
         if (path.parent in (codex, job.root / ".ace-wt") and record.get("branch")
                 and sha not in job.prs and "prunable" not in record):
-            if git(path, "log", "-1", "--format=%H") != sha:
+            if str(path) in job.processes or git(path, "status", "--porcelain", "-uall"):
                 continue
-            if subprocess.run(["git","merge-base","--is-ancestor",sha,"origin/main"],cwd=job.root).returncode:
-                continue
-            if git(path,"status","--porcelain","-uall") or str(path) in job.processes:
-                continue
-            branch = record["branch"].removeprefix("refs/heads/")
-            merged = json.loads(run(job.root, "gh", "pr", "list", "--state", "merged",
-                                    "--head", branch, "--base", "main", "--limit", "20",
-                                    "--json", "headRefName,headRefOid,mergedAt"))
-            dates = [timestamp(pr["mergedAt"]) for pr in merged
-                     if pr["headRefOid"] == sha and pr["headRefName"] == branch]
-            if dates:
-                groups[path.parent].append((max(dates), path, record))
+            try:
+                retire(job, path, record, lambda: idle(path, record))
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print("deferred", path, error)
+        if path.parent == codex and path.exists():
+            try:
+                prune_dependencies(job, path, record, idle)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                print("deferred dependencies", path, error)
         elif (path == job.root / ".ace-wt" / ("live-release-" + sha) and
               "detached" in record and sha in releases):
             finished, modules = releases[sha]
@@ -296,7 +357,7 @@ def checkout_policy(job, project, releases, terminal, idle=lambda path, record: 
                 continue
             try:
                 retire(job, path, record, lambda: idle(path, record) and (
-                    not isinstance(group, tuple) or terminal(job.root, record["HEAD"]) == releases[record["HEAD"]]))
+                    terminal(job.root, record["HEAD"]) == releases[record["HEAD"]]))
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print("deferred", path, error)
 
