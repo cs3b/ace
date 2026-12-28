@@ -23,10 +23,18 @@ summaries and proof receipts. Retire only generated reports, receipted gem packa
 and recognized dependency caches. Unknown layouts stay. Missing PR or process
 inventory stops the run. The primary checkout must be on main.
 
-Registered ~/.codex/worktrees/<project> and .ace-wt branch checkouts have separate
-project-wide limits because they span modules. Require an exact merged PR head,
-ancestry on origin/main, clean status, no lock, no active reference and a quiet tree.
-Detached releases require a terminal receipt and must fall outside the newest three
-for every participating unit. Preserve ignored files outside known generated outputs
-under .ace-local/retired-* before invoking ACE removal. Never delete branches.
-Unknown or unregistered worktrees are outside this policy.
+Registered ~/.codex/worktrees/<project> and .ace-wt development checkouts
+have no minimum count. Require an exact same-repository merged PR head and
+its merge commit on origin/main (including squash), clean status, no lock,
+no active reference and a quiet tree. Fetch origin/main to make new merges
+visible. Detached releases still need terminal receipts and must fall outside
+the newest three for every participating unit. Retain branches and archive
+ignored data under .ace-local/retired-*/ignored.tar.gz except verified npm
+installs. Check the accompanying receipt before extracting into a new directory.
+
+Independently, clean idle Codex checkouts may lose root node_modules after
+three hours even with an open PR. Require matching installed and tracked npm
+lock entries, no unknown top-level packages, no tracked dependencies, and
+recheck process and queue state. Local edits inside installed packages are
+not detected by comparing lockfiles. Lock a worktree with git worktree lock
+to preserve a custom installation. Use npm ci to recreate dependencies.
