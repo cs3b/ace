@@ -29,11 +29,11 @@ From the Nervus root use `mise exec -- bundle exec ace-test`. Add `fast --module
 
 ## Success criteria
 
-- [ ] Replace the empty default selection with maintained package and module targets in `.ace/test-runner/config.yml`. Reuse the Nervus selector and its verification lock. Record the consumer change, locked ACE candidate, matched native results and a tested way back to the previous commands.
+- [x] Replace the empty default selection with maintained package and module targets in `.ace/test-runner/config.yml`. Reuse the Nervus selector and its verification lock. Record the consumer change, locked ACE candidate, matched native results and a tested way back to the previous commands.
 - [x] The locked runner on Node 22 recognizes separate app and CLI installations. The three historical CLI script tests ending in `.test.mjs` use Vitest with `NERVUS_DISABLE_PROJECT=1`. Actual Node tests use `node:test`. Correct the extension-only routing in `scripts/delivery-preparation.mjs` and prove that the local command and delivery preparation agree.
 - [x] Compare exact file and case inventories on a pinned revision, including duplicate titles, new files, renames and removed importers. The historical Goals Fast example combined 16 client and 162 contract cases. Recompute current expectations.
 - [x] Keep the project’s PostgreSQL guard active during Fast discovery and execution. A Goals Fast check must work without the optional CLI installation. Selecting a CLI scope with missing dependencies must fail visibly. Explicit feature and browser checks honor the project lock, isolated databases, cleanup and retry policy.
-- [ ] Use at least 20 comparable observations for each of the two cheap local scenarios. Compare p95 with proposed targets of 60 seconds global and 10 seconds for a warm small edit. Report misses without trimming coverage.
+- [x] Use at least 20 comparable observations for each of the two cheap local scenarios. Compare p95 with proposed targets of 60 seconds global and 10 seconds for a warm small edit. Report misses without trimming coverage.
 
 ## Vertical slice and resolved questions
 
@@ -95,8 +95,7 @@ documented `PLAYWRIGHT_BROWSERS_PATH` fixture setting. Without the browser
 cache path the isolated launch refused with exit 2.
 
 The first global Fast observation on the final pin passed all 2,763 cases
-in 236.919 seconds. That observation exceeded the proposed 60-second
-target. The 20-observation series remains active, so it has no p95 yet.
+in 236.919 seconds. The complete series is recorded below.
 
 On the final pin, installed suite run `dda9076e` passed all nine cases
 from the three declared CLI `.test.mjs` files through Vitest on Node
@@ -163,3 +162,29 @@ wall time. Its CLI and scripts stages took 150.084 and 30.843 seconds.
 The Forgejo workstream recorded lock holds of 109.840 and 26.979 seconds
 during those stages while verifying its draft review fix. Keep those
 durations alongside the wall time.
+
+## Final timing and delivery evidence
+
+The installed runner `0.29.0.pre.f1x10` on Node 22.22.3 completed both
+20-observation series on the reference Mac at Nervus revision `03fe7d52`.
+All runs had distinct reports and a passing terminal result. P95 uses
+nearest rank on measured wall time.
+
+| Scenario | Runs | Cases per run | Median | P95 | Target | Peak RSS | Peak processes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Global Fast | 20 | 2,763 | 247.828 s | 398.788 s | 60 s | 1,009,232 KiB | 9 |
+| Warm Goals file | 20 | 2 | 4.629 s | 4.656 s | 10 s | 738,240 KiB | 5 |
+
+The global minimum was 236.518 s. Global Fast exceeded the target even on
+its shortest run. The app phase accounted for most time in the first
+seven ordinary observations. The serial CLI and workspace groups also
+waited for the shared lock in runs 12–14. All 20 wall times remain in the
+calculation. The warm command selected
+`nervus-app fast src/mini-apps/goals/lens.test.tsx` and met the target.
+
+The Nervus draft is [PR #334](https://github.com/cs3b/st-nervus-chat/pull/334),
+at `1283bfb0f57d0c0a7a4b28d50a46d2731d8d03cc`. The diff after the measured
+revision updates two guides and removes trailing blank lines from three
+pilot scripts. Documentation coverage and syntax passed. The installed
+pilot adapter test passed four cases in run `341ae304`. The previous
+Goals Fast route remains available and its result is recorded above.

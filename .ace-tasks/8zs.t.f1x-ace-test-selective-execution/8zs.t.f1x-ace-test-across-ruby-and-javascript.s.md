@@ -56,7 +56,7 @@ Each item is an ACE child with its own acceptance checks, context, dependencies 
 
 ### Stage 3 · Nervus and PlayaGo.travel
 
-- [ ] [8zs.t.f1x.c · Adopt local checks in Nervus](c-adopt-local-checks-in-nervus/8zs.t.f1x.c-adopt-local-checks-in-nervus.s.md) — Fast, modules, scripts and isolated checks work in Nervus. Requires `.b`.
+- [x] [8zs.t.f1x.c · Adopt local checks in Nervus](c-adopt-local-checks-in-nervus/8zs.t.f1x.c-adopt-local-checks-in-nervus.s.md) — Fast, modules, scripts and isolated checks work in Nervus. Requires `.b`.
 - [ ] [8zs.t.f1x.d · Adopt local checks in PlayaGo](d-adopt-local-checks-in-playago/8zs.t.f1x.d-adopt-local-checks-in-playago.s.md) — Workspaces, SQL, coverage and scope holds remain accurate. Requires `.b`.
 - [ ] [8zs.t.f1x.e · Verify Nervus on protected Forgejo main](e-verify-nervus-on-protected-forgejo/8zs.t.f1x.e-verify-nervus-on-protected-forgejo-main.s.md) — One main attempt retains all required checkpoints. Requires `.c`.
 - [ ] [8zs.t.f1x.f · Verify PlayaGo in isolated Forgejo jobs](f-verify-playago-in-isolated-forgejo/8zs.t.f1x.f-verify-playago-in-isolated-forgejo-jobs.s.md) — Sanitized parameter diagnostics survive VM teardown. Requires `.d`.

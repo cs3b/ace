@@ -150,3 +150,14 @@ workstream reported 119 passing focused cases and retained all 50
 reference identities after its review fix. The adapter callback,
 group keys and acknowledgement protocol still match the joint pilot
 contract.
+
+[Draft PR #334](https://github.com/cs3b/st-nervus-chat/pull/334) contains
+the adapter at `1283bfb0f57d0c0a7a4b28d50a46d2731d8d03cc` on
+`1dbd6dd5`. An isolated merge projection of the earlier adapter commit
+`03fe7d52` and PR #333 at `4775c361` passed the four installed adapter
+tests in run `23b8f1ea`. The projection combined the Unreleased
+entries while preserving released text. The adapter draft then updated
+two guides and removed trailing blank lines from three pilot scripts.
+The four tests passed on that tree in run `341ae304`. The Forgejo
+workstream received the final draft identity. Operator qualification
+still requires the common published revision and target runner image.
