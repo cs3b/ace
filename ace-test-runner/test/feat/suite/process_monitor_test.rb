@@ -58,6 +58,34 @@ module Ace
             "--run-in-single-batch", "--format", "progress"], command.drop(5 + count)
         end
 
+        def test_installed_worker_pins_dependencies_before_activating_their_consumers
+          Dir.mktmpdir do |root|
+            selected = File.join(root, "selected")
+            ambient = File.join(root, "ambient")
+            dependency = write_spec(selected, "worker-support")
+            other = write_spec(ambient, "worker-support")
+            runner = write_spec(selected, "ace-test-runner", dependency: "worker-support")
+            bin = File.join(selected, "gems", "ace-test-runner-1.0", "bin", "ace-test")
+            FileUtils.mkdir_p(File.dirname(bin))
+            File.write(bin, 'puts Gem.loaded_specs.fetch("worker-support").loaded_from')
+            File.chmod(0o755, bin)
+
+            env = {"GEM_HOME" => ambient, "GEM_PATH" => ambient, "HOME" => root}
+            bootstrap = ProcessMonitor::INSTALLED_WORKER_BOOTSTRAP
+            args = ["--", "2", runner, dependency]
+            output, error, status = Open3.capture3(env, RbConfig.ruby, "-e", bootstrap, *args, unsetenv_others: true)
+            assert status.success?, error
+            assert_equal dependency, output.strip
+
+            # A different specification already activated by Ruby cannot be replaced safely.
+            preload = "Gem::Specification.load(#{other.inspect}).activate\n"
+            output, error, status = Open3.capture3(env, RbConfig.ruby, "-e", preload + bootstrap, *args, unsetenv_others: true)
+            refute status.success?
+            assert_empty output
+            assert_includes error, "Installed ACE worker gem selection changed"
+          end
+        end
+
         class FakeProcessMonitor < ProcessMonitor
           def initialize(command_map:, **kwargs)
             max_parallel = kwargs.delete(:max_parallel) || 10
@@ -211,6 +239,18 @@ module Ace
         end
 
         private
+
+        def write_spec(home, name, dependency: nil)
+          spec = Gem::Specification.new do |gem|
+            gem.name = name
+            gem.version = "1.0"
+            gem.add_runtime_dependency(dependency, "= 1.0") if dependency
+          end
+          path = File.join(home, "specifications", spec.spec_name)
+          FileUtils.mkdir_p(File.dirname(path))
+          File.write(path, spec.to_ruby)
+          path
+        end
 
         # Ruby feature matching keeps the first-loaded definition live: on an
         # installed runtime in direct mode the booted published runner wins and

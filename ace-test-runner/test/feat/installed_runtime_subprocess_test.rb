@@ -34,8 +34,32 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
   end
 
   def test_installed_fixture_environment_restores_runtime_surface_for_subprocess_children
-    skip "covers the installed runtime subprocess path; this runner booted from a checkout" unless installed_runtime?
+    with_runtime_dependencies { check_subprocess_environment }
+  end
 
+  def test_inner_fixture_contract_supersedes_the_released_0282_worker_only_preservation
+    with_runtime_dependencies { check_inner_environment }
+  end
+
+  private
+
+  # In a checkout Bundler resolves ace-support-cli as a path dependency.
+  # Give the unbundled child an isolated RubyGems copy of that exact library.
+  # Installed runs exercise the actual selected gem paths unchanged.
+  def with_runtime_dependencies
+    return yield if installed_runtime?
+
+    spec = Gem.loaded_specs.fetch("ace-support-cli")
+    Dir.mktmpdir("ace-child-gems") do |home|
+      directory = File.join(home, "gems", spec.full_name)
+      FileUtils.mkdir_p([directory, File.join(home, "specifications")])
+      FileUtils.cp_r(File.join(spec.full_gem_path, "lib"), directory)
+      File.write(File.join(home, "specifications", spec.spec_name), spec.to_ruby)
+      Gem.stub(:path, [File.realpath(home), *Gem.path]) { yield }
+    end
+  end
+
+  def check_subprocess_environment
     observed_dir = Dir.mktmpdir("t286-observed")
     observed_path = File.join(observed_dir, "observed.json")
     parent_env = {
@@ -91,9 +115,7 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
     end
   end
 
-  def test_inner_fixture_contract_supersedes_the_released_0282_worker_only_preservation
-    skip "covers the installed runtime subprocess path; this runner booted from a checkout" unless installed_runtime?
-
+  def check_inner_environment
     # origin/main acb22a288 (released in ace-test-runner 0.28.2) restores the
     # selected runtime for suite workers only and asserts, in
     # test_installed_suite_worker_uses_selected_runtime_without_loading_project_gemfile,
@@ -150,8 +172,6 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
     end
   end
 
-  private
-
   # Ruby feature matching keeps the first-loaded definition live: in-process
   # mode on an installed runtime boots the published runner first. Load this
   # checkout's fixture contract explicitly so the spawn below exercises this
@@ -182,6 +202,7 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
       require "json"
       require "tmpdir"
       require "ace/support/cli/toolchain"
+      Ace::Support::Cli::Toolchain.verify_loaded!
       module Ace
         module TestRunner
           class Error < StandardError; end
@@ -226,7 +247,8 @@ class InstalledRuntimeSubprocessTest < Minitest::Test
         "poison_keys" => ENV.keys.grep(/\\A(LAB_|ACE_RUNTIME|ANTHROPIC_|HTTP_PROXY|BUNDLE_GEMFILE)/).sort,
         "toolchain_gem_loaded" => begin
           require "ace/support/cli/toolchain"
-          true
+          Ace::Support::Cli::Toolchain.verify_loaded!
+          Ace::Support::Cli::Toolchain.installed_spec?(Gem.loaded_specs.fetch("ace-support-cli"))
         rescue LoadError
           false
         end

@@ -14,7 +14,17 @@ module Ace
           specifications = ARGV.shift(Integer(ARGV.shift)).map do |path|
             Gem::Specification.load(path) || abort("Installed ACE worker gem specification is unavailable")
           end
-          specifications.each(&:activate)
+          # Activating a dependent first lets RubyGems pick another installation
+          # of the same version (for example pp loading an ambient prettyprint).
+          pending = specifications.to_h { |spec| [spec.name, spec] }
+          activate = lambda do |name|
+            spec = pending.delete(name)
+            next unless spec
+
+            spec.runtime_dependencies.each { |dependency| activate.call(dependency.name) }
+            spec.activate
+          end
+          specifications.each { |spec| activate.call(spec.name) }
           unless specifications.all? { |spec| Gem.loaded_specs[spec.name]&.loaded_from == spec.loaded_from }
             abort("Installed ACE worker gem selection changed")
           end
