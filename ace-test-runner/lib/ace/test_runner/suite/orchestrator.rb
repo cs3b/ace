@@ -251,11 +251,16 @@ module Ace
 
           code = summary.fetch(:exit_code)
           label = {0 => "PASS", 1 => "FAIL", 2 => "INCOMPLETE", 130 => "INTERRUPTED"}.fetch(code, "ERROR")
-          counts = "#{summary[:total_passed]}/#{summary[:total_tests]} passed, #{summary[:total_failed]} failed, #{summary[:total_skipped]} skipped"
+          reused_operations = summary.fetch(:results).sum { |group| group[:reused] ? group.fetch(:operations, 0) : 0 }
+          counts = Formatters::CompactOutput.counts(passed: summary[:total_passed], total: summary[:total_tests],
+            failed: summary[:total_failed], skipped: summary[:total_skipped], operations: summary[:operations],
+            operation_failures: summary[:operation_failures], reused_operations: reused_operations)
           duration = format("%.2fs", summary[:duration])
-          counts += ", #{summary[:operations]} operations (#{summary[:operation_failures]} failed)" if summary[:operations].positive?
           header = "#{label} #{summary[:target]} #{counts} #{duration} run #{summary[:execution_id]}"
-          header += " fresh #{summary[:fresh_tests]} reused #{summary[:reused_tests]}"
+          if summary[:total_tests].positive? || summary[:operations].zero?
+            header += " tests" if summary[:operations].positive?
+            header += " fresh #{summary[:fresh_tests]} reused #{summary[:reused_tests]}"
+          end
           header += " workers #{summary[:peak_workers]}/#{summary[:worker_limit]}"
           deferred = Array(summary.dig(:lineage, :deferred)).size
           header += " #{deferred} targets deferred" if deferred.positive?

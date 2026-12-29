@@ -24,7 +24,9 @@ module Ace
           else
             [package_request(source, issue: @options[:issue])].compact
           end
-          raise Error, "Run #{source.identity} has no independently repeatable failures" if selected.empty?
+          if selected.empty?
+            raise Error, "Run #{source.identity} has no independently repeatable failures. Inspect #{source.diagnostic_path}"
+          end
 
           if @options[:package_dir] && selected.any? { |request| request.fetch(:package_dir) != @options[:package_dir] }
             raise Error, "The requested failures include cases in another package"
@@ -45,7 +47,7 @@ module Ace
               entry["entry_id"] == issue["entry_id"] && entry["execution_id"] == issue["child_run"]
             end
             unless entries.one? && issue["child_issue"]
-              raise Error, "Suite issue #{@options[:issue]} has no independently repeatable case"
+              raise Error, "Suite issue #{@options[:issue]} has no independently repeatable case. Inspect #{source.diagnostic_path}"
             end
           end
           entries.filter_map do |entry|
@@ -65,7 +67,7 @@ module Ace
             card = run.issue(issue)
             identities = Array(card["cases"])
             unless card["kind"] == "case" && identities.any? && identities.all? { |identity| failed.any? { |f| same_case?(f, identity) } }
-              raise Error, "Issue #{issue} has no independently repeatable failure. Inspect its card for the explicit scope."
+              raise Error, "Issue #{issue} has no independently repeatable failure. Inspect #{run.diagnostic_path(issue)}"
             end
             failed = failed.select { |result| identities.any? { |identity| same_case?(result, identity) } }
           end

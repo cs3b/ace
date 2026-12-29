@@ -153,8 +153,11 @@ ace-test-suite --config .ace/test/suite.yml --timeout 1200
 The default for both commands is one line on success and at most five lines on
 failure, within 1,024 UTF-8 bytes across both output streams. Open the exact
 summary path for case identities, counts and the issue index. Share one issue
-card when assigning a repair. Full output and stack traces stay in the private
-run directory.
+card when assigning a repair. If a failed operation has no independent test
+case, `--failed RUN --issue F01` returns 2 and points to the saved card.
+Check the explicit file or target there before rerunning it. A missing or
+linked card falls back to the issue index. Full output and stack traces stay
+in the private run directory.
 
 `--max-display` limits the issues printed on screen. Every saved issue remains
 in the index. Use `--format progress`, `--format json` or `--profile` when you
@@ -323,7 +326,14 @@ mise exec -- bundle exec ace-test @demo/editor assets
 
 Node results preserve nested suite names, skips, todos and cancellations. Parent outcomes are available in the private report beside the individual cases. Exact selection on Node 22 and 24 requires `case_selection: true`, a local TypeScript installation for parsing, and literal declarations that ACE can check before running the file. Dynamic registrations, unsupported imports or ambiguous names still support an explicit whole-file check.
 
-An `engine: script` operation runs the declared local JavaScript file with the selected Node executable and configured arguments. Exit 0 records a passed operation. Exit 1 records a failed check. Missing or interrupted execution returns 2. Operation output goes to the private log and contributes zero test cases. Rerun a script by requesting the declared target again.
+An `engine: script` operation runs the declared local JavaScript file with the selected Node executable and configured arguments. Exit 0 records a passed operation. Exit 1 records a failed check. Missing execution returns 2. A handled interruption returns 130. Rerun a script by requesting the declared target again.
+
+The compact line for a script-only suite shows the operations, for example
+`PASS full 1 operation (1 fresh, 0 reused)`. A script may reuse results
+internally even when ACE invokes it again. Its own report records that
+reuse. Text printed by a script stays in the private log and contributes
+zero test cases. When a run includes verified cases, the compact line
+reports their counts separately from the operations.
 
 ### Playwright browser projects
 

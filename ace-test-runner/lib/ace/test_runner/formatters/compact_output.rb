@@ -11,6 +11,23 @@ module Ace
         SECRET_VALUE = /\b([\w-]*(?:token|secret|password|api[_-]?key|credential)[\w-]*\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/i
         module_function
 
+        def counts(passed:, total:, failed:, skipped:, operations:, operation_failures:, reused_operations: nil)
+          parts = []
+          if total.positive? || operations.zero?
+            parts << "#{passed}/#{total} passed, #{failed} failed, #{skipped} skipped"
+          end
+          if operations.positive?
+            details = []
+            details << "#{operation_failures} failed" if operation_failures.positive?
+            unless reused_operations.nil?
+              details << "#{operations - reused_operations} fresh" << "#{reused_operations} reused"
+            end
+            label = (operations == 1) ? "1 operation" : "#{operations} operations"
+            parts << (details.empty? ? label : "#{label} (#{details.join(", ")})")
+          end
+          parts.join(", ")
+        end
+
         def clean(text)
           text.to_s.encode("UTF-8", invalid: :replace, undef: :replace)
             .gsub(ANSI_CONTROL, "").gsub(/[[:cntrl:]]/, " ")

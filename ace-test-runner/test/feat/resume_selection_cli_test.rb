@@ -134,6 +134,80 @@ class ResumeSelectionCliTest < Minitest::Test
     end
   end
 
+  def with_script_package(exit_code: 0)
+    Dir.mktmpdir("ace-resume-script") do |root|
+      FileUtils.mkdir_p(File.join(root, ".ace/test-runner"))
+      FileUtils.mkdir_p(File.join(root, ".ace-local"))
+      File.write(File.join(root, ".gitignore"), ".ace-local/\n")
+      File.write(File.join(root, "package.json"), JSON.generate(name: "editor", type: "module"))
+      File.write(File.join(root, ".ace/test-runner/config.yml"), <<~YAML)
+        version: 1
+        javascript:
+          packages:
+            editor:
+              root: "."
+              targets:
+                fast:
+                  - engine: script
+                    operation: assets
+                    script: check-assets.mjs
+      YAML
+      File.write(File.join(root, "check-assets.mjs"), <<~JS)
+        import { appendFileSync } from "node:fs"
+        appendFileSync(".ace-local/calls", "x")
+        console.log("4727/4727 passed")
+        process.exitCode = #{exit_code}
+      JS
+      git(root, "init", "--quiet")
+      git(root, "add", ".")
+      git(root, "-c", "user.name=ACE Fixture", "-c", "user.email=ace-fixture@example.invalid",
+        "commit", "--no-gpg-sign", "--quiet", "-m", "script fixture")
+
+      yield root
+    end
+  end
+
+  def test_script_failure_refusal_points_to_the_scoped_card_without_another_execution
+    with_script_package(exit_code: 1) do |root|
+      output, code = cli(root, "--package", "editor")
+      assert_equal 1, code, output
+      path = Dir.glob(File.join(root, ".ace-local/test/reports/editor/*/issues/F01.md"))
+        .reject { |file| file.include?("/latest/") }.fetch(0)
+      source = File.basename(File.dirname(File.dirname(path)))
+      output, code = cli(root, "--failed", source, "--issue", "F01")
+      assert_equal 2, code, output
+      assert_includes output, File.realpath(path)
+      assert_includes File.read(path), "ace-test --package editor fast"
+      File.unlink(path)
+      File.symlink(File.join(root, "package.json"), path)
+      index = File.realpath(File.join(File.dirname(path), "..", "issues.json"))
+      [[], ["--issue", "F01"]].each do |selector|
+        output, code = cli(root, "--failed", source, *selector)
+        assert_equal 2, code, output
+        assert_includes output, index
+        refute_includes output, "F01.md"
+      end
+      assert_equal "x", File.read(File.join(root, ".ace-local/calls"))
+    end
+  end
+
+  def test_resuming_one_script_package_preserves_the_operation_without_creating_tests
+    with_script_package do |root|
+      output, code = cli(root, "--package", "editor")
+      assert_equal 0, code, output
+      assert_includes output, "1 operation"
+      refute_includes output, "4727/4727"
+      path = Dir.glob(File.join(root, ".ace-local/test/reports/editor/*/summary.json"))
+        .reject { |file| File.dirname(file).end_with?("/latest") }.fetch(0)
+      source = JSON.parse(File.read(path)).fetch("execution_id")
+      output, code = cli(root, "--resume", source)
+      assert_equal 0, code, output
+      assert_equal "x", File.read(File.join(root, ".ace-local/calls"))
+      assert_includes output, "1 operation (0 fresh, 1 reused)"
+      assert_equal [0, 1, 0], read_run(root).values_at("total_tests", "operations", "operation_failures")
+    end
+  end
+
   def test_later_failure_with_same_inputs_invalidates_old_success
     with_repository do |root|
       File.write(File.join(root, "signals/release-beta"), "")

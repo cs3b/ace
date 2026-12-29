@@ -40,6 +40,19 @@ module Ace
           matches.first
         end
 
+        def diagnostic_path(issue = nil)
+          # Derive the location from the run, never from a saved command or card path.
+          if issue.is_a?(String) && issue.match?(/\AF\d+\z/)
+            folder = File.join(directory, "issues")
+            card = File.join(folder, "#{issue}.md")
+            return card if !File.symlink?(folder) && !File.symlink?(card) && File.file?(card)
+          end
+          index = File.join(directory, "issues.json")
+          return index if !File.symlink?(index) && File.file?(index)
+
+          File.join(directory, "summary.json")
+        end
+
         def package_report(repository_root, entry: nil)
           report = read_mapping(File.join(directory, "report.json"))
           path = report.dig("environment", "working_directory")
@@ -82,7 +95,7 @@ module Ace
 
           request = context.fetch("groups").first
           result = summary.slice("total", "passed", "failed", "errors", "skipped", "assertions", "duration",
-            "execution_id", "exit_code", "success")
+            "operations", "operation_failures", "execution_id", "exit_code", "success")
           result["entry_id"] = entry || request.fetch("entry_id")
           result["report_dir"] = directory if directory
           summary.merge(context).merge("results" => [result])

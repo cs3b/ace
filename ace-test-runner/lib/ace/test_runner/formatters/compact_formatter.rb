@@ -15,8 +15,9 @@ module Ace
         def format_stdout(result)
           label = {0 => "PASS", 1 => "FAIL", 2 => "INCOMPLETE", 130 => "INTERRUPTED"}.fetch(result.exit_code, "ERROR")
           target = options[:target] || "fast"
-          counts = "#{result.passed}/#{result.total_tests} passed, #{result.failed + result.errors} failed, #{result.skipped} skipped"
-          counts += ", #{result.operations.size} operations (#{result.operation_failures} failed)" if result.operations.any?
+          counts = CompactOutput.counts(passed: result.passed, total: result.total_tests,
+            failed: result.failed + result.errors, skipped: result.skipped,
+            operations: result.operations.size, operation_failures: result.operation_failures)
           duration = format("%.2fs", result.duration)
           heading = "#{label} #{target} #{counts} #{duration} run #{options[:execution_id]}"
           heading += " #{result.pending_files.size} files pending" if result.pending_files.any?
