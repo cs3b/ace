@@ -57,7 +57,7 @@ module Ace
         def checkpoint(package, status)
           record = status.fetch(:results)
           code = status.fetch(:verdict)
-          actual = verify_group!(package, record) if [0, 1].include?(code)
+          actual = verify_group!(package, record, code) if [0, 1].include?(code)
           verify_source!
           acknowledge!("checkpoint", {
             group: package.fetch("protected_id"), verdict: code, execution_id: record[:execution_id],
@@ -123,17 +123,29 @@ module Ace
         def verify_groups!(declarations)
           keys = %w[id package target module]
           identity = @requirements.map do |group|
-            if group.is_a?(Hash) && (group.keys - keys - %w[cases operations prerequisites]).any?
+            if group.is_a?(Hash) && (group.keys - keys - %w[cases operations prerequisites phases]).any?
               raise Error, "Protected Full requires fresh group execution and rejects external proofs"
             end
             unless group.is_a?(Hash) && group["cases"].is_a?(Array) && group.fetch("operations", []).is_a?(Array) &&
                 group.fetch("prerequisites", []).is_a?(Array) && (group["cases"].any? || group.fetch("operations", []).any?)
               raise Error, "Protected Full group has no required inventory"
             end
+            verify_phase_declaration!(group) if group.key?("phases")
             group.slice(*keys)
           end
           if identity != declarations.map { |group| group.slice(*keys) }
             raise Error, "Protected Full job groups differ from the pinned declaration"
+          end
+        end
+
+        def verify_phase_declaration!(group)
+          phases = group.fetch("phases")
+          cases = group.fetch("cases")
+          unless phases.is_a?(Array) && phases.any? && phases.uniq == phases &&
+              phases.all? { |name| name.is_a?(String) && name.match?(/\A[a-z][a-z0-9-]*\z/) } &&
+              cases.all? { |item| item.is_a?(Hash) && phases.include?(item["phase"]) && item["engine_id"].is_a?(String) } &&
+              cases.map { |item| item["phase"] }.uniq.sort == phases.sort
+            raise Error, "Protected Full case phases have no independent inventory"
           end
         end
 
@@ -153,7 +165,7 @@ module Ace
           raise Error, "Protected controller acknowledgement unavailable for #{event}"
         end
 
-        def verify_group!(package, record)
+        def verify_group!(package, record, code)
           requirement = @requirements.find { |group| group["id"] == package.fetch("protected_id") }
           run = SavedRun.new(@storage, record.fetch(:execution_id))
           _path, _entry, report = run.package_report(@repository.root, entry: package.fetch("entry_id"))
@@ -165,14 +177,40 @@ module Ace
             Array(group["prerequisites"]).map { |item| item.merge("engine" => "playwright") }
           end
           operations = report.fetch("result").fetch("operations", [])
-          compare_identity!(cases, requirement.fetch("cases"))
+          observations = if requirement["phases"]
+            verified_phases!(report, requirement, cases, code)
+          else
+            compare_identity!(cases, requirement.fetch("cases"))
+            nil
+          end
           compare_identity!(prerequisites, requirement.fetch("prerequisites", []))
           unless operations.map { |op| op.fetch("name") }.tally == requirement.fetch("operations", []).tally
             raise Error, "Protected Full operation inventory disagrees with the job"
           end
-          {cases: cases.size, prerequisites: prerequisites.size, operations: operations.size,
+          totals = {cases: cases.size, prerequisites: prerequisites.size, operations: operations.size,
            skips: cases.count { |item| %w[skipped todo].include?(item["status"]) },
            retries: cases.sum { |item| item.fetch("retries", 0) }}
+          totals[:phases] = observations if observations
+          totals
+        end
+
+        def verified_phases!(report, requirement, cases, code)
+          names = requirement.fetch("phases")
+          declared = Array(report.dig("metadata", "groups")).filter_map { |group| group["case_receipt"] }
+          observed = Array(report.dig("metadata", "completed_groups")).flat_map { |group| Array(group["native_phases"]) }
+          finished = observed.map { |phase| phase.fetch("name") }
+          unless declared == [names] && finished.any? && names.take(finished.size) == finished &&
+              (code == 1 || finished == names)
+            raise Error, "Protected Full case phase inventory disagrees with the job"
+          end
+          observed.each_with_index do |phase, index|
+            verdict = code == 1 && index == observed.size - 1 ? 1 : 0
+            if phase.fetch("verdict") != verdict
+              raise Error, "Protected Full case phase verdict disagrees with the observed exit"
+            end
+          end
+          compare_identity!(cases, requirement.fetch("cases").select { |test| finished.include?(test.fetch("phase")) })
+          {completed: finished, pending: names.drop(finished.size)}
         end
 
         def compare_identity!(actual, expected)
@@ -188,8 +226,11 @@ module Ace
             raise Error, "Protected Full case file is outside the pinned checkout"
           end
           skip = item["status"] if %w[skipped todo].include?(item["status"])
-          [item.fetch("engine", "ruby"), absolute.delete_prefix(@repository.root + File::SEPARATOR), item["project"],
+          identity = [item.fetch("engine", "ruby"), absolute.delete_prefix(@repository.root + File::SEPARATOR), item["project"],
            item["class_name"], item.fetch("suite_path", []), item.fetch("name"), item["parameter_row"], item.fetch("occurrence", 1), skip]
+          return identity unless item["phase"]
+
+          identity + [item.fetch("phase"), item.fetch("engine_id"), item.fetch("environment")]
         end
       end
     end

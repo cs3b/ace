@@ -392,6 +392,18 @@ job digest and returning `accepted: true`. The generic Full invocation
 requires fresh group execution. It rejects local or foreign receipts as
 substitutes. Controller-owned reuse follows the project's existing policy.
 
+A project-owned JavaScript script can declare an ordered `case_receipt`
+when its native supervisor already owns a set of test phases. The supervisor
+writes one terminal version-1 JSON receipt to `ACE_TEST_SCRIPT_RECEIPT`
+with `completed`, `exit_code`, an ordered `phases` list of name and verdict
+pairs, and the actual `cases`. Each case records its phase, native engine ID,
+project, environment, file, suite path, name, parameter row, occurrence and
+status. A protected job supplies the same ordered names as `phases` and an
+independently obtained case inventory. An assertion failure can attest a
+completed phase prefix and leave later phases pending. Every required phase
+must finish to attest a pass. These cases are diagnostic and carry no
+independent replay permission.
+
 ## Execution verdicts
 
 The command and suite use the same exit codes. A completed passing selection returns `0`. A confirmed

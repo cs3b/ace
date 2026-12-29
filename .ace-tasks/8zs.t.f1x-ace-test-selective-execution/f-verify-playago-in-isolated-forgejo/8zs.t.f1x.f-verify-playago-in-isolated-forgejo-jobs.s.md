@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.f
 title: Verify PlayaGo in isolated Forgejo jobs
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:40"
 estimate: TBD
@@ -54,3 +54,26 @@ The isolated operator job runs `bundle exec ace-test full` under the [shared con
 Read PlayaGo.travel `docs/runbooks/forgejo-pilot.md`, `docs/runbooks/changed-main-audit.md` and `scripts/verification/{pinned.py,forgejo_pilot.py,forgejo/Dockerfile}`. Inspect the host probes added in `c2de9ebb4` and editor change `875b24c04` merged with PR #729 (`c0baea8e3`).
 
 [Usage scenarios](ux/usage.md)
+
+## Installed pilot implementation evidence
+
+The local PlayaGo task is `8zs.t.iv6`, based on
+`c0baea8e36538223b271b47aa6bd0c7f8b93e016` and the workspace integration
+`431a4773a00f7bb9faf17185c4840bec3fb70558`. Consumer implementation
+commit `43e87ebea` records the route and local tests. The inert workflow example
+uses the explicitly admitted route. The project still uses the original
+application stage for native coverage, five builds and both smoke checks.
+The existing Mac replay and independent references keep their prior owners.
+
+The worker locks `0.29.0.pre.f1x6` and checks its archive against SHA-256
+`8ff595723288c16088b6d65519e33fb2c35efb765dc9ff5a530ff3bff9cd70a0`.
+An offline Linux probe running the installed gem passed separate root-controller
+and UID 1001 worker checks. Synthetic receipts returned 0 for all four phases,
+1 for the asserted phase prefix, 2 for an inventory mismatch and 130 for
+interruption. The project passed 13 local pilot tests and 28 audit tests.
+A representative case on PostgreSQL 16 passed with a native SQL receipt
+and verified cleanup of its disposable cluster.
+
+The project worker image and full same-revision Mac and Forgejo comparison
+still need qualification. They require a synchronized published revision,
+the sealed independent case inventory and the provisioned operator runner.

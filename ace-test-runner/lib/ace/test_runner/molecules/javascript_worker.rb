@@ -129,10 +129,21 @@ module Ace
             %w[passed failed skipped todo pending cancelled].include?(test[:status]) &&
             test[:engine_id].is_a?(String) && test[:name].is_a?(String) &&
             groups.any? do |group|
-              test.values_at(:engine, :project) == group.values_at(:engine, :project) &&
-                test[:environment] == group.fetch(:file_environments, {}).fetch(test[:file], group[:environment]) &&
-                group.fetch(:files).include?(test[:file])
+              if group[:case_receipt]
+                valid_observed_case?(test, group)
+              else
+                test.values_at(:engine, :project) == group.values_at(:engine, :project) &&
+                  test[:environment] == group.fetch(:file_environments, {}).fetch(test[:file], group[:environment]) &&
+                  group.fetch(:files).include?(test[:file])
+              end
             end
+        end
+
+        def valid_observed_case?(test, group)
+          file = test[:file]
+          test[:engine] == "vitest" && group[:case_receipt].include?(test[:phase]) &&
+            test[:independently_selectable] == false && file.is_a?(String) &&
+            file.start_with?(@scope.root + File::SEPARATOR) && File.file?(file) && File.realpath(file) == file
         end
 
         def valid_operations?(operations, groups)

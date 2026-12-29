@@ -318,7 +318,15 @@ module Ace
             raise Error, "Script group requires an operation name and an argument list"
           end
           file = owned_file(group[:script])
-          {engine: "script", project: operation, environment: "node", files: [file], args: args}
+          resolved = {engine: "script", project: operation, environment: "node", files: [file], args: args}
+          return resolved unless group[:case_receipt]
+
+          phases = group[:case_receipt]
+          unless phases.is_a?(Array) && phases.any? && phases.uniq == phases &&
+              phases.all? { |phase| phase.is_a?(String) && phase.match?(/\A[a-z][a-z0-9-]*\z/) }
+            raise Error, "Script case receipts require an ordered list of native Vitest phases"
+          end
+          resolved.merge(case_receipt: phases)
         end
 
         def test_policy(group)

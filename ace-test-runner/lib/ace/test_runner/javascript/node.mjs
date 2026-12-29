@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { run } from "node:test";
 import { NodeSelectionError, planNodeSelection } from "./node_selection.mjs";
 
@@ -127,17 +128,59 @@ async function observeNodes(group, plan) {
   return { cases, suites, summary };
 }
 
-async function runOperation(group) {
+async function observeReceipt(group, path, exit) {
+  const stat = await lstat(path);
+  if (!stat.isFile() || stat.size > 32 * 1024 * 1024) throw new Error("Unreadable native script case receipt");
+  const record = JSON.parse(await readFile(path, "utf8"));
+  const { phases, cases } = record;
+  if (record.version !== 1 || record.completed !== true || record.exit_code !== exit ||
+      !Array.isArray(phases) || !phases.length || !Array.isArray(cases) || !cases.length ||
+      JSON.stringify(phases.map((phase) => phase.name)) !== JSON.stringify(group.case_receipt.slice(0, phases.length)) ||
+      (exit === 0 && phases.length !== group.case_receipt.length)) {
+    throw new Error("Missing or inconsistent native script completion");
+  }
+  const allowed = new Set(phases.map((phase) => phase.name));
+  const observed = cases.map((test) => {
+    if (!allowed.has(test.phase) || typeof test.file !== "string" ||
+        typeof test.environment !== "string" || typeof test.engine_id !== "string" ||
+        typeof test.project !== "string" || typeof test.name !== "string" ||
+        !Array.isArray(test.suite_path) || !test.suite_path.every((part) => typeof part === "string") ||
+        !Number.isInteger(test.occurrence) || test.occurrence <= 0 ||
+        !(test.parameter_row === null || typeof test.parameter_row === "string") ||
+        !["passed", "failed", "skipped", "todo"].includes(test.status)) {
+      throw new Error("Invalid native script case identity");
+    }
+    return { ...test, engine: "vitest", package: request.package, independently_selectable: false };
+  });
+  const keys = observed.map((test) => JSON.stringify([test.phase, test.project, test.file, test.engine_id]));
+  if (new Set(keys).size !== keys.length) throw new Error("Duplicate native script case identities");
+  for (const [index, phase] of phases.entries()) {
+    const data = observed.filter((test) => test.phase === phase.name);
+    const expected = exit === 1 && index === phases.length - 1 ? 1 : 0;
+    if (phase.verdict !== expected || !data.length || data.some((test) => test.status === "failed") !== (expected === 1)) {
+      throw new Error("Native script phase disagrees with child completion");
+    }
+  }
+  result.cases.push(...observed);
+  result.groups.push({ project: group.project, files: group.files, count: observed.length, native_phases: phases });
+}
+
+async function runOperation(group, index) {
   const [file] = group.files;
   const started = performance.now();
-  const child = spawn(process.execPath, [file, ...group.args], { stdio: ["ignore", "inherit", "inherit"] });
+  const receipt = group.case_receipt ? join(request.scratch, `case-receipt-${index}.json`) : null;
+  const env = receipt ? { ...process.env, ACE_TEST_SCRIPT_RECEIPT: receipt } : process.env;
+  const child = spawn(process.execPath, [file, ...group.args], { env, stdio: ["ignore", "inherit", "inherit"] });
   let error;
   child.on("error", (failure) => { error = failure; });
   const [exit, signal] = await new Promise((resolve) => child.once("close", (...args) => resolve(args)));
+  if (exit === 130 || signal === "SIGINT") result.interrupted = true;
   const status = !error && exit === 0 ? "passed" : !error && exit === 1 ? "failed" : "unavailable";
   result.operations.push({ name: group.project, file, status, exit, signal, duration: (performance.now() - started) / 1000 });
   if (status === "unavailable") {
     reportIncomplete(group, "execution", `Script operation ${group.project} did not complete`, failureDetail(error ?? signal ?? exit));
+  } else if (receipt) {
+    await observeReceipt(group, receipt, exit);
   }
 }
 
@@ -153,7 +196,7 @@ try {
     active = group;
     const startingIssues = result.incomplete.length;
     if (group.engine === "script") {
-      await runOperation(group);
+      await runOperation(group, index);
     } else {
       const observations = [];
       for (const plan of plans) observations.push(await observeNodes(group, plan));
@@ -170,7 +213,8 @@ try {
         suites: observations.flatMap((item) => item.suites), summaries: observations.map((item) => item.summary),
       });
     }
-    if (request.fail_fast && [...result.cases, ...result.operations].some((item) => item.status === "failed")) {
+    if (result.interrupted ||
+        request.fail_fast && [...result.cases, ...result.operations].some((item) => item.status === "failed")) {
       result.pending_files = prepared.slice(index + 1).flatMap((pending) => pending.group.files);
       break;
     }
@@ -180,7 +224,8 @@ try {
   reportIncomplete(active, "execution", "Node execution incomplete", failureDetail(error));
   console.error(error);
 }
-result.exit_code = result.incomplete.length ? 2 : [...result.cases, ...result.operations].some((item) => item.status === "failed") ? 1 : 0;
+result.exit_code = result.interrupted ? 130 : result.incomplete.length ? 2 :
+  [...result.cases, ...result.operations].some((item) => item.status === "failed") ? 1 : 0;
 result.completed = true;
 await writeFile(resultPath, JSON.stringify(result), { flag: "wx", mode: 0o600 });
 process.exitCode = result.exit_code;
