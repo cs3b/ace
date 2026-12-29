@@ -30,7 +30,7 @@ From the Nervus root use `mise exec -- bundle exec ace-test`. Add `fast --module
 ## Success criteria
 
 - [ ] Replace the empty default selection with maintained package and module targets in `.ace/test-runner/config.yml`. Reuse the Nervus selector and its verification lock. Record the consumer change, locked ACE candidate, matched native results and a tested way back to the previous commands.
-- [ ] The locked runner on Node 22 recognizes separate app and CLI installations. The three historical CLI script tests ending in `.test.mjs` use Vitest with `NERVUS_DISABLE_PROJECT=1`. Actual Node tests use `node:test`. Correct the extension-only routing in `scripts/delivery-preparation.mjs` and prove that the local command and delivery preparation agree.
+- [x] The locked runner on Node 22 recognizes separate app and CLI installations. The three historical CLI script tests ending in `.test.mjs` use Vitest with `NERVUS_DISABLE_PROJECT=1`. Actual Node tests use `node:test`. Correct the extension-only routing in `scripts/delivery-preparation.mjs` and prove that the local command and delivery preparation agree.
 - [ ] Compare exact file and case inventories on a pinned revision, including duplicate titles, new files, renames and removed importers. The historical Goals Fast example combined 16 client and 162 contract cases. Recompute current expectations.
 - [ ] Keep the project’s PostgreSQL guard active during Fast discovery and execution. A Goals Fast check must work without the optional CLI installation. Selecting a CLI scope with missing dependencies must fail visibly. Explicit feature and browser checks honor the project lock, isolated databases, cleanup and retry policy.
 - [ ] Use at least 20 comparable observations for each of the two cheap local scenarios. Compare p95 with proposed targets of 60 seconds global and 10 seconds for a warm small edit. Report misses without trimming coverage.
@@ -97,3 +97,12 @@ cache path the isolated launch refused with exit 2.
 The first global Fast observation on the final pin passed all 2,763 cases
 in 236.919 seconds. That observation exceeded the proposed 60-second
 target. The 20-observation series remains active, so it has no p95 yet.
+
+On the final pin, installed suite run `dda9076e` passed all nine cases
+from the three declared CLI `.test.mjs` files through Vitest on Node
+22.22.3. The separate `nervus-workspace` run `8fffd40e` passed the
+ten `node:test` delivery-preparation cases. Those cases check that a
+root `.test.mjs` invocation uses Node and a listed CLI `.test.mjs`
+invocation uses the package's Vitest command. The focused run took
+147.86 seconds while queued behind an existing invocation. It is
+excluded from the controlled warm-edit timing series.
