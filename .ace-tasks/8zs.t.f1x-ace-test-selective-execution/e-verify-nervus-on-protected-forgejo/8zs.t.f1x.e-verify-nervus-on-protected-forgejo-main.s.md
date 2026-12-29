@@ -229,3 +229,18 @@ or altered receipt yielded zero. Local copies confer no authority.
 The partial run failed the qualification check. A protected recovery
 still requires the supervisor to validate durable receipts and current
 inputs. Full parity, the warm comparison and live fallback remain open.
+
+## Coordinated recovery after task 592
+
+The Nervus operator owns both affected files, the PostgreSQL investigation
+and any protected recovery. [Draft #335](https://github.com/cs3b/st-nervus-chat/pull/335)
+at `b98178e6bf5ad38ef6c7d23a93e2b5760dc29731` isolates discussion
+fixtures and limits the competing publication transaction's lock wait.
+The operator reports 37 publication cases and 29 discussion cases passing
+in focused ACE runs after repairing three discussion failures. The
+PostgreSQL guard, Vitest timeouts and retry policy remain unchanged.
+
+No second Nervus run was started by the ACE team. The focused result
+does not qualify Linux or grant reuse of the 14 earlier checkpoints.
+The supervisor must evaluate the published revision and environment
+before accepting any prior work.

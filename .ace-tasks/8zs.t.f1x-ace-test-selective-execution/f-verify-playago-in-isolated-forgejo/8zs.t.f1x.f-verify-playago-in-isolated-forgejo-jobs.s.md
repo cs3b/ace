@@ -215,3 +215,30 @@ Job 779 covers the earlier application candidate `63cabd1f`. The current
 draft needs independent review and the final application gate on the
 reviewed revision. The isolated copy check does not qualify the operator
 image or replace the admitted Linux comparison.
+
+## Controller and diagnostic verification
+
+[Draft #732](https://github.com/cs3b/st-playago-travel/pull/732) at
+`ed45935bc970c160fa49ad245397926c6abcaa13` checks that native Vitest
+outcomes agree with the phase prefix and the application operation.
+The controller reconciles all five checkpoint counts with the native
+report. Regression tests reproduced acceptance of a failed case under
+a passing verdict, a failed phase with no failed case, and inconsistent
+skip and retry counts before the fix. All 22 pilot tests and 28 Mac
+audit tests passed. The Mac replay file still matches main.
+
+A network-disabled Linux arm64 fixture exercised the frozen project
+bundle and the installed `0.29.0.pre.f1x10` runner. With a controller
+umask of `0077`, UID 1001 could read each sealed job at mode `0440`,
+owner root and group 1001. Synthetic success, frontend assertion,
+changed inventory and interruption returned 0, 1, 2 and 130 respectively.
+The assertion left integration pending. The diagnostic included the
+approved editor label, duration and a local file command. It omitted
+private fixture strings. The command selected exactly one Admin file
+and passed 21 cases in 23.75 seconds (run `cafa9c8b-45fd-4427-8cb4-7e8e32d652cf`).
+
+Applying the pilot changes to #731 at `4d57d4d4` in a temporary index
+produced the exact #732 tree `5da25f88106537480d6eb3e958f111c1a9d881fe`.
+A separate temporary combination with #733 at `8fa20d8d` passed 23 pilot
+tests. Neither projection changes the source branches. The final gate,
+independent review and the same-revision operator comparison remain open.
