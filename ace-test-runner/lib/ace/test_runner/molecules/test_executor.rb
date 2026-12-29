@@ -3,7 +3,10 @@
 require "open3"
 require "timeout"
 require "ostruct"
+require "tmpdir"
 require_relative "selection_resolver"
+require_relative "minitest_observation"
+require_relative "minitest_verdict"
 
 module Ace
   module TestRunner
@@ -19,13 +22,16 @@ module Ace
         def execute_tests(files, options = {})
           return empty_result if files.empty?
 
-          command = @command_builder.build_test_command(files, options)
-          execute_command(command)
+          Dir.mktmpdir("ace-test-observation-") do |dir|
+            path = File.join(dir, "cases.json")
+            command = @command_builder.build_test_command(files, options.merge(observation_path: path))
+            result = execute_command(command)
+            MinitestVerdict.apply(result, MinitestObservation.read(path), options)
+          end
         end
 
         def execute_single_file(file, options = {})
-          command = @command_builder.build_single_file_command(file, options)
-          execute_command(command)
+          execute_tests([file], options)
         end
 
         def execute_command(command)
@@ -70,6 +76,8 @@ module Ace
         end
 
         def execute_with_progress(files, options = {}, &block)
+          return empty_result if files.empty?
+
           options = options.merge(selection_plan: options[:selection_plan] || SelectionResolver.resolve(files))
           # Fail-fast requires per-file execution to stop on first failure
           # For performance, execute all files together unless explicitly disabled or fail-fast enabled
@@ -95,6 +103,10 @@ module Ace
         end
 
         def execute_per_file_with_progress(files, options = {}, &block)
+          self.class.execute_per_file(files, options, runner: self, &block)
+        end
+
+        def self.execute_per_file(files, options, runner:)
           options = options.merge(selection_plan: options[:selection_plan] || SelectionResolver.resolve(files))
           results = []
           plan = options.fetch(:selection_plan)
@@ -103,8 +115,8 @@ module Ace
           files.each do |file|
             yield({type: :start, file: file}) if block_given?
 
-            file_options = plan.qualified? ? options.merge(selection_plan: plan.for_file(file)) : options
-            result = execute_single_file(file, file_options)
+            file_plan = plan.qualified? ? plan.for_file(file) : SelectionResolver.resolve([file])
+            result = runner.execute_single_file(file, options.merge(selection_plan: file_plan))
             results << result
 
             if block_given?
@@ -120,7 +132,7 @@ module Ace
             break if options[:fail_fast] && !result[:success]
           end
 
-          merge_results(results)
+          merge_file_results(results, files)
         end
 
         private
@@ -138,10 +150,12 @@ module Ace
           }
         end
 
-        def merge_results(results)
-          return empty_result if results.empty?
-
+        def self.merge_file_results(results, files)
           merged = {
+            cases: results.flat_map { |result| result.fetch(:cases) },
+            exit_code: results.map { |result| result.fetch(:exit_code) }.max || 2,
+            files: files.take(results.size),
+            pending_files: files.drop(results.size),
             stdout: results.map { |r| r[:stdout] }.join("\n"),
             stderr: results.map { |r| r[:stderr] }.join("\n"),
             commands: results.map { |r| r[:command] },

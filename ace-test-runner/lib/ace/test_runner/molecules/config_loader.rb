@@ -52,7 +52,7 @@ module Ace
           config = resolver.resolve_file(["test-runner/config.yml", "test/runner.yml"]).data
 
           # If explicit config_path provided, merge it on top
-          if config_path && File.exist?(config_path)
+          if config_path
             user_config = load_from_file(config_path)
             config = Ace::Support::Config::Atoms::DeepMerger.merge(config, user_config)
           end
@@ -62,10 +62,8 @@ module Ace
 
           validate_config(config)
           normalize_config(config)
-        rescue => e
-          warn "Warning: Could not load ace-test-runner config: #{e.message}" if ENV["DEBUG"]
-          # Return minimal valid config on error
-          normalize_config({version: 1})
+        rescue Ace::Support::Config::Error, Psych::Exception, SystemCallError => e
+          raise Error, "Cannot load test configuration#{config_path ? " #{config_path}" : ""}: #{e.message}"
         end
 
         def merge_with_options(config, options)
@@ -104,10 +102,10 @@ module Ace
         private
 
         def load_from_file(path)
-          YAML.safe_load_file(path, permitted_classes: [], aliases: true) || {}
-        rescue => e
-          warn "Warning: Failed to load config from #{path}: #{e.message}"
-          {}
+          data = YAML.safe_load_file(path, permitted_classes: [], aliases: true)
+          raise Error, "Test configuration must be a mapping: #{path}" unless data.is_a?(Hash)
+
+          data
         end
 
         # Recursively convert string keys to symbols
@@ -130,6 +128,23 @@ module Ace
         end
 
         def validate_config(config)
+          raise Error, "Test configuration must be a mapping" unless config.is_a?(Hash)
+          %i[patterns targets defaults failure_limits execution environment allowed_skips].each do |section|
+            next unless config.key?(section)
+            raise Error, "Test configuration #{section} must be a mapping" unless config[section].is_a?(Hash)
+          end
+          config.fetch(:patterns, {}).each do |name, pattern|
+            raise Error, "Invalid test pattern: #{name}" unless pattern.is_a?(String) && !pattern.empty?
+          end
+          config.fetch(:targets, {}).each do |name, members|
+            valid = members.is_a?(Array) && members.all? { |member| member.is_a?(String) && !member.empty? }
+            raise Error, "Invalid test target definition: #{name}" unless valid
+          end
+          config.fetch(:allowed_skips, {}).each do |platform, identities|
+            valid = identities.is_a?(Array) && identities.all? { |identity| identity.is_a?(String) && identity.match?(/\A[^#]+#[^#]+\z/) }
+            raise Error, "Invalid allowed_skips identities for platform #{platform}" unless valid
+          end
+
           unless config[:version]
             warn "Warning: Configuration missing version field, assuming version 1"
             config[:version] = 1

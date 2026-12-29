@@ -83,7 +83,7 @@ module Ace
           display_manager.show_summary(summary)
 
           # Return exit code based on results
-          (summary[:packages_failed] > 0) ? 1 : 0
+          @packages.map { |package| @results.dig(package.fetch("entry_id"), :verdict) || 2 }.max || 2
         rescue Interrupt
           process_monitor&.stop_all(reason: :interrupt)
           raise
@@ -101,6 +101,8 @@ module Ace
         end
 
         def validate_packages!
+          raise Error, "No test packages selected" if @packages.empty?
+
           @packages.each do |package|
             unless Dir.exist?(package["path"])
               raise "Package directory not found: #{package["path"]} for #{package["name"]}"

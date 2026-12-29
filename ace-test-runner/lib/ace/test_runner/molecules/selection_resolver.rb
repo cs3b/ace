@@ -18,7 +18,16 @@ module Ace
               "Mixed whole-file and file:line selectors are unsupported: #{files.join(', ')}"
           end
           if qualified.zero?
-            return Models::TestSelectionPlan.new(files: Array(files), identities: [], source_digests: {})
+            paths = Array(files)
+            paths.each do |path|
+              unless path.end_with?(".rb")
+                raise Atoms::LineNumberResolver::SelectionError, "Unsupported Ruby test selector: #{path}"
+              end
+              unless File.file?(path) && File.readable?(path)
+                raise Atoms::LineNumberResolver::SelectionError, "Cannot read test selector: #{path}"
+              end
+            end
+            return Models::TestSelectionPlan.new(files: paths, identities: [], source_digests: {})
           end
 
           sources = {}

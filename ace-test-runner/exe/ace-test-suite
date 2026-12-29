@@ -80,11 +80,12 @@ end
 
 begin
   parser.parse!(ARGV)
-rescue OptionParser::InvalidArgument => e
+  raise OptionParser::InvalidArgument, ARGV.join(" ") unless ARGV.empty?
+rescue OptionParser::ParseError => e
   puts "Error: #{e.message}"
   puts
   puts parser
-  exit 1
+  exit 2
 end
 
 # Explicit files replace the cascade; omitting --config keeps namespace discovery.
@@ -96,7 +97,7 @@ begin
   end
 rescue Ace::Support::Config::Error, Psych::Exception => e
   puts "Error: Configuration file #{options[:config] || '.ace/test/suite.yml'}: #{e.message}"
-  exit 1
+  exit 2
 end
 
 unless config.is_a?(Hash) && config["test_suite"].is_a?(Hash)
@@ -121,7 +122,7 @@ unless config.is_a?(Hash) && config["test_suite"].is_a?(Hash)
         format: compact
         save_reports: true
   YAML
-  exit 1
+  exit 2
 end
 
 # Override config with command line options if provided
@@ -137,7 +138,7 @@ if options[:group]
   config["test_suite"]["packages"].select! { |p| p["group"] == options[:group] }
   if config["test_suite"]["packages"].empty?
     puts "Error: No packages found in group '#{options[:group]}'"
-    exit 1
+    exit 2
   end
 end
 
@@ -166,12 +167,12 @@ begin
   exit exit_code
 rescue Ace::TestRunner::Suite::Error => e
   puts "Error: #{e.message}"
-  exit 1
+  exit 2
 rescue Interrupt
   puts "\n\nTest suite execution interrupted"
   exit 130
 rescue => e
   puts "Unexpected error: #{e.message}"
   puts e.backtrace if options[:verbose]
-  exit 1
+  exit 2
 end

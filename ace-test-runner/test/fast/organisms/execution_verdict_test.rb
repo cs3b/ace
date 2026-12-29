@@ -7,13 +7,20 @@ class ExecutionVerdictTest < Minitest::Test
       failures: [], deprecations: [], duration: 0.1, test_times: []}
   end
 
+  def cases
+    3.times.map { {status: "passed", assertions: 1} }
+  end
+
   def aggregate(outcomes, fail_fast: false)
     parser = Object.new
     value = parsed
     parser.define_singleton_method(:parse_output) { |_| value }
     executor = Object.new
+    observations = cases
     executor.define_singleton_method(:execute_with_progress) do |files, _options|
-      {stdout: 'green partial summary', stderr: 'diagnostic', success: outcomes.fetch(files.first), duration: 0.1}
+      success = outcomes.fetch(files.first)
+      {stdout: 'green partial summary', stderr: 'diagnostic', success: success, duration: 0.1,
+        exit_code: success ? 0 : 2, cases: observations}
     end
     runner = Ace::TestRunner::Organisms::SequentialTargetExecutor.new(test_executor: executor, result_parser: parser)
     runner.execute_targets(outcomes.keys.map { |key| {name: key, files: [key]} }, fail_fast: fail_fast)
@@ -35,7 +42,7 @@ class ExecutionVerdictTest < Minitest::Test
 
   def test_orchestrator_preserves_execution_failure_without_inventing_tests
     orchestrator = Ace::TestRunner::Organisms::TestOrchestrator.allocate
-    result = orchestrator.send(:build_result, parsed, {success: false, stdout: '', stderr: 'execution timed out', duration: 1}, Time.now)
+    result = orchestrator.send(:build_result, parsed, {exit_code: 2, cases: cases, stdout: '', stderr: 'execution timed out', duration: 1}, Time.now)
     refute result.success?
     assert result.has_failures?
     assert_equal 3, result.total_tests
@@ -47,7 +54,7 @@ class ExecutionVerdictTest < Minitest::Test
 
   def test_successful_timeout_text_is_not_failure
     orchestrator = Ace::TestRunner::Organisms::TestOrchestrator.allocate
-    result = orchestrator.send(:build_result, parsed, {success: true, stdout: 'timeout', stderr: 'timeout', duration: 1}, Time.now)
+    result = orchestrator.send(:build_result, parsed, {exit_code: 0, cases: cases, stdout: 'timeout', stderr: 'timeout', duration: 1}, Time.now)
     assert result.success?
     assert_nil result.execution_error
     assert aggregate({first: true, second: true})[:success]
@@ -56,9 +63,10 @@ class ExecutionVerdictTest < Minitest::Test
     executor = Ace::TestRunner::Molecules::TestExecutor.new(launch_env: {})
     executor.define_singleton_method(:execute_per_file_with_progress) { |*_args| :per_file }
     executor.define_singleton_method(:execute_tests) { |*_args| :batch }
-    assert_equal :per_file, executor.execute_with_progress(["a", "b"], fail_fast: true, run_in_single_batch: true)
-    assert_equal :per_file, executor.execute_with_progress(["a", "b"], per_file: true, fail_fast: false)
-    assert_equal :batch, executor.execute_with_progress(["a", "b"], fail_fast: false, run_in_single_batch: true)
+    files = [__FILE__]
+    assert_equal :per_file, executor.execute_with_progress(files, fail_fast: true, run_in_single_batch: true)
+    assert_equal :per_file, executor.execute_with_progress(files, per_file: true, fail_fast: false)
+    assert_equal :batch, executor.execute_with_progress(files, fail_fast: false, run_in_single_batch: true)
   end
 
 end

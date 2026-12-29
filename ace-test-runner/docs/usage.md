@@ -116,6 +116,24 @@ ace-test-suite --config .ace/test/suite.yml --timeout 1200
 - Whole-file selectors and line selectors cannot be mixed in one invocation; use separate invocations. Unqualified file runs keep their whole-file behavior.
 - Package defaults and user config are merged with CLI options.
 
+## Execution verdicts
+
+The command and suite use the same exit codes. A completed passing selection returns `0`. A confirmed
+assertion failure or test error returns `1`. Invalid arguments, empty selections and unverifiable
+execution return `2`. An interrupted invocation returns `130`. With fail-fast, any groups that did not
+start appear as pending in the report. An invalid argument or empty preflight selection creates no
+execution report.
+
+The runner records cases from Minitest independently of terminal output. It treats a skipped case as
+unexpected unless the project configuration explicitly permits the exact class and method on the
+current Ruby platform. A selection made up entirely of skips still returns `2`.
+
+```yaml
+allowed_skips:
+  "*-darwin*":
+    - LinuxIntegrationTest#test_epoll_notifications
+```
+
 ## Hermetic Environment Contract
 
 `ace-test` and `ace-test-suite` are deterministic by default. Every test child — serial, parallel, nested, in-process, and suite workers — is launched from a minimal documented environment instead of the invoking environment. Output labels the mode: `Test mode: deterministic (hermetic environment)`.

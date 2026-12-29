@@ -72,6 +72,8 @@ module Ace
             execution_id: results[:execution_id],
             entry_id: package["entry_id"],
             success: status[:success],
+            exit_code: results[:exit_code],
+            pending_files: results[:pending_files] || [],
             error: results[:error],
             total: total,
             passed: results[:passed] || 0,

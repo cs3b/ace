@@ -110,9 +110,8 @@ class ConfigLoaderTest < Minitest::Test
       file.write("invalid: yaml: content: [")
       file.rewind
 
-      # Should fall back to default config with warning
-      config = @loader.load(file.path)
-      assert_equal 1, config[:version]
+      error = assert_raises(Ace::TestRunner::Error) { @loader.load(file.path) }
+      assert_includes error.message, file.path
     end
   end
 

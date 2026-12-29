@@ -42,7 +42,8 @@ module Ace
             pid: Process.pid, completed: true, selected_files: files, report_dir: report_dir,
             total: result.total_tests, passed: result.passed, failed: result.failed, errors: result.errors,
             skipped: result.skipped, assertions: result.assertions, duration: result.duration,
-            success: result.success?, error: result.execution_error
+            success: result.success?, exit_code: result.exit_code, error: result.execution_error,
+            pending_files: result.pending_files
           }
           FileUtils.mkdir_p(File.dirname(path))
           temporary = "#{path}.#{SecureRandom.uuid}.tmp"
@@ -64,9 +65,9 @@ module Ace
             [true, false].include?(data["success"]) && data["duration"].is_a?(Numeric) &&
             data["duration"].finite? && data["duration"] >= 0 &&
             data["total"] == data.values_at("passed", "failed", "errors", "skipped").sum &&
-            (!data["success"] || data["failed"] + data["errors"] == 0) &&
+            [0, 1, 2].include?(data["exit_code"]) && data["success"] == data["exit_code"].zero? &&
             (!data["selected_files"].empty? || data["total"] == 0) &&
-            (!data["success"] || data["total"] > 0 || data["selected_files"].empty?)
+            (data["exit_code"] == 2 || valid_test_verdict?(data))
           raise Error, "Invalid or mismatched execution completion evidence" unless valid
 
           if save_reports
@@ -81,6 +82,12 @@ module Ace
 
         private
 
+        def valid_test_verdict?(data)
+          return false if data["selected_files"].empty? || data["total"] <= data["skipped"]
+
+          (data["exit_code"] == 1) == (data["failed"] + data["errors"] > 0)
+        end
+
         def validate_report!(data)
           directory = data["report_dir"]
           raise Error, "Missing concrete execution report directory" unless directory.is_a?(String) &&
@@ -93,8 +100,8 @@ module Ace
             report["report_path"] == directory && report["files_tested"] == data["selected_files"] &&
             report.dig("result", "total_tests") == data["total"] &&
             COUNTS.all? { |key| summary[key] == data[key] } && summary["success"] == data["success"] &&
-            summary["duration"] == data["duration"] &&
-            %w[passed failed errors skipped assertions duration success].all? { |key| report.dig("result", key) == data[key] }
+            summary["duration"] == data["duration"] && summary["exit_code"] == data["exit_code"] &&
+            %w[passed failed errors skipped assertions duration success exit_code].all? { |key| report.dig("result", key) == data[key] }
         end
       end
     end

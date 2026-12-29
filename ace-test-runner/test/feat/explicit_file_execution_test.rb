@@ -34,15 +34,21 @@ class ExplicitFileExecutionTest < Minitest::Test
       "GEM_PATH" => Gem.path.join(File::PATH_SEPARATOR)
     }
 
+    # A source bundle exposes path gems via Bundler rather than the plain GEM
+    # surface. Supply their library directories explicitly in the fixture.
+    load_paths = unless Ace::Support::Cli::Toolchain.installed?
+      Gem.loaded_specs.values.filter_map do |spec|
+        spec.full_require_paths if spec.name.start_with?("ace-")
+      end.flatten
+    end
+    library_args = Array(load_paths).uniq.flat_map { |path| ["-I", path] }
     _stdout, stderr, status = Open3.capture3(
-      child_env, RbConfig.ruby, "-e", wiring_probe_script(observed_path),
+      child_env, RbConfig.ruby, *library_args, "-e", wiring_probe_script(observed_path),
       chdir: Dir.tmpdir, unsetenv_others: true
     )
     assert status.success?, "wiring probe child failed:\n#{stderr}"
 
     wiring = JSON.parse(File.read(observed_path))
-    skip "wiring probe needs the orchestrator closure resolvable on the plain GEM surface" unless wiring.fetch("resolvable")
-
     assert_equal false, wiring.fetch("installed"),
       "installed-mode children must not wrap the interpreter in bundler"
     assert_equal true, wiring.fetch("development"),
@@ -228,18 +234,11 @@ class ExplicitFileExecutionTest < Minitest::Test
     <<~RUBY
       require "json"
       require "minitest/mock"
-      begin
-        require "ace/support/cli/toolchain"
-        $LOAD_PATH.unshift(#{File.join(checkout_root, "lib").inspect})
-        require "ace/test_runner/organisms/test_orchestrator"
-      rescue LoadError
-        # Bundler path-gem environments (CI) keep the ace gems off the plain
-        # GEM surface; report that instead of dying so the parent can skip.
-        File.write(#{observed_path.inspect}, JSON.generate({"resolvable" => false}))
-        exit 0
-      end
+      require "ace/support/cli/toolchain"
+      $LOAD_PATH.unshift(#{File.join(checkout_root, "lib").inspect})
+      require "ace/test_runner/organisms/test_orchestrator"
 
-      wiring = {"resolvable" => true}
+      wiring = {}
       Ace::Support::Cli::Toolchain.stub(:installed?, true) do
         wiring["installed"] = Ace::TestRunner::Organisms::TestOrchestrator.allocate
           .send(:test_command_builder).instance_variable_get(:@bundler)

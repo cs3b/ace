@@ -4,6 +4,9 @@ require "stringio"
 require "timeout"
 require "ostruct"
 require "minitest"
+require_relative "minitest_observation"
+require_relative "minitest_verdict"
+require_relative "test_executor"
 
 module Ace
   module TestRunner
@@ -31,6 +34,7 @@ module Ace
           return empty_result if files.empty?
 
           start_time = Time.now
+          observation = MinitestObservation.new
 
           # Capture stdout/stderr
           original_stdout = $stdout
@@ -118,9 +122,11 @@ module Ace
             # Suppress Minitest's own output by using null reporter
             execution = lambda do
               if @timeout
-                Timeout.timeout(@timeout, ExecutionTimeout) { run_minitest_silent(options) }
+                Timeout.timeout(@timeout, ExecutionTimeout) do
+                  MinitestObservation.capture(observation) { run_minitest_silent(options) }
+                end
               else
-                run_minitest_silent(options)
+                MinitestObservation.capture(observation) { run_minitest_silent(options) }
               end
             end
             exit_code = if selection.qualified?
@@ -139,11 +145,11 @@ module Ace
             stderr_io.puts "Test run aborted due to load error"
             success = false
             exit_code = 1
-          rescue => e
+          rescue SystemExit, StandardError => e
             stderr_io.puts "Error running tests: #{e.message}"
             stderr_io.puts e.backtrace.join("\n") if options[:verbose]
             success = false
-            exit_code = 1
+            exit_code = 2
           ensure
             $stdout = original_stdout
             $stderr = original_stderr
@@ -156,7 +162,7 @@ module Ace
 
           end_time = Time.now
 
-          {
+          result = {
             stdout: stdout_io.string,
             stderr: stderr_io.string,
             status: OpenStruct.new(success?: success, exitstatus: if exit_code.is_a?(Integer)
@@ -170,6 +176,7 @@ module Ace
             duration: end_time - start_time,
             success: success
           }
+          MinitestVerdict.apply(result, observation.snapshot, options)
         end
 
         def execute_single_file(file, options = {})
@@ -177,7 +184,10 @@ module Ace
         end
 
         def execute_with_progress(files, options = {}, &block)
-          # For in-process execution, we run all tests together for best performance
+          if !files.empty? && (options[:per_file] || options[:fail_fast])
+            return TestExecutor.execute_per_file(files, options, runner: self, &block)
+          end
+
           result = execute_tests(files, options)
 
           # Send stdout event for per-test progress parsing

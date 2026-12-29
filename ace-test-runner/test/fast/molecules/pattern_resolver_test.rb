@@ -53,7 +53,7 @@ class PatternResolverTest < Minitest::Test
   end
 
   def test_resolve_target_with_existing_file
-    File.stub :exist?, true do
+    File.stub :file?, true do
       files = @resolver.resolve_target("test/some_test.rb")
       assert_equal ["test/some_test.rb"], files
     end

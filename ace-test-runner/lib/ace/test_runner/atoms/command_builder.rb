@@ -17,6 +17,8 @@ module Ace
         def build_test_command(files, options = {})
           selection = options[:selection_plan] || Molecules::SelectionResolver.resolve(Array(files))
           return exact_selection_command(selection, options) if selection.qualified?
+          return observed_command(selection.files, options) if options[:observation_path]
+
           cmd_parts = []
 
           # Use bundler if available and requested
@@ -93,6 +95,32 @@ module Ace
 
         private
 
+        def observed_command(files, options)
+          observation = File.expand_path("../molecules/minitest_observation", __dir__)
+          script = <<~RUBY
+            require #{observation.inspect}
+            observation = Ace::TestRunner::Molecules::MinitestObservation.new
+            Ace::TestRunner::Molecules::MinitestObservation.current = observation
+            # This callback is registered before autorun and test cleanup hooks.
+            pid = Process.pid
+            at_exit { observation.publish(#{options.fetch(:observation_path).inspect}) if Process.pid == pid }
+            require "minitest/autorun"
+            ARGV.unshift("--verbose") if #{!!options[:profile]}
+            #{files.map { |file| File.expand_path(file) }.inspect}.each { |file| require file }
+          RUBY
+          ruby_script_command(script, options)
+        end
+
+        def ruby_script_command(script, options)
+          argv = []
+          argv.concat(["bundle", "exec"]) if @bundler && bundler_available?
+          argv.concat(Shellwords.split(@ruby_command))
+          argv << "-Ilib:test" unless options[:no_load_path]
+          argv.concat(["-e", script])
+          argv.concat(Array(options[:args])) if options[:args]
+          argv
+        end
+
         def exact_selection_command(plan, options)
           argv = []
           argv.concat(["bundle", "exec"]) if @bundler && bundler_available?
@@ -100,8 +128,12 @@ module Ace
           argv << "-Ilib:test" unless options[:no_load_path]
           model = File.expand_path("../models/test_selection_plan", __dir__)
           verifier = File.expand_path("../molecules/selection_verifier", __dir__)
+          observation_path = options[:observation_path]
+          observation = File.expand_path("../molecules/minitest_observation", __dir__)
           script = <<~RUBY
             begin
+              require #{observation.inspect}
+              observation = Ace::TestRunner::Molecules::MinitestObservation.new
               require #{model.inspect}
               require #{verifier.inspect}
               plan = Ace::TestRunner::Models::TestSelectionPlan.new(
@@ -115,7 +147,10 @@ module Ace
               args = ["--name", "/" + pattern + "/"]
               args << "--verbose" if #{!!options[:profile]}
               Minitest::Reporters.use! Minitest::Reporters::DefaultReporter.new
-              success = verifier.verify_execution!(plan) { Minitest.run(args) }
+              success = verifier.verify_execution!(plan) do
+                Ace::TestRunner::Molecules::MinitestObservation.capture(observation) { Minitest.run(args) }
+              end
+              observation.publish(#{observation_path.inspect}) if #{!!observation_path}
               STDOUT.flush
               STDERR.flush
               exit!(success ? 0 : 1)

@@ -59,7 +59,8 @@ class ExecutionVerdictCliTest < Minitest::Test
 
   def assert_failed(root, *args)
     output, status, summary, report = run_cli(root, *args)
-    refute status.success?, output
+    assert_equal 2, status.exitstatus, output
+    assert_equal 2, summary["exit_code"]
     assert_equal false, summary["success"], output
     assert_equal 0, summary["errors"], output
     assert_empty report.dig("result", "failures"), output
@@ -89,7 +90,7 @@ class ExecutionVerdictCliTest < Minitest::Test
       with_package("failure/a_test.rb" => green_failure, "failure/b_test.rb" => passing("marker")) do |root|
         summary = assert_failed(root, File.join(root, "test/failure/a_test.rb"), File.join(root, "test/failure/b_test.rb"), *flags)
         assert_equal marker, File.exist?(File.join(root, "marker"))
-        assert_equal marker ? 4 : 3, summary["passed"]
+        assert_equal marker ? 1 : 0, summary["passed"]
       end
     end
   end
@@ -101,9 +102,9 @@ class ExecutionVerdictCliTest < Minitest::Test
         with_package("failure/a_test.rb" => bodies[0], "failure/b_test.rb" => bodies[1]) do |root|
           selection = by_target ? ["all"] : [File.join(root, "test/failure/a_test.rb"), File.join(root, "test/failure/b_test.rb")]
           summary = assert_failed(root, *selection, "--subprocess", "--per-file", "--no-fail-fast")
-          assert_equal 4, summary["passed"]
+          assert_equal 1, summary["passed"]
           report = JSON.parse(File.read(Dir.glob(File.join(root, "reports", "**", "report.json")).fetch(0)))
-          assert_equal 5, report.dig("result", "assertions")
+          assert_equal 1, report.dig("result", "assertions")
         end
       end
     end
@@ -113,6 +114,92 @@ class ExecutionVerdictCliTest < Minitest::Test
     with_package("failure/exit_test.rb" => "warn 'controlled early exit'\nexit 9\n") do |root|
       summary = assert_failed(root, File.join(root, "test/failure/exit_test.rb"), "--subprocess")
       assert_equal 0, summary["total"]
+    end
+  end
+
+  def test_skips_require_platform_specific_permission_but_cannot_replace_execution
+    body = <<~RUBY
+      require "minitest/autorun"
+      class SkipProbe < Minitest::Test
+        def test_skipped
+          skip "fixture runtime unavailable"
+        end
+      end
+    RUBY
+    with_package("failure/skip_test.rb" => body, "first/pass_test.rb" => passing) do |root|
+      _, status, _, report = run_cli(root, "all", "--run-in-single-batch")
+      assert_equal 2, status.exitstatus
+      skipped = report.dig("result", "cases").find { |entry| entry["status"] == "skipped" }
+      assert_equal "fixture runtime unavailable", skipped["reason"]
+      assert_equal "test_skipped", skipped["name"]
+    end
+    [false, true].each do |include_passing|
+      files = {"failure/skip_test.rb" => body}
+      files["first/pass_test.rb"] = passing if include_passing
+      with_package(files) do |root|
+        config = File.join(root, ".ace/test/runner.yml")
+        document = YAML.safe_load_file(config)
+        document["allowed_skips"] = {RUBY_PLATFORM => ["SkipProbe#test_skipped"]}
+        File.write(config, YAML.dump(document))
+        _, status, summary = run_cli(root, "all", "--per-file")
+        assert_equal include_passing ? 0 : 2, status.exitstatus
+        assert_equal 1, summary["skipped"]
+      end
+    end
+  end
+
+  def test_confirmed_fail_fast_records_pending_files_and_exits_one
+    failure = <<~RUBY
+      require "minitest/autorun"
+      class AssertionProbe < Minitest::Test
+        def test_expected_failure
+          assert_equal 1, 2
+        end
+      end
+    RUBY
+    %w[--direct --subprocess].product([[], ["--per-file"], ["--run-in-single-batch"]]).each do |mode, flags|
+      with_package("failure/probe_test.rb" => failure, "last/last_test.rb" => passing("marker")) do |root|
+        output, status, _, report = run_cli(root, "all", mode, "--fail-fast", *flags)
+        assert_equal 1, status.exitstatus, output
+        assert_equal ["test/last/last_test.rb"], report.dig("result", "pending_files")
+        assert_equal 1, report.dig("result", "failed")
+        refute File.exist?(File.join(root, "marker"))
+      end
+    end
+  end
+
+  def test_failed_cleanup_makes_a_confirmed_assertion_incomplete
+    body = <<~RUBY
+      require "minitest/autorun"
+      Ace::TestRunner::Molecules::FixtureEnvironment.prepend(Module.new do
+        def cleanup
+          super
+          raise Errno::EACCES, "controlled cleanup failure"
+        end
+      end)
+      class CleanupProbe < Minitest::Test
+        def test_fails
+          flunk "confirmed failure"
+        end
+      end
+    RUBY
+    with_package("failure/cleanup_test.rb" => body, "last/last_test.rb" => passing("marker")) do |root|
+      output, status, summary, report = run_cli(root, "all", "--direct", "--fail-fast")
+      assert_equal 2, status.exitstatus, output
+      assert_equal 1, summary["failed"]
+      assert_equal ["test/last/last_test.rb"], report.dig("result", "pending_files")
+      assert_match(/controlled cleanup failure/, report.dig("result", "execution_error"))
+      refute File.exist?(File.join(root, "marker"))
+    end
+  end
+
+  def test_observed_case_cannot_override_later_subprocess_failure
+    body = passing + "\nMinitest.after_run { exit 9 }\n"
+    with_package("first/pass_test.rb" => body) do |root|
+      output, status, summary, report = run_cli(root, "all", "--subprocess")
+      assert_equal 2, status.exitstatus, output
+      assert_equal 1, summary["passed"]
+      assert_equal "test_pass", report.dig("result", "cases", 0, "name")
     end
   end
 

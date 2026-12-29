@@ -71,6 +71,7 @@ module Ace
             pass_rate: result.pass_rate,
             duration: result.duration,
             success: result.success?,
+            exit_code: result.exit_code,
             timestamp: Time.now.iso8601
           }
 

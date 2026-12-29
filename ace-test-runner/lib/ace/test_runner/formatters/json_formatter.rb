@@ -54,6 +54,7 @@ module Ace
               duration: result.duration,
               pass_rate: result.pass_rate,
               success: result.success?,
+              exit_code: result.exit_code,
               execution_success: result.execution_success,
               execution_error: result.execution_error
             },

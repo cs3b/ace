@@ -21,7 +21,7 @@ module Ace
         def resolve_target(target)
           return resolve_named_target("fast") if target.nil?
           return resolve_all_files if target == "all"
-          return [target] if File.exist?(target)
+          return [target] if target.end_with?(".rb") && File.file?(target)
 
           # Normalize target to string for consistent lookup
           target_key = target.to_s
@@ -62,7 +62,7 @@ module Ace
               files.each { |file| selected[file] = true }
               files.empty? ? [] : [{name: display_name_for(member_key), files: files}]
             else
-              files = expand_pattern(member).reject { |file| selected.key?(file) }
+              files = expand_pattern(inline_pattern(member_key)).reject { |file| selected.key?(file) }
               files.each { |file| selected[file] = true }
               files.empty? ? [] : [{name: "other", files: files}]
             end
@@ -124,13 +124,23 @@ module Ace
             elsif @patterns.key?(member_key)
               expand_pattern(@patterns[member_key])
             else
-              expand_pattern(member)
+              expand_pattern(inline_pattern(member_key))
             end
           end.uniq
         end
 
+        def inline_pattern(member)
+          return member if member.end_with?(".rb") && (member.include?("/") || member.match?(/[?*\[{]/))
+
+          raise ArgumentError, "Unknown member in test target: #{member}"
+        end
+
         def expand_pattern(pattern)
-          Dir.glob(pattern).select { |f| File.file?(f) }
+          paths = Dir.glob(pattern).select { |f| File.file?(f) }
+          if (unsupported = paths.find { |file| !file.end_with?(".rb") })
+            raise ArgumentError, "Unsupported Ruby test selector: #{unsupported}"
+          end
+          paths
         end
 
         def resolve_all_files

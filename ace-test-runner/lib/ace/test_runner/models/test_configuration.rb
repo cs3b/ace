@@ -9,7 +9,7 @@ module Ace
           :verbose, :filter, :fix_deprecations, :patterns,
           :timeout, :parallel, :color, :per_file, :targets,
           :target, :config_path, :failure_limits, :profile,
-          :execution, :files, :run_in_single_batch, :environment
+          :execution, :files, :run_in_single_batch, :environment, :allowed_skips
 
         def initialize(attributes = {})
           @format = attributes[:format] || "progress"  # Default to per-test progress
@@ -33,6 +33,7 @@ module Ace
           @files = attributes[:files]  # Specific files to test (overrides target/patterns)
           @run_in_single_batch = attributes[:run_in_single_batch] || false
           @environment = attributes[:environment] || {}  # Hermetic fixture environment configuration
+          @allowed_skips = attributes.fetch(:allowed_skips, {}) || {}
         end
 
         def valid_format?

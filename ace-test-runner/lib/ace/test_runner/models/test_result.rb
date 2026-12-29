@@ -7,7 +7,7 @@ module Ace
       class TestResult
         attr_accessor :passed, :failed, :skipped, :errors, :assertions,
           :duration, :start_time, :end_time, :failures_detail,
-          :deprecations, :raw_output, :stderr, :execution_success
+          :deprecations, :raw_output, :stderr, :execution_success, :cases, :pending_files
 
         def initialize(attributes = {})
           @passed = attributes[:passed] || 0
@@ -23,6 +23,8 @@ module Ace
           @raw_output = attributes[:raw_output] || ""
           @stderr = attributes[:stderr] || ""
           @execution_success = attributes.fetch(:execution_success, true) == true
+          @cases = attributes.fetch(:cases, [])
+          @pending_files = attributes.fetch(:pending_files, [])
         end
 
         def total_tests
@@ -31,6 +33,12 @@ module Ace
 
         def success?
           execution_success && failed == 0 && errors == 0
+        end
+
+        def exit_code
+          return 2 unless execution_success
+
+          success? ? 0 : 1
         end
 
         def has_failures?
@@ -77,7 +85,10 @@ module Ace
             duration: duration,
             pass_rate: pass_rate,
             success: success?,
+            exit_code: exit_code,
             execution_success: execution_success,
+            cases: cases,
+            pending_files: pending_files,
             execution_error: execution_error,
             start_time: start_time&.iso8601,
             end_time: end_time&.iso8601,

@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.0
 title: Reject empty or misleading Minitest results
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:24"
 estimate: TBD
@@ -29,11 +29,11 @@ Validate every selector before loading tests. Report the offending argument on i
 
 ## Success criteria
 
-- [ ] A valid file paired with a missing file in either order starts zero tests.
-- [ ] Empty targets, zero executed methods, unexpected skips and missing completion evidence cannot certify success. Reject skips by default. Identify and exercise allowed platform-specific skips alongside executed methods. An all-skipped request still exits 2.
-- [ ] A controlled `--fail-fast` stop after a real assertion failure exits 1 with the remaining groups pending. An unobserved exit or missing required cleanup changes that verdict to 2. Verify both with direct, subprocess, per-file and batch fixtures.
-- [ ] A worker's stale report, forged summary text or successful output followed by a crash cannot override the observed process outcome.
-- [ ] Repeated suite entries retain distinct identities. Saved and unsaved modes reach the same verdict without consulting `latest`.
+- [x] A valid file paired with a missing file in either order starts zero tests.
+- [x] Empty targets, zero executed methods, unexpected skips and missing completion evidence cannot certify success. Reject skips by default. Identify and exercise allowed platform-specific skips alongside executed methods. An all-skipped request still exits 2.
+- [x] A controlled `--fail-fast` stop after a real assertion failure exits 1 with the remaining groups pending. An unobserved exit or missing required cleanup changes that verdict to 2. Verify both with direct, subprocess, per-file and batch fixtures.
+- [x] A worker's stale report, forged summary text or successful output followed by a crash cannot override the observed process outcome.
+- [x] Repeated suite entries retain distinct identities. Saved and unsaved modes reach the same verdict without consulting `latest`.
 
 ## Vertical slice and resolved questions
 

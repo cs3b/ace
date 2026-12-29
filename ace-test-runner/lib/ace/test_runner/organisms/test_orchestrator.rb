@@ -56,7 +56,7 @@ module Ace
           Dir.chdir(@original_dir) if @package_dir && Dir.pwd != @original_dir
 
           # The fixture environment (and its temp root) belongs to this run only
-          @fixture_environment&.cleanup
+          @fixture_environment&.cleanup unless @result
         end
 
         def run_with_package_context
@@ -85,6 +85,7 @@ module Ace
             return handle_no_tests
           end
 
+          selection = Molecules::SelectionResolver.resolve(test_files)
           resolve_and_set_report_dir_context(test_files)
           reserve_execution_report
 
@@ -99,7 +100,7 @@ module Ace
           end
 
           # Execute tests
-          execution_result = execute_tests(test_files)
+          execution_result = execute_tests(test_files, selection)
 
           # Check if execution failed with LoadError (stdout is empty means tests didn't run)
           @parsed_result = if !execution_result[:success] && execution_result[:stdout].to_s.empty? && execution_result[:stderr] && !execution_result[:stderr].empty?
@@ -128,34 +129,10 @@ module Ace
 
           # Build result object
           @result = build_result(@parsed_result, execution_result, start_time)
-          validate_selected_execution
+          cleanup_fixture
+          test_files = execution_result.fetch(:files, test_files)
 
-          # Analyze failures and errors
-          if @result.has_failures?
-            # Collect both failures and errors for analysis
-            all_failures = @parsed_result[:failures] || []
-
-            # Convert errors to failure format if present
-            if @parsed_result[:errors] && @parsed_result[:errors].any?
-              error_failures = @parsed_result[:errors].map do |error|
-                {
-                  type: :error,
-                  test_name: error[:type] || "LoadError",
-                  message: error[:message] || "Unknown error",
-                  location: nil,
-                  full_content: error[:message] || "Unknown error",
-                  files: error[:files]
-                }
-              end
-              all_failures += error_failures
-            end
-
-            analyzed_failures = @failure_analyzer.analyze_all(
-              all_failures,
-              stderr: @result.stderr
-            )
-            @result.failures_detail = analyzed_failures
-          end
+          analyze_failures
 
           # Generate and save report
           report = @report_generator.generate(@result, test_files)
@@ -179,7 +156,7 @@ module Ace
           end
 
           # Return exit code
-          @result.success? ? 0 : 1
+          @result.exit_code
         end
 
         private
@@ -241,6 +218,12 @@ module Ace
 
         def run_sequential_targets(start_time)
           targets = @pattern_resolver.resolve_target_sequential(@configuration.target)
+          if @configuration.filter
+            targets = targets.filter_map do |target|
+              matches = @test_detector.filter_by_pattern(target.fetch(:files), @configuration.filter)
+              target.merge(files: matches) unless matches.empty?
+            end
+          end
 
           if targets.empty?
             return handle_no_tests
@@ -289,32 +272,9 @@ module Ace
 
           # Build result object
           @result = build_result(@parsed_result, execution_result, start_time)
-          validate_selected_execution
+          cleanup_fixture
 
-          # Analyze failures
-          if @result.has_failures?
-            all_failures = @parsed_result[:failures] || []
-
-            if @parsed_result[:errors] && @parsed_result[:errors].any?
-              error_failures = @parsed_result[:errors].map do |error|
-                {
-                  type: :error,
-                  test_name: error[:type] || "LoadError",
-                  message: error[:message] || "Unknown error",
-                  location: nil,
-                  full_content: error[:message] || "Unknown error",
-                  files: error[:files]
-                }
-              end
-              all_failures += error_failures
-            end
-
-            analyzed_failures = @failure_analyzer.analyze_all(
-              all_failures,
-              stderr: @result.stderr
-            )
-            @result.failures_detail = analyzed_failures
-          end
+          analyze_failures
 
           # Generate and save report
           report = @report_generator.generate(@result, all_files)
@@ -341,7 +301,7 @@ module Ace
           end
 
           # Return exit code
-          @result.success? ? 0 : 1
+          @result.exit_code
         end
 
         def should_execute_sequentially?
@@ -376,6 +336,7 @@ module Ace
             verbose: @configuration.verbose,
             per_file: @configuration.per_file,
             profile: @configuration.profile,
+            allowed_skips: @configuration.allowed_skips,
             target_fail_fast: @configuration.execution&.[](:target_fail_fast),
             target_isolation: @configuration.target_isolation
           }
@@ -411,7 +372,8 @@ module Ace
             execution: config_with_options.execution || {},
             files: options[:files],
             run_in_single_batch: options[:run_in_single_batch],
-            environment: config_with_options.environment
+            environment: config_with_options.environment,
+            allowed_skips: config_with_options.allowed_skips
           )
         end
 
@@ -435,40 +397,29 @@ module Ace
 
         def validate_configuration!
           @configuration.validate!
-        rescue ArgumentError => e
-          puts "Configuration error: #{e.message}"
-          exit 1
         end
 
         def find_test_files
           # If specific files are provided (e.g., from command line), use them directly
           if @configuration.files && !@configuration.files.empty?
             files = @configuration.files
+            @pattern_resolver.resolve_target(@configuration.target) if @configuration.target
 
-            # Don't apply filter when files contain line numbers (file:line format)
-            has_line_numbers = files.any? { |f| f.match?(/:\d+$/) }
-
-            # Apply filter only if no line numbers and filter is provided
-            if @configuration.filter && !has_line_numbers
-              files = @test_detector.filter_by_pattern(files, @configuration.filter)
+            if @configuration.filter
+              if files.any? { |file| file.match?(/:\d+$/) }
+                raise Error, "Do not combine --filter with exact file:line selectors"
+              end
+              selected = @test_detector.filter_by_pattern(files, @configuration.filter)
+              if selected.size != files.size
+                raise Error, "Test file does not match --filter: #{(files - selected).first}"
+              end
             end
 
             return files
           end
 
           # Otherwise, use PatternResolver for consistency
-          begin
-            files = if @configuration.target
-              @pattern_resolver.resolve_target(@configuration.target)
-            else
-              # When no target specified, resolve all files
-              @pattern_resolver.resolve_target(nil)
-            end
-          rescue ArgumentError => e
-            puts "Error: #{e.message}"
-            puts "Available targets: #{@pattern_resolver.available_targets.join(", ")}"
-            exit 1
-          end
+          files = @pattern_resolver.resolve_target(@configuration.target)
 
           # If using catch-all pattern, reinitialize formatter without target headers
           if @pattern_resolver.using_catch_all
@@ -488,21 +439,9 @@ module Ace
         end
 
         def handle_no_tests
-          @result = Models::TestResult.new
-          resolve_and_set_report_dir_context([])
-          reserve_execution_report
-          save_reports(@report_generator.generate(@result, [])) if @configuration.save_reports
-          @execution_evidence.publish(@result, files: [], report_dir: @execution_report_dir)
-
-          message = if @configuration.filter
-            "No test files found matching pattern '#{@configuration.filter}'"
-          else
-            "No test files found"
-          end
-
-          puts message
-          puts(@execution_report_dir ? "Details: #{@execution_report_dir}/" : "No saved report")
-          0
+          target = @configuration.target || "fast"
+          detail = @configuration.filter ? " matching #{@configuration.filter.inspect}" : ""
+          raise Error, "No test files found for target #{target.inspect}#{detail}"
         end
 
         def count_total_test_files
@@ -510,8 +449,10 @@ module Ace
           Dir.glob("test/**/*_test.rb").select { |f| File.file?(f) }.size
         end
 
-        def execute_tests(test_files)
+        def execute_tests(test_files, selection)
           options = {
+            selection_plan: selection,
+            allowed_skips: @configuration.allowed_skips,
             fail_fast: @configuration.fail_fast,
             verbose: @configuration.verbose,
             per_file: @configuration.per_file,  # Allow per-file execution if needed for debugging
@@ -538,27 +479,38 @@ module Ace
           end
         end
 
-        def validate_selected_execution
-          return unless @result.success? && @result.total_tests == 0
+        def analyze_failures
+          @result.failures_detail = @failure_analyzer.analyze_all(
+            Molecules::MinitestVerdict.failures(@result.cases), stderr: @result.stderr)
+        end
 
+        def cleanup_fixture
+          @fixture_environment.cleanup
+        rescue SystemCallError => e
           @result.execution_success = false
-          @result.stderr = [@result.stderr, "Selected test files produced no executed tests"].reject(&:empty?).join("\n")
+          @result.stderr = [@result.stderr, "Fixture cleanup failed: #{e.message}"].reject(&:empty?).join("\n")
         end
 
         def build_result(parsed_result, execution_result, start_time)
+          cases = execution_result.fetch(:cases)
+          summary = Molecules::MinitestVerdict.summary(cases)
+          all_skipped = summary.fetch(:skips).positive? && summary.fetch(:runs) == summary.fetch(:skips)
+          stderr = [execution_result[:stderr], ("All selected test cases were skipped" if all_skipped)].compact
           Models::TestResult.new(
-            passed: parsed_result[:summary][:passed],
-            failed: parsed_result[:summary][:failures],
-            errors: parsed_result[:summary][:errors],
-            skipped: parsed_result[:summary][:skips],
-            assertions: parsed_result[:summary][:assertions],
+            passed: summary.fetch(:passed),
+            failed: summary.fetch(:failures),
+            errors: summary.fetch(:errors),
+            skipped: summary.fetch(:skips),
+            assertions: summary.fetch(:assertions),
+            cases: cases,
+            pending_files: execution_result.fetch(:pending_files, []),
             duration: parsed_result[:duration] || execution_result[:duration],
             start_time: start_time,
             end_time: Time.now,
             deprecations: parsed_result[:deprecations],
             raw_output: execution_result[:stdout],
-            stderr: execution_result[:stderr],
-            execution_success: execution_result[:success] == true
+            stderr: stderr.reject(&:empty?).join("\n"),
+            execution_success: !all_skipped && execution_result.fetch(:exit_code) != 2
           )
         end
 

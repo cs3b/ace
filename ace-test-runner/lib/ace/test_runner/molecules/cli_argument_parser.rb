@@ -39,7 +39,15 @@ module Ace
         # @return [Hash] Parsed options with :package_dir, :target, :files keys
         def parse
           require_relative "../atoms/line_number_resolver"
-          @argv.each { |argument| Atoms::LineNumberResolver.parse_file_with_line(argument) }
+          @argv.each do |argument|
+            if argument.empty?
+              raise ArgumentError, "Invalid test argument: #{argument.inspect}"
+            end
+            if argument.match?(/\.(?:[cm]?[jt]sx?)(?::.*)?\z/i)
+              raise ArgumentError, "Unsupported Ruby test selector: #{argument}"
+            end
+            Atoms::LineNumberResolver.parse_file_with_line(argument)
+          end
           parse_first_argument
           parse_remaining_arguments
 
@@ -129,10 +137,10 @@ module Ace
               @test_files << arg
             elsif literal_ruby_file?(arg)
               raise ArgumentError, "File not found: #{arg}"
-            elsif known_target?(arg)
-              @target = arg
-            elsif @target.nil? && !File.exist?(arg)
-              # Unrecognized target - will be handled by PatternResolver
+            elsif @target
+              raise ArgumentError, "Unexpected test argument: #{arg} (target #{@target} already selected)"
+            else
+              # Validate declared custom targets once the package configuration is loaded.
               @target = arg
             end
           end

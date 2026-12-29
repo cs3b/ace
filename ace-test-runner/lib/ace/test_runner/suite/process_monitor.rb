@@ -120,12 +120,18 @@ module Ace
             # Check if process completed
             unless thread.alive?
               elapsed = now - process_info[:start_time]
-              exit_status = thread.value.exitstatus
+              status = thread.value
+              exit_status = status.exitstatus
+              process_info[:terminated_by] = :interrupt if status.termsig == Signal.list.fetch("INT") || exit_status == 130
 
               collect_remaining_output(process_info)
-              results = build_results(process_info, elapsed, exit_status)
               close_streams(process_info)
-              process_info[:fixture_environment]&.cleanup
+              begin
+                process_info[:fixture_environment]&.cleanup
+              rescue SystemCallError => e
+                process_info[:cleanup_error] = "Fixture cleanup failed: #{e.message}"
+              end
+              results = build_results(process_info, elapsed, exit_status)
 
               # Final callback
               if callback
@@ -137,6 +143,7 @@ module Ace
                   completed: true,
                   success: success_status,
                   exit_code: exit_status,
+                  verdict: results.fetch(:exit_code),
                   elapsed: elapsed,
                   timed_out: process_info[:timeout_triggered],
                   interrupted: process_info[:terminated_by] == :interrupt,
@@ -329,8 +336,8 @@ module Ace
           snapshot = begin
             process_info[:evidence].read(pid: process_info[:pid], save_reports: process_info[:save_reports])
           rescue Ace::TestRunner::Error => e
-            {total: 0, passed: 0, failed: 0, errors: 1, skipped: 0, assertions: 0,
-             duration: elapsed, success: false, error: e.message}
+            {total: 0, passed: 0, failed: 0, errors: 0, skipped: 0, assertions: 0,
+             duration: elapsed, success: false, exit_code: 2, error: e.message}
           end
           results = snapshot.merge(tests: snapshot[:total], failures: snapshot[:failed],
             execution_id: process_info[:evidence].identity, completion_path: process_info[:evidence].path)
@@ -338,11 +345,16 @@ module Ace
             "Timed out after #{process_info[:timeout]} seconds"
           elsif process_info[:terminated_by] == :interrupt
             "Interrupted before completion"
-          elsif exit_status != 0
+          elsif process_info[:cleanup_error]
+            process_info[:cleanup_error]
+          elsif snapshot[:completed] && exit_status != results[:exit_code]
+            failure_message_for(process_info, exit_status)
+          elsif exit_status == 2 && !snapshot[:completed] && !process_info[:stderr_output].to_s.strip.empty?
             failure_message_for(process_info, exit_status)
           end
           if reason
             results[:success] = false
+            results[:exit_code] = process_info[:terminated_by] == :interrupt ? 130 : 2
             results[:error] = reason
           end
           results.freeze

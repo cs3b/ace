@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x
 title: ACE Test across Ruby and JavaScript
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:09"
 estimate: TBD

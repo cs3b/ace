@@ -125,10 +125,6 @@ module Ace
               options[key] = options[key].to_i if options[key]
             end
 
-            if options[:target] && args.none? { |arg| !arg.start_with?("-") && !File.exist?(arg) }
-              args = [options[:target]] + args
-            end
-
             # Build test options with defaults
             test_options = build_test_options(options)
 
@@ -141,11 +137,20 @@ module Ace
 
             # Parse CLI arguments using CliArgumentParser
             begin
+              if (unknown = args.find { |argument| argument.start_with?("-") })
+                raise ArgumentError, "Unknown test option: #{unknown}"
+              end
               arg_parser = Molecules::CliArgumentParser.new(args)
               parsed_args = arg_parser.parse
+              if options[:target]
+                if parsed_args[:target] && parsed_args[:target] != options[:target]
+                  raise ArgumentError, "Conflicting test targets: #{parsed_args[:target]} and #{options[:target]}"
+                end
+                parsed_args[:target] = options[:target]
+              end
               test_options.merge!(parsed_args)
             rescue ArgumentError => e
-              raise Ace::Support::Cli::Error.new(e.message)
+              raise Ace::Support::Cli::Error.new(e.message, exit_code: 2)
             end
 
             # Label the execution mode: package tests are always deterministic
@@ -155,12 +160,12 @@ module Ace
 
             # Run tests with special exit! handling for Minitest compatibility
             run_tests_with_exit_handling(test_options)
-          rescue Ace::TestRunner::Error => e
-            raise Ace::Support::Cli::Error.new(e.message)
+          rescue Ace::TestRunner::Error, ArgumentError => e
+            raise Ace::Support::Cli::Error.new(e.message, exit_code: 2)
           rescue Interrupt
             raise Ace::Support::Cli::Error.new("Test execution interrupted", exit_code: 130)
           rescue => e
-            raise Ace::Support::Cli::Error.new("Unexpected error: #{e.message}")
+            raise Ace::Support::Cli::Error.new("Unexpected error: #{e.message}", exit_code: 2)
           end
 
           private
