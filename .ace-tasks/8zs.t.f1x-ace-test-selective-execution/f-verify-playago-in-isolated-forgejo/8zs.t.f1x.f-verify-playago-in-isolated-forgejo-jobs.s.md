@@ -84,3 +84,11 @@ the sealed independent case inventory and the provisioned operator runner.
 A local image based on the existing pilot passed all tool probes through
 Chromium. Its container policy refused the Bubblewrap network namespace
 before the pilot could stage source.
+
+The local pilot branch was rebased onto `d73d2ca7c`. It retains the
+upstream Bubblewrap binding for `/dev/null` and the existing Traveler
+smoke fix. The 13 pilot tests passed after the rebase, and
+`scripts/verification/pinned.py` matches the new baseline byte for byte.
+Commit `4af10c264` carries the shared skip policy. A network-disabled
+Linux Node 24 fixture verified that the launcher allows the macOS-only
+case to be skipped and requires the Linux case when it is selected.

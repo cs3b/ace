@@ -31,7 +31,7 @@ Run `mise exec -- bundle exec ace-test` for global Fast. Append `@playago/admin 
 
 - [x] Wire the installed candidate into PlayaGo’s project configuration. After parity replace `test/javascript` adapters and their `.ace/test-runner/config.yml` bindings. Retire the `next` adapter only once `--affected --plan` also preserves its next action, queue and audit diagnostics. Record the consumer change, locked version and tested fallback.
 - [x] The locked runner on Node 24 identifies actual Vitest cases, including dataseed. Compare exact identities against the current native inventory. Historical Admin counts were 301 Node, 538 frontend and 59 integration. Print had 139 integrations and zero Fast cases.
-- [ ] A filtered behavioral pass never satisfies global V8 coverage. Ordinary SQL skips never count as database passes. Real SQL runs retain cluster isolation and cleanup.
+- [x] A filtered behavioral pass never satisfies global V8 coverage. Ordinary SQL skips never count as database passes. Real SQL runs retain cluster isolation and cleanup.
 - [x] Diagnostic case selection remains distinct from independent reuse. Respect shared hooks, clean-checkout requirements and original execution owners. Re-evaluate outside-package inputs before reuse. Prove that a shared edit requiring a manual refresh with native `--modules` cannot silently reuse stale results through ACE. Preserve the queue and audit holds.
 - [x] Use at least 20 comparable observations for each of the two cheap local scenarios. Compare p95 with proposed targets of 60 seconds global and 10 seconds for a small warm edit. Report misses and preserve every full-suite obligation.
 
@@ -119,3 +119,19 @@ command passed all five cases in the scoped Admin file. When live
 PlayaGo main advanced to `d73d2ca7c`, ACE recorded the two distinct
 baselines, the live queue and the full-required hold in its unavailable
 diagnostic without starting work.
+
+The local branch was rebased onto `d73d2ca7c`. On the new base,
+`5dc58f63` reuses the inventory's clean Python search path and accounts
+for the two platform-specific sandbox checks. The installed macOS run
+`0764448e` passed 24 cases, including the macOS guard, and skipped the
+Linux-only case. All 363 ordinary SQL skip identities were retained.
+The affected plan `8e66051f` confirmed matching bases and the audit
+hold. It reported the missing current registration witness and the
+active audit in the queue.
+
+The focused Admin run `f4110034` passed three cases from
+`place-editor-media.test.tsx`. The native V8 inspector returned the
+same pending result before and after the run. The ordinary
+`event-inventory.postgres.test.ts` run `45472970` skipped its one case
+and exited 2 with no passing cases. A separate PostgreSQL 16 run of the
+same file passed its one case and recorded disposable cluster cleanup.
