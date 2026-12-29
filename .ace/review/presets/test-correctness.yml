@@ -1,0 +1,28 @@
+description: ACE Test correctness and project decisions
+instructions:
+  base: prompt://base/system
+  bundle:
+    sections:
+      format:
+        title: Format Guidelines
+        files:
+          - prompt://format/detailed
+      correctness_focus:
+        title: Correctness Review Focus
+        files:
+          - prompt://focus/phase/correctness
+      communication:
+        title: Communication Style
+        files:
+          - prompt://guidelines/tone
+          - prompt://guidelines/icons
+      project_context:
+        title: Project structure, architecture and decisions
+        presets:
+          - project-base
+        files:
+          - docs/decisions.md
+          - AGENTS.md
+bundle: project-base
+models:
+  - role:review-default

@@ -1,6 +1,6 @@
 {
   "presets": [
-    "code-valid"
+    "test-correctness"
   ],
   "description": "ACE Test JavaScript engines, case identity, native reports and selective replay",
   "file_patterns": {

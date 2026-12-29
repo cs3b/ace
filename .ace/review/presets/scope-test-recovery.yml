@@ -1,6 +1,6 @@
 {
   "presets": [
-    "code-valid"
+    "test-correctness"
   ],
   "description": "ACE Test suite dispatch, installed workers, affected inputs, protected checkpoints and resume",
   "file_patterns": {

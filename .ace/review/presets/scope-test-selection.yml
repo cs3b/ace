@@ -1,6 +1,6 @@
 {
   "presets": [
-    "code-valid"
+    "test-correctness"
   ],
   "description": "ACE Test selection, Minitest execution, verdicts and failure replay",
   "file_patterns": {

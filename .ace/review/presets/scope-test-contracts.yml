@@ -1,6 +1,6 @@
 {
   "presets": [
-    "code-valid"
+    "test-correctness"
   ],
   "description": "ACE Test task contracts, command documentation, packaging and repository integration",
   "file_patterns": {
