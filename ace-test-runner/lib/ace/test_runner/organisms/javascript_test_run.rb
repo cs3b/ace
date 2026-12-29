@@ -90,8 +90,10 @@ module Ace
 
         def execute(policy, timeout, fail_fast, preflight: false)
           fixture = Molecules::FixtureEnvironment.new(policy: policy, parent_env: ENV.to_h).build
+          artifacts = File.join(fixture.root, "browser-artifacts")
           outcome = Molecules::JavaScriptWorker.new(@scope, @repository, fixture, timeout: timeout, fail_fast: fail_fast)
-            .run(preflight: preflight)
+            .run(preflight: preflight, artifacts: artifacts)
+          outcome[:artifacts] = artifacts if File.directory?(artifacts)
           yield outcome if block_given?
           outcome
         rescue EnvironmentSetupError => e
@@ -104,6 +106,7 @@ module Ace
         end
 
         def save_logs(outcome, folder)
+          save_artifacts(outcome[:artifacts], folder) if outcome[:artifacts]
           {stdout: "raw_output.txt", stderr: "raw_stderr.txt"}.each do |stream, file|
             sources = Array(outcome[stream]).select { |source| File.file?(source) }
             next if sources.empty?
@@ -111,6 +114,18 @@ module Ace
             File.open(File.join(folder, file), "wb") do |destination|
               sources.each { |source| IO.copy_stream(source, destination) }
             end
+          end
+        end
+
+        def save_artifacts(source, folder)
+          source = File.realpath(source)
+          Dir.glob("**/*", base: source).each do |path|
+            file = File.join(source, path)
+            next unless File.file?(file) && File.realpath(file) == file
+
+            destination = File.join(folder, "artifacts", path)
+            FileUtils.mkdir_p(File.dirname(destination))
+            FileUtils.copy_file(file, destination)
           end
         end
 
@@ -128,8 +143,12 @@ module Ace
           incomplete.each do |group|
             next unless group[:kind] == "setup" || group[:kind] == "execution"
 
-            group[:reproduction] = ["ace-test", "--package", @scope.entry.fetch("name"), @scope.target]
-            group[:reproduction].concat(group.fetch(:files)) if group.fetch(:files).one?
+            if group[:engine] == "playwright"
+              group[:reproduction] = group[:explicit_scope]
+            else
+              group[:reproduction] = ["ace-test", "--package", @scope.entry.fetch("name"), @scope.target]
+              group[:reproduction].concat(group.fetch(:files)) if group.fetch(:files).one?
+            end
           end
           finished = Time.now
           Models::TestResult.new(passed: counts.fetch("passed", 0), failed: counts.fetch("failed", 0),

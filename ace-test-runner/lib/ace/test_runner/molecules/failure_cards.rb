@@ -61,13 +61,15 @@ module Ace
 
         def native_case_entry(case_data)
           identity = case_data.slice(:engine, :package, :project, :environment, :file, :line, :column, :suite_path,
-            :name, :parameter_row, :occurrence, :engine_id)
+            :name, :parameter_row, :occurrence, :engine_id, :browser, :variant)
           location = identity.values_at(:file, :line).compact.join(":")
           title = [case_label(identity), location].join(" at ")
+          explicit_scope = case_data.fetch(:explicit_scope) if case_data[:engine] == "playwright"
+          explicit_scope ||= ["ace-test", "--package", @evidence.package, @target, identity.fetch(:file)] unless case_data[:engine] == "playwright"
           {kind: "case", title: tidy(title), diagnostic: tidy(case_data[:message]), cases: [identity],
            location: location, blocked_count: 0,
-           repeatable_native: case_data[:independently_selectable],
-           reproduction: ["ace-test", "--package", @evidence.package, @target, identity.fetch(:file)]}
+           repeatable_native: case_data[:independently_selectable], attachments: Array(case_data[:attempts]).flat_map { |attempt| attempt.fetch(:attachments) },
+           reproduction: explicit_scope}
         end
 
         def incomplete_entries(result)
@@ -134,6 +136,12 @@ module Ace
             lines.concat(["", "Focused diagnostic:", "", "    #{Shellwords.join(entry.fetch(:reproduction))}"])
           else
             lines.concat(["", "Inspect the group before requesting another run."])
+          end
+          Array(entry[:attachments]).each do |attachment|
+            path = attachment.fetch(:path)
+            next unless path.match?(%r{\Aartifacts/[\w./-]+\z}) && path.split("/").none? { |part| part == ".." }
+
+            lines << "- [#{markdown_text(attachment.fetch(:name))}](../#{path})"
           end
           lines.concat(["", "[Private report](../report.json) · [Private output](../raw_output.txt)", ""])
           File.open(File.join(@directory, entry.fetch(:path)), "wx") { |file| file.write(lines.join("\n")) }

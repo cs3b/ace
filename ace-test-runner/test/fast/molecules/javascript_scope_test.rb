@@ -72,6 +72,30 @@ class JavaScriptScopeTest < Minitest::Test
     end
   end
 
+  def test_a_browser_module_narrows_project_before_resolving_a_line
+    with_workspace do |root|
+      config = File.join(root, ".ace/test-runner/config.yml")
+      data = YAML.safe_load_file(config, aliases: true)
+      editor = data.fetch("javascript").fetch("packages").fetch("@demo/editor")
+      editor.fetch("targets")["e2e"] = %w[chromium webkit].map do |browser|
+        {"engine" => "playwright", "project" => browser, "browser" => browser, "config" => "vitest.config.mjs",
+         "files" => ["tests/ui.test.ts"], "case_selection" => true}
+      end
+      editor.fetch("modules")["checkout-webkit"] = {"projects" => ["webkit"]}
+      File.write(config, YAML.dump(data))
+
+      repository = Ace::TestRunner::Molecules::RepositoryScope.new(root)
+      package = repository.javascript.find(repository.resolver.resolve("@demo/editor"))
+      options = {target: "e2e", files: ["tests/ui.test.ts:1"]}
+      scope = Ace::TestRunner::Molecules::JavaScriptScope.new(repository, package, options)
+      assert_match(/Line selector belongs to 2 projects/,
+        assert_raises(Ace::TestRunner::Error) { scope.select! }.message)
+
+      chosen = Ace::TestRunner::Molecules::JavaScriptScope.new(repository, package, options.merge(module: "checkout-webkit"))
+      assert_equal ["webkit"], chosen.select!.map { |group| group.fetch(:browser) }
+    end
+  end
+
   private
 
   def with_workspace

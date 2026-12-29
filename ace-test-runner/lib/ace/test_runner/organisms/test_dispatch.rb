@@ -33,6 +33,9 @@ module Ace
           if @options[:target] == "full"
             raise Error, "Target full requires the protected project controller"
           end
+          if %w[system all-with-e2e].include?(@options[:target])
+            raise Error, "Unsupported target: #{@options[:target]}. Use an explicit project test target."
+          end
           return resume_run if @options[:resume]
           return check_affected if @options[:affected]
           if @options[:failed]

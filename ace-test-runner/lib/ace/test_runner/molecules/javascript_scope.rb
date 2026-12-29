@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "pathname"
+require "shellwords"
 require_relative "../atoms/line_number_resolver"
 
 module Ace
@@ -54,8 +55,14 @@ module Ace
           selected = selectors
           files = selected.map { |selector| selector.fetch(:file) }.uniq
           native = @options[:native_cases]
-          by_module = module_files
+          module_scope = selected_module
           all_groups = declarations.map { |declaration| resolve_group(declaration) }
+          if module_scope[:projects]
+            unknown_projects = module_scope[:projects] - all_groups.map { |group| group.fetch(:project) }
+            raise Error, "Unknown JavaScript project #{unknown_projects.first.inspect} in module #{@options[:module]}" if unknown_projects.any?
+
+            all_groups.select! { |group| module_scope[:projects].include?(group.fetch(:project)) }
+          end
           claims = all_groups.flat_map do |group|
             group.fetch(:files).map { |file| group.values_at(:engine, :project) + [file] }
           end
@@ -66,7 +73,7 @@ module Ace
 
           @groups = all_groups.filter_map do |group|
             original = group.fetch(:files)
-            admitted = by_module ? original & by_module : original
+            admitted = module_scope[:files] ? original & module_scope[:files] : original
             admitted &= files if files.any?
             if native
               cases = native.select do |item|
@@ -80,7 +87,10 @@ module Ace
             lines = selected.select { |selector| selector[:line] && admitted.include?(selector.fetch(:file)) }
             if (lines.any? || cases&.any?) && !group[:case_selection]
               sample = admitted.first
-              raise Error, "Selection is indivisible in #{group.fetch(:project).inspect}. Run ace-test --package #{entry.fetch('name')} #{target} #{sample} explicitly."
+              fallback = group[:explicit_scope]
+              fallback ||= ["ace-test", "--package", entry.fetch("name"), target, sample] unless group[:engine] == "playwright"
+              suggestion = fallback ? "Run #{Shellwords.join(fallback)} explicitly." : "Declare a module for this browser project."
+              raise Error, "Selection is indivisible in #{group.fetch(:project).inspect}. #{suggestion}"
             end
 
             count = group[:expected_cases] if original == admitted && lines.empty? && !cases
@@ -113,13 +123,15 @@ module Ace
             File.file?(path) && File.executable?(path)
           end
           raise Error, "Missing Node runtime for #{entry.fetch('name')}. Select the project's pinned toolchain." unless node
-          return unless groups.any? { |group| group.fetch(:engine) == "vitest" }
+          {"vitest" => ["vitest", "Vitest"], "playwright" => ["@playwright/test", "Playwright"]}.each do |engine, (dependency, label)|
+            next unless groups.any? { |group| group.fetch(:engine) == engine }
 
-          manifest = Pathname.new(root).ascend.take_while do |path|
-            path.to_s == @repository.root || path.to_s.start_with?(@repository.root + File::SEPARATOR)
-          end.map { |path| path.join("node_modules/vitest/package.json") }.find(&:file?)
-          unless manifest && manifest.realpath.to_s.start_with?(@repository.root + File::SEPARATOR)
-            raise Error, "Missing local Vitest for #{entry.fetch('name')}. Install the project's locked dependencies."
+            manifest = Pathname.new(root).ascend.take_while do |path|
+              path.to_s == @repository.root || path.to_s.start_with?(@repository.root + File::SEPARATOR)
+            end.map { |path| path.join("node_modules", dependency, "package.json") }.find(&:file?)
+            unless manifest && manifest.realpath.to_s.start_with?(@repository.root + File::SEPARATOR)
+              raise Error, "Missing local #{label} for #{entry.fetch('name')}. Install the project's locked dependencies."
+            end
           end
         end
 
@@ -141,10 +153,15 @@ module Ace
         end
 
         def resolve_group(group)
-          case group.is_a?(Hash) && group[:engine]
+          engine = group.is_a?(Hash) && group[:engine]
+          if (target == "e2e") != (engine == "playwright")
+            raise Error, "Playwright requires the explicit e2e target and a declared browser project"
+          end
+          case engine
           when "vitest" then resolve_vitest(group)
           when "node" then resolve_node(group)
           when "script" then resolve_script(group)
+          when "playwright" then resolve_playwright(group)
           else
             raise Error, "Declare a supported JavaScript engine in #{entry.fetch('name')} / #{target}"
           end
@@ -167,6 +184,28 @@ module Ace
           end
           test_policy(group).merge(engine: "node", project: project, environment: "node",
             files: expand_patterns(group[:files]))
+        end
+
+        def resolve_playwright(group)
+          project = group[:project]
+          browser = group[:browser]
+          prerequisites = group.fetch(:prerequisites, [])
+          unless project.is_a?(String) && project.match?(/\A[\w.-]+\z/) && %w[chromium webkit firefox].include?(browser) &&
+              prerequisites.is_a?(Array) && prerequisites.uniq == prerequisites &&
+              prerequisites.all? { |name| name.is_a?(String) && name != project && name.match?(/\A[\w.-]+\z/) }
+            raise Error, "Declare an exact Playwright project, browser and prerequisite names for e2e"
+          end
+          test_policy(group).merge(engine: "playwright", project: project, environment: browser, browser: browser,
+            config: owned_file(group[:config]), files: expand_patterns(group[:files]), prerequisites: prerequisites,
+            explicit_scope: browser_command(project))
+        end
+
+        def browser_command(project)
+          command = ["ace-test", "--package", entry.fetch("name"), "e2e"]
+          name, = modules.find { |_name, declaration| declaration.is_a?(Hash) && declaration[:projects] == [project] }
+          return command + ["--module", name.to_s] if name
+
+          command if targets.fetch(:e2e).one?
         end
 
         def resolve_script(group)
@@ -205,11 +244,20 @@ module Ace
           selected
         end
 
-        def module_files
+        def selected_module
           name = @options[:module]
-          return unless name
+          return {} unless name
 
-          expand_patterns(modules.fetch(name.to_sym) { raise Error, "Unknown JavaScript module #{name.inspect}. Use --list." })
+          declaration = modules.fetch(name.to_sym) { raise Error, "Unknown JavaScript module #{name.inspect}. Use --list." }
+          return {files: expand_patterns(declaration)} if declaration.is_a?(Array)
+
+          projects = declaration[:projects] if declaration.is_a?(Hash)
+          unless projects.is_a?(Array) && projects.any? && projects.all? { |project| project.is_a?(String) && !project.empty? }
+            raise Error, "Module #{name.inspect} requires an exact project list"
+          end
+          module_scope = {projects: projects}
+          module_scope[:files] = expand_patterns(declaration[:files]) if declaration[:files]
+          module_scope
         end
 
         def expand_patterns(patterns)

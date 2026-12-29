@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.9
 title: Select Playwright cases by browser project
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:35"
 estimate: TBD
@@ -31,11 +31,11 @@ The fixture maps `checkout-chromium` and `checkout-webkit` to separate browser p
 
 ## Success criteria
 
-- [ ] Keep `system` and `all-with-e2e` unsupported. Exercise the same selector against a Ruby-only package, a mixed root and a declared Playwright project. Neither `all` nor an implicit target selects browser tests.
-- [ ] Fast, list and plan start no browser resources. A bare browser path, unknown project or ambiguous location yields no execution.
-- [ ] Identical file and title across browsers produce distinct identities. Only the requested case and declared prerequisites run. Report prerequisite outcomes separately.
-- [ ] A deliberate assertion failure returns 1 on the first attempt with zero automatic local retries. A successful focused rerun preserves the earlier failure and leaves other browser obligations open.
-- [ ] Serial groups and shared state that prevent independent replay produce an explicit safe group suggestion. A missing required case, failed setup, lost worker, unexpected skip or failed cleanup cannot qualify a run.
+- [x] Keep `system` and `all-with-e2e` unsupported. Exercise the same selector against a Ruby-only package, a mixed root and a declared Playwright project. Neither `all` nor an implicit target selects browser tests.
+- [x] Fast, list and plan start no browser resources. A bare browser path, unknown project or ambiguous location yields no execution.
+- [x] Identical file and title across browsers produce distinct identities. Only the requested case and declared prerequisites run. Report prerequisite outcomes separately.
+- [x] A deliberate assertion failure returns 1 on the first attempt with zero automatic local retries. A successful focused rerun preserves the earlier failure and leaves other browser obligations open.
+- [x] Serial groups and shared state that prevent independent replay produce an explicit safe group suggestion. A missing required case, failed setup, lost worker, unexpected skip or failed cleanup cannot qualify a run.
 
 ## Vertical slice and resolved questions
 
@@ -46,6 +46,13 @@ Large subtask. Builds on `8zs.t.f1x.7`. Browser projects remain distinct from AC
 - Unit · Check identity collisions, dependency and retry accounting.
 - Real CLI · Use an isolated local page and two preinstalled browser projects. Exercise `mise exec -- bundle exec ace-test e2e --module checkout-chromium e2e/cart.spec.ts:24` and inspect actual start markers, failure cards and cleanup.
 - Failure · Break teardown and verify exit 2 with the affected group unresolved.
+
+## Verification recorded
+
+- Package Fast passed 216 cases, including project narrowing for a shared file. Plain Fast, list and plan produced no browser markers. A bare browser path, a line shared by two projects, system and all-with-e2e all refused. An explicit Ruby e2e file retained the ace-test-e2e diagnostic.
+- On installed Playwright 1.62.1, Chromium and WebKit selected the same checkout declaration independently and returned distinct native IDs. The deliberate Chromium failure recorded one zero-retry attempt, its trace and screenshot. An explicit E2E rerun passed only that case after repair. Withdrawing the E2E target or making the case serial refused.
+- A project setup case ran once and was recorded separately from the browser count. Its deliberate failure blocked the browser test. A global teardown exception returned 2 after one observed pass.
+- A native skip and a killed Playwright worker both remained incomplete. The worker's synthetic exit record is preserved in the attempt.
 
 ## Scope and references
 

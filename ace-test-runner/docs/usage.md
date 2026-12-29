@@ -284,6 +284,35 @@ Node results preserve nested suite names, skips, todos and cancellations. Parent
 
 An `engine: script` operation runs the declared local JavaScript file with the selected Node executable and configured arguments. Exit 0 records a passed operation. Exit 1 records a failed check. Missing or interrupted execution returns 2. Operation output goes to the private log and contributes zero test cases. Rerun a script by requesting the declared target again.
 
+### Playwright browser projects
+
+Declare browser test groups under the explicit `e2e` target. Use an exact Playwright project name and list any required Playwright dependency or teardown projects. Name a module for each browser project when the same spec belongs to several browsers.
+
+```yaml
+targets:
+  e2e:
+    - engine: playwright
+      project: checkout-chromium
+      browser: chromium
+      config: playwright.config.ts
+      files: [e2e/cart.spec.ts]
+      prerequisites: [checkout-setup]
+      case_selection: true
+modules:
+  checkout-chromium:
+    projects: [checkout-chromium]
+```
+
+```sh
+mise exec -- bundle exec ace-test e2e --module checkout-chromium --plan
+mise exec -- bundle exec ace-test e2e --module checkout-chromium e2e/cart.spec.ts:24
+mise exec -- bundle exec ace-test e2e --failed "$RUN" --issue F01
+```
+
+The plan reads declared groups and prerequisites without starting a browser or project server. Execution uses the repository's installed Playwright and its existing browser installation. Set `PLAYWRIGHT_BROWSERS_PATH` through the fixture environment if the installation is outside the fixture home. Local runs use one worker and zero retries.
+
+Playwright case reports retain the browser, project and actual attempts. Declared prerequisites are recorded separately. Available traces and screenshots are linked in the private report. A serial group requires the whole project scope. Ruby scenario files continue to use `ace-test-e2e`.
+
 ## Execution verdicts
 
 The command and suite use the same exit codes. A completed passing selection returns `0`. A confirmed

@@ -9,7 +9,7 @@ module Ace
       # Starts one local Node supervisor and keeps both streams on disk.
       class JavaScriptWorker
         COMPLETION_VERSION = 1
-        ADAPTERS = {"vitest" => "vitest", "node" => "node", "script" => "node"}.freeze
+        ADAPTERS = {"vitest" => "vitest", "node" => "node", "script" => "node", "playwright" => "playwright"}.freeze
 
         def initialize(scope, repository, fixture, timeout:, fail_fast:)
           @scope = scope
@@ -19,7 +19,7 @@ module Ace
           @fail_fast = fail_fast
         end
 
-        def run(preflight: false)
+        def run(preflight: false, artifacts: nil)
           batches = @scope.groups.chunk_while { |left, right| adapter(left) == adapter(right) }.to_a
           if !preflight && batches.size > 1 && @scope.groups.any? { |group| group[:native_cases] || group[:lines] }
             outcome = run(preflight: true)
@@ -27,7 +27,7 @@ module Ace
           end
           observations = []
           batches.each_with_index do |groups, index|
-            outcome = observe(groups, preflight: preflight, index: index)
+            outcome = observe(groups, preflight: preflight, index: index, artifacts: artifacts)
             observations << outcome
             if outcome[:refusal] || [2, 130].include?(outcome[:exit_code]) || (@fail_fast && outcome[:exit_code] == 1)
               outcome[:pending_files] = Array(outcome[:pending_files]) + batches.drop(index + 1).flatten.flat_map { |group| group.fetch(:files) }
@@ -43,12 +43,12 @@ module Ace
           ADAPTERS.fetch(group.fetch(:engine))
         end
 
-        def observe(groups, preflight:, index:)
+        def observe(groups, preflight:, index:, artifacts:)
           phase = preflight ? "prepare" : "execute"
           scratch = File.join(@fixture.root, "#{phase}-#{index}")
           Dir.mkdir(scratch, 0o700)
           request = {root: @scope.root, repository: @repository.root, package: @scope.entry.fetch("name"),
-                     scratch: scratch, groups: groups, fail_fast: @fail_fast, preflight: preflight}
+                     scratch: scratch, groups: groups, fail_fast: @fail_fast, preflight: preflight, artifacts: artifacts}
           request_path = File.join(scratch, "request.json")
           completion_path = File.join(scratch, "result.json")
           File.write(request_path, JSON.generate(request), mode: "wx", perm: 0o600)

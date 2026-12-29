@@ -2,6 +2,7 @@
 
 require_relative "saved_run"
 require_relative "../atoms/line_number_resolver"
+require "shellwords"
 
 module Ace
   module TestRunner
@@ -102,11 +103,14 @@ module Ace
           counts = original.map { |item| item.values_at(*key) }.tally
           failed.each do |item|
             file = item["file"]
-            unless %w[vitest node].include?(item["engine"]) && file.is_a?(String) && file.start_with?(path + File::SEPARATOR)
+            unless %w[vitest node playwright].include?(item["engine"]) && file.is_a?(String) && file.start_with?(path + File::SEPARATOR)
               raise Error, "Invalid native case identity in saved run #{source.identity}"
             end
             unless item["independently_selectable"] && counts.fetch(item.values_at(*key)) == 1
-              raise Error, "Saved case has no unique independent identity. Run ace-test --package #{item['package']} #{target} #{file} explicitly."
+              fallback = item["explicit_scope"]
+              fallback ||= ["ace-test", "--package", item["package"], target, file] unless item["engine"] == "playwright"
+              action = fallback ? "Run #{Shellwords.join(fallback)} explicitly." : "Select the original browser project with its module."
+              raise Error, "Saved case has no unique independent identity. #{action}"
             end
           end
         end
