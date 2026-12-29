@@ -179,3 +179,11 @@ GitHub main now contains the combined result of PR #333 as
 archive tracked in that tree matches the pinned SHA-256. At verification
 time, Forgejo main still pointed to `1dbd6dd5`. The joint pilot remains
 with the Forgejo workstream and needs the synchronized approved source.
+
+A later read of both remote refs confirmed synchronized main at
+`b3ead9df9829f958dd9140279c2008fa49cbb320`. The combined release-check ledger and original
+Vitest phase logs confirm 4,727 passes across 412 files on the same
+tree. Playwright passed 381 cases across two shards, with one expected
+skip and no failed or flaky cases. The native CLI baseline was reused.
+This is the Mac reference. The operator's Linux job must supply its own
+execution and case evidence.
