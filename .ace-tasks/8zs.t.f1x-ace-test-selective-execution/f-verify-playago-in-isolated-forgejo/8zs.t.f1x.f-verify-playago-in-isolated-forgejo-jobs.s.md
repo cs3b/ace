@@ -81,3 +81,6 @@ and the lockfile remained byte-identical.
 The project worker image and full same-revision Mac and Forgejo comparison
 still need qualification. They require a synchronized published revision,
 the sealed independent case inventory and the provisioned operator runner.
+A local image based on the existing pilot passed all tool probes through
+Chromium. Its container policy refused the Bubblewrap network namespace
+before the pilot could stage source.

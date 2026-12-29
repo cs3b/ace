@@ -71,3 +71,6 @@ passing evidence. The runbook's operator setup still needs a synchronized
 source, an approved Linux runner and independently observed artifacts.
 The installed generic Linux exercise from slice b is distinct from this
 project's qualification. No project workflow or job has been registered.
+
+Consumer commit `03fe7d52` now locks `0.29.0.pre.f1x10`. The installed
+Full plan and all four controller adapter cases passed locally on that pin.
