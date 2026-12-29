@@ -146,3 +146,19 @@ rejects an unrelated build in place of Admin, a scoped check in place
 of the full check, and a smoke from a different context. The focused
 installed Node run `b772cb0c` passed 6/6 and all 15 Python pilot tests
 passed. Qualification with the actual Linux manifest remains open.
+
+The local operator handoff for `e687487c` includes
+`playago-ace-f1x10-frozen-gems.tar.gz`. It contains the byte-identical
+Gemfile and lock, the 64 locked Ruby archives, Bundler 2.7.2 and a
+checksum manifest. The archive excludes the older candidate used as
+a decoy during the Linux pinning test. Its SHA-256 is
+`ddd561a7225528b3543d9ecbe06607bfc18c5cf76a23b8ccc5bddbe0a6749135`.
+
+The pilot branch at `2fe33f21` carries the two latest local-adoption
+commits for queue guidance and the affected-plan instructions. The
+four changed files match the adoption branch. Its frozen lock,
+protected application bridge and shared Mac invocation match
+`e687487c`. Installed Node run `36a928ff` passed the 21 combined
+planner and application cases. Full plan `77c70ffb` lists one protected
+application operation, all four case phases and the controller's
+separate browser and reference obligations.
