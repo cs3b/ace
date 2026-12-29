@@ -74,3 +74,12 @@ project's qualification. No project workflow or job has been registered.
 
 Consumer commit `03fe7d52` now locks `0.29.0.pre.f1x10`. The installed
 Full plan and all four controller adapter cases passed locally on that pin.
+
+The exact consumer Gemfile and frozen lock from that commit installed
+offline on Ubuntu arm64 under UID 1001. The proof used the 70 locked
+archives, Ruby 3.4.8, Bundler 2.7.2 and Node 22.22.3. The installed runner
+passed one native `node:test` case in a disposable fixture. The lock remained
+byte-identical with SHA-256
+`7956336373d4afb92a6faad8ec51a55bbce18ba3abc71941c356fdd1b166da15`.
+The fixture contained no Nervus source or credentials. Project scope and
+controller observations still require the admitted Forgejo job.
