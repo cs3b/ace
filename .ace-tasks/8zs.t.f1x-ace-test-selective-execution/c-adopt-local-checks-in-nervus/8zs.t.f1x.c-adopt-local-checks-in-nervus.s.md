@@ -84,3 +84,6 @@ shared Ruby installation. Node reported 22.22.3.
 - Explicit Goals E2E passed all four Chromium cases. The cloned fixture
   and template were removed. The reference Mac's first 20 warm one-file
   observations produced wall-clock p95 of 9.373 seconds.
+- A controlled rename returned both old and new paths in the affected plan.
+  The plan kept browser obligations deferred. A missing database prerequisite
+  for explicit Goals Feat exited 2 before test execution.

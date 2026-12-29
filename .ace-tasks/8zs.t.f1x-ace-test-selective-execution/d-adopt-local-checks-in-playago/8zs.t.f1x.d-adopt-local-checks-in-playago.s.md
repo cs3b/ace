@@ -66,3 +66,16 @@ frontend file with 20 passing cases. A bare Print request refused with exit
 2 and pointed to `feat`. The first observed global Fast run passed 61 cases
 from nine declared scopes in 49.36 seconds. The affected plan retained the
 native baseline, queue and the existing full-required audit hold.
+
+All 828 ordinary file owners and environments matched the generated ACE
+scopes. Native collection counted 8,334 registrations, including 363
+environment-gated skips. The SQL inventory independently found the same
+363 database cases across 70 files. Exact case identities matched on a
+17-file sample spanning Admin, Print and dataseed, with 158 registrations.
+Native counts were 301 Node, 538 frontend and 59 integration for Admin,
+139 integration for Print and 423 integration for dataseed. Fast was
+verified to ignore a local dotenv sentinel, and a shared-source edit
+forced a fresh group on resume. A representative PostgreSQL application
+test passed with a separate native receipt and fixture cleanup confirmed.
+The reference Mac's 20 warm one-file observations produced a wall-clock
+p95 of 4.016 seconds.
