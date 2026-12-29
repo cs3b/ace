@@ -171,3 +171,11 @@ The workstream verified a clean frozen install with the checksum-matched
 gem in the bundle cache. It owns the final shared qualification and the
 single operator-run Forgejo pilot after publication. Draft #334 preserves
 the adapter source used for the combined revision.
+
+GitHub main now contains the combined result of PR #333 as
+`b3ead9df9829f958dd9140279c2008fa49cbb320`. Its complete tree
+`cb338d00d3c4a2fc316eba745910999addd2302b` matches the reviewed head
+`63e345cab8c0916cb76ef05583e505db3548c84b` byte for byte. The runner
+archive tracked in that tree matches the pinned SHA-256. At verification
+time, Forgejo main still pointed to `1dbd6dd5`. The joint pilot remains
+with the Forgejo workstream and needs the synchronized approved source.

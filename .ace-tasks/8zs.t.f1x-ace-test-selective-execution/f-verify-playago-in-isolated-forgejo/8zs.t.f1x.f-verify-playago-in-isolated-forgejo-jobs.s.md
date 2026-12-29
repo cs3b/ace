@@ -184,3 +184,10 @@ gate, the earlier failure and the verified draft identity.
 
 The admitted Linux job, its independent native inventory, and release
 qualification still require an operator-approved published revision.
+
+A fresh development bundle check on the draft's exact Gemfile and
+lockfile found the prerelease runner unavailable from RubyGems. In an
+isolated scratch directory, adding only the checksum-matched runner
+to `vendor/cache` made frozen `bundle install` succeed. The lockfile
+remained byte-identical and installed ACE reported `0.29.0.pre.f1x10`.
+The protected pilot still requires its separate root-owned bundle cache.
