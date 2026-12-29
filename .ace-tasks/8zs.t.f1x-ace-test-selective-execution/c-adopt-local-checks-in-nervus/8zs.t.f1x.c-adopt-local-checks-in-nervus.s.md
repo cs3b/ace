@@ -1,0 +1,52 @@
+---
+id: 8zs.t.f1x.c
+title: Adopt local checks in Nervus
+status: pending
+priority: medium
+created_at: "2026-12-29 10:02:37"
+estimate: TBD
+dependencies: [8zs.t.f1x.b]
+bundle:
+  files: [.ace-tasks/8zs.t.f1x-ace-test-selective-execution/contract.md, ace-test-runner/docs/usage.md, ace-test-runner/lib/ace/test_runner/models/environment_policy.rb]
+tags: [ace-test, selective-testing, nervus]
+parent: 8zs.t.f1x
+needs_review: false
+---
+
+# Adopt local checks in Nervus
+
+## Objective
+
+Let a Nervus developer verify one edit through installed ACE without remembering which app, CLI, script or browser command owns it. Nine historical ACE completions selected zero files and reported success.
+
+## Behavioral specification
+
+Start from the Nervus feedback selector merged in PR #331 (`46e1424c`). Compare it with the current main checkout before adoption. Bare ACE runs the declared global Fast set even on a clean tree. The broader change selector can require server fixtures and browsers, so its automatic mode is unsuitable as the default. Keep expensive obligations visible in the plan.
+
+## Interface contract
+
+From the Nervus root use `mise exec -- bundle exec ace-test`. Add `fast --module goals` for client behavior and shared contracts, `feat --module goals` for explicit server coverage, or `--plan --affected` to inspect consumers without executing them. Keep browser cases under explicit `e2e`. Apply the [shared contract](../contract.md) to all results.
+
+## Success criteria
+
+- [ ] Replace the empty default selection with maintained package and module targets in `.ace/test-runner/config.yml`. Reuse the Nervus selector and its verification lock. Record the consumer change, locked ACE candidate, matched native results and a tested way back to the previous commands.
+- [ ] The locked runner on Node 22 recognizes separate app and CLI installations. The three historical CLI script tests ending in `.test.mjs` use Vitest with `NERVUS_DISABLE_PROJECT=1`. Actual Node tests use `node:test`. Correct the extension-only routing in `scripts/delivery-preparation.mjs` and prove that the local command and delivery preparation agree.
+- [ ] Compare exact file and case inventories on a pinned revision, including duplicate titles, new files, renames and removed importers. The historical Goals Fast example combined 16 client and 162 contract cases. Recompute current expectations.
+- [ ] Keep the project’s PostgreSQL guard active during Fast discovery and execution. A Goals Fast check must work without the optional CLI installation. Selecting a CLI scope with missing dependencies must fail visibly. Explicit feature and browser checks honor the project lock, isolated databases, cleanup and retry policy.
+- [ ] Use at least 20 comparable observations for each of the two cheap local scenarios. Compare p95 with proposed targets of 60 seconds global and 10 seconds for a warm small edit. Report misses without trimming coverage.
+
+## Vertical slice and resolved questions
+
+**Large subtask.** Deliver an independently usable local path through Nervus's own change process. Keep existing guidance and PR gates until parity and separate operator approval. Demonstrate reverting the runner selection without losing earlier results.
+
+## Verification plan
+
+- Unit-check ownership of the same extension in different packages and shared `app/e2e/lib.ts` consumers.
+- In an owned checkout run `mise exec -- bundle exec ace-test fast --module goals`. Compare with `npm run feedback -- fast goals` on the same inputs. Seed one isolated failure, repair it and confirm `--failed <run> --issue F01` then `--affected`.
+- Reject an unknown module and a missing DB prerequisite with exit 2. Verify no wider run or successful evidence.
+
+## Scope and references
+
+Read Nervus `guide://nervus/technical-architecture`, `docs/ops/development.md`, `scripts/delivery-preparation.mjs` and `scripts/feedback-scope.mjs`. Protected execution belongs to `8zs.t.f1x.e`.
+
+[Usage scenarios](ux/usage.md)

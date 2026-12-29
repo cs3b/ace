@@ -1,0 +1,56 @@
+---
+id: 8zs.t.f1x.e
+title: Verify Nervus on protected Forgejo main
+status: pending
+priority: medium
+created_at: "2026-12-29 10:02:39"
+estimate: TBD
+dependencies: [8zs.t.f1x.c]
+bundle:
+  files: [.ace-tasks/8zs.t.f1x-ace-test-selective-execution/contract.md, ace-test-runner/lib/ace/test_runner/molecules/execution_evidence.rb, ace-test-runner/test/feat/installed_runtime_subprocess_test.rb]
+tags: [ace-test, selective-testing, nervus]
+parent: 8zs.t.f1x
+needs_review: false
+---
+
+# Verify Nervus on protected Forgejo main
+
+## Objective
+
+Let the Nervus operator verify a pinned main revision on Forgejo through the same installed ACE command used locally, while the existing protected controller retains all release decisions.
+
+## Behavioral specification
+
+PR #331 (`46e1424c`) supplied controller interfaces and offline fixtures. It installed no workflow or runner. Check the actual operator environment at adoption time. The earlier local qualification took 20 minutes 20 seconds on a previous candidate. Its successful result cannot qualify a different commit or a Linux worker.
+
+The trusted controller admits one heavy attempt, independently checks the required inventory and observes execution through cleanup. Keep the controller’s `beforeRun` and `checkpoint` acknowledgements before execution and after each verified group. Exercise the real channel with the worker’s isolated environment. A lost acknowledgement leaves dependent results unconfirmed. Keep application, CLI, browser and supplemental obligations visible separately.
+
+## Interface contract
+
+The controller selects the pinned toolchain before invoking Bundler on the worker. Use `mise exec -- bundle exec ace-test` in a developer checkout.
+
+`bundle exec ace-test full --plan` describes obligations without granting execution. Only a protected main job can invoke `bundle exec ace-test full` successfully. Preserve the [shared contract](../contract.md). A local environment flag conveys no authority.
+
+## Success criteria
+
+- [ ] Integrate the installed command at the protected pilot worker boundary. Map Full to the existing feedback entry in protected `auto` mode. Keep the explicit CI marker, read-only `/run/nervus-feedback/job.json`, receipts and supervisor callbacks. No bare local `npm run feedback` or source-repo workflow registration can qualify this path.
+- [ ] Prove the locked Ruby, Bundler, runner and Node 22 installation on Linux without ACE source, developer credentials or production secrets. Identify the approved source, environment and artifact for each attempt.
+- [ ] Compare native and ACE selections at identical inputs, including Vitest multiplicity, required script checks, browser shards, WebKit and conditional CLI obligations. Explain all expected skips, retries and reuse. No missing or extra cases.
+- [ ] A controlled failure retains acknowledged independent successes. Recovery runs incomplete or invalidated groups. Local reports cannot replace protected grants. Preserve the existing refresh policy and release lock.
+- [ ] Record queue time, execution time, peak resources, compact output and sanitized issue evidence. Demonstrate fallback to the previous controller path without concurrent heavy attempts.
+
+## Vertical slice and resolved questions
+
+**Large subtask.** Qualify the test path in a non-promoting pilot. Production traffic, versioning, notification delivery and policy changes remain outside the pilot. Changing guidance or gates requires parity and a separate operator decision.
+
+## Verification plan
+
+- Exercise offline fixtures for missing or stale tickets, a stripped CI marker, lost acknowledgements, mismatched case inventories and failed cleanup. Refuse execution without any fallback to local mode. Offline results cannot qualify the Linux pilot.
+- Exercise `bundle exec ace-test full` on an authorized pinned main pilot. Compare both interpretations of one execution where possible. Interrupt a later group and recover under the same controller.
+- Refuse a local request with only `CI=1` and a missing checkpoint channel. Exit 2 publishes no passing proof.
+
+## Scope and references
+
+Read Nervus `guide://nervus/technical-architecture`, `docs/ops/local-deploy.md`, `docs/ops/feedback-main.md`, `scripts/feedback.mjs` and `scripts/feedback-pipeline.mjs`.
+
+[Usage scenarios](ux/usage.md)

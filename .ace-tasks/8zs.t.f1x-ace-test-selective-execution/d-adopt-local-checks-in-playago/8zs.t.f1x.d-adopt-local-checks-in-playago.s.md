@@ -1,0 +1,53 @@
+---
+id: 8zs.t.f1x.d
+title: Adopt local checks in PlayaGo
+status: pending
+priority: medium
+created_at: "2026-12-29 10:02:38"
+estimate: TBD
+dependencies: [8zs.t.f1x.b]
+bundle:
+  files: [.ace-tasks/8zs.t.f1x-ace-test-selective-execution/contract.md, ace-test-runner/docs/usage.md, ace-test-runner/lib/ace/test_runner/molecules/package_resolver.rb]
+tags: [ace-test, selective-testing, playago]
+parent: 8zs.t.f1x
+needs_review: false
+---
+
+# Adopt local checks in PlayaGo
+
+## Objective
+
+Let a PlayaGo.travel developer select a workspace, file or failing case and see actual JavaScript outcomes. At `44971de7` a single Ruby assertion represented the entire Node target with 5,108 active registrations.
+
+## Behavioral specification
+
+Use the project's Vitest ownership, environment annotations and impact rules. Expose all three ordinary projects, SQL and separate coverage obligations. Keep application and independent checks distinct. Establish a measured Fast selection across eligible workspaces. Preserve the entire former Node target under explicit `node`. In this project `node` is a Vitest project, distinct from the `node:test` engine. Show the user which affected work remains outside Fast.
+
+## Interface contract
+
+Run `mise exec -- bundle exec ace-test` for global Fast. Append `@playago/admin frontend` for UI behavior, `@playago/print feat` for integration tests or `--plan --affected` for the local impact report. Preserve the [shared contract](../contract.md). Workspace alone always requests Fast. Plan success supplies no execution evidence.
+
+## Success criteria
+
+- [ ] Wire the installed candidate into PlayaGo’s project configuration. After parity replace `test/javascript` adapters and their `.ace/test-runner/config.yml` bindings. Retire the `next` adapter only once `--affected --plan` also preserves its next action, queue and audit diagnostics. Record the consumer change, locked version and tested fallback.
+- [ ] The locked runner on Node 24 identifies actual Vitest cases, including dataseed. Compare exact identities against the current native inventory. Historical Admin counts were 301 Node, 538 frontend and 59 integration. Print had 139 integrations and zero Fast cases.
+- [ ] A filtered behavioral pass never satisfies global V8 coverage. Ordinary SQL skips never count as database passes. Real SQL runs retain cluster isolation and cleanup.
+- [ ] Diagnostic case selection remains distinct from independent reuse. Respect shared hooks, clean-checkout requirements and original execution owners. Re-evaluate outside-package inputs before reuse. Prove that a shared edit requiring a manual refresh with native `--modules` cannot silently reuse stale results through ACE. Preserve the queue and audit holds.
+- [ ] Use at least 20 comparable observations for each of the two cheap local scenarios. Compare p95 with proposed targets of 60 seconds global and 10 seconds for a small warm edit. Report misses and preserve every full-suite obligation.
+
+## Vertical slice and resolved questions
+
+**Large subtask.** Follow PlayaGo's sequential assignment, dedicated worktree and PR rules. Compare both paths before retiring Ruby command adapters. Change guidance only after parity and separate operator approval. Demonstrate restoration of the previous selection and preserve audit records.
+
+## Verification plan
+
+- Unit-check overlapping annotations, SQL registrations and invalidation after a shared dependency edit.
+- Run `mise exec -- bundle exec ace-test @playago/admin frontend --plan`. For a failed editor row without proof of independence, `frontend --failed <run>` must identify the row and refuse with exit 2. Verify a separately requested file or `@playago/admin frontend --resume <run>` with shared setup and a changed dependency.
+- With a clean eligible fixture for `packages/print/src/tropical.test.ts`, demonstrate `mise exec -- bundle exec ace-test @playago/print feat --failed <run> --issue F01` executing one independently repeatable case. Add a shared suite hook and confirm that the same request is refused. Compare the former `next` plan and ACE diagnostics for a held audit.
+- Confirm Print without a target exits 2 and starts no renderer. A missing parameter identity must never broaden selection.
+
+## Scope and references
+
+Read PlayaGo.travel `vitest.inventory.ts`, `docs/delivery-process.md`, `docs/runbooks/verification-next.md`, `scripts/verification/application-gate.ts` and `scripts/verification/vitest-resume/module-profile.ts`. Forgejo belongs to `8zs.t.f1x.f`.
+
+[Usage scenarios](ux/usage.md)
