@@ -191,3 +191,27 @@ isolated scratch directory, adding only the checksum-matched runner
 to `vendor/cache` made frozen `bundle install` succeed. The lockfile
 remained byte-identical and installed ACE reported `0.29.0.pre.f1x10`.
 The protected pilot still requires its separate root-owned bundle cache.
+
+## Pilot image and native host regression
+
+[Draft #732](https://github.com/cs3b/st-playago-travel/pull/732) advanced
+to `77408935ed4f1a6a2dc858c19ee7a4f0b70df4f6`. The Dockerfile-specific
+ignore list had excluded both new ACE worker modules. A network-disabled
+BuildKit exercise reproduced the missing input, then copied all five
+modules byte for byte after the fix. The local Linux probe image loaded
+the modules as UID 1001. The build step also exposes the system tools
+that dpkg requires. Its dry run failed without them and passed with the
+corrected build path.
+
+The native host check still works with its original three Python files.
+The ACE route exits 2 when the protected bridge is missing. Both
+regressions failed before the repair. All 17 pilot tests passed after it.
+A temporary projection with release work at `8fa20d8d` passed 18 tests.
+Applying only the pilot delta on top of #731 produced the exact #732 tree
+`da8d5d70b751528fc9a030b5a86a80f387eae53d` without changing either branch.
+The Mac controller file `pinned.py` matches main.
+
+Job 779 covers the earlier application candidate `63cabd1f`. The current
+draft needs independent review and the final application gate on the
+reviewed revision. The isolated copy check does not qualify the operator
+image or replace the admitted Linux comparison.

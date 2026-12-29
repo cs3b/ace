@@ -188,3 +188,13 @@ revision updates two guides and removes trailing blank lines from three
 pilot scripts. Documentation coverage and syntax passed. The installed
 pilot adapter test passed four cases in run `341ae304`. The previous
 Goals Fast route remains available and its result is recorded above.
+
+## Consumer integration
+
+The Nervus workstream included the exact adapter head `1283bfb0` in
+[PR #333](https://github.com/cs3b/st-nervus-chat/pull/333). GitHub
+published the combined tree on main at `b3ead9df` and closed #334
+as delivered through #333. The reviewed and published trees match.
+The installed runner remains pinned at `0.29.0.pre.f1x10`. The
+separate Linux attempt and its incomplete result are recorded in
+[slice e](../e-verify-nervus-on-protected-forgejo/8zs.t.f1x.e-verify-nervus-on-protected-forgejo-main.s.md).

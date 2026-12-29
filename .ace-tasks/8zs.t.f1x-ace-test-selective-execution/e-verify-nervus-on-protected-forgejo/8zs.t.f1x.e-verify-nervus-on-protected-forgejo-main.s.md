@@ -33,8 +33,8 @@ The controller selects the pinned toolchain before invoking Bundler on the worke
 
 ## Success criteria
 
-- [ ] Integrate the installed command at the protected pilot worker boundary. Map Full to the existing feedback entry in protected `auto` mode. Keep the explicit CI marker, read-only `/run/nervus-feedback/job.json`, receipts and supervisor callbacks. No bare local `npm run feedback` or source-repo workflow registration can qualify this path.
-- [ ] Prove the locked Ruby, Bundler, runner and Node 22 installation on Linux without ACE source, developer credentials or production secrets. Identify the approved source, environment and artifact for each attempt.
+- [x] Integrate the installed command at the protected pilot worker boundary. Map Full to the existing feedback entry in protected `auto` mode. Keep the explicit CI marker, read-only `/run/nervus-feedback/job.json`, receipts and supervisor callbacks. No bare local `npm run feedback` or source-repo workflow registration can qualify this path.
+- [x] Prove the locked Ruby, Bundler, runner and Node 22 installation on Linux without ACE source, developer credentials or production secrets. Identify the approved source, environment and artifact for each attempt.
 - [ ] Compare native and ACE selections at identical inputs, including Vitest multiplicity, required script checks, browser shards, WebKit and conditional CLI obligations. Explain all expected skips, retries and reuse. No missing or extra cases.
 - [ ] A controlled failure retains acknowledged independent successes. Recovery runs incomplete or invalidated groups. Local reports cannot replace protected grants. Preserve the existing refresh policy and release lock.
 - [ ] Record queue time, execution time, peak resources, compact output and sanitized issue evidence. Demonstrate fallback to the previous controller path without concurrent heavy attempts.
@@ -187,3 +187,45 @@ tree. Playwright passed 381 cases across two shards, with one expected
 skip and no failed or flaky cases. The native CLI baseline was reused.
 This is the Mac reference. The operator's Linux job must supply its own
 execution and case evidence.
+
+## Forgejo task 592 · incomplete
+
+The operator ran the joint pilot once on published main `b3ead9df`.
+The separate pilot workflow was `414e7506e82017a9f393e051fc1b4690f18991ec`.
+Linux amd64 image
+`fbfb9ba966a28205fc68a3b72df2ba98d2bd2227c4b1440159d12e27bc7cf0c1`
+checked the frozen bundle, Ruby 3.4.8, Bundler 2.7.2, the installed
+`0.29.0.pre.f1x10` runner and Node 22.22.3. The isolated UID 1100
+worker checked the sealed jobs and both supervisor sockets before
+starting `bundle exec ace-test full` with `CI=1`. Its attempt was
+`3569562c-cc9f-4d3e-856e-c02ea1eb78c5`.
+
+The reference and native selection agreed on all 31 groups, 412
+files and 4,727 Vitest cases, including nine repeated title occurrences.
+The controller confirmed 14 groups covering 221 files and 2,161 cases.
+Group 15, `server-core-integration`, reported 492 passes and 18 failures
+in 510 cases. It did not receive a checkpoint. The remaining 16 groups
+did not run. All 2,566 cases outside the confirmed groups still need
+verification. No warm run took place.
+
+ACE run `ff2e29c3-8345-44fd-994c-31ddc815d68a` returned exit 2
+after 975.25 seconds. The three-line verdict identified the incomplete
+operation and its report. The native lock wait was 67 ms. The observed
+memory peak was 2,407,972,864 bytes at the sample. Six database drop
+phases were observed. The operator's extractor invoked Podman twice
+in one command and lost the final summary after ACE exited. The
+operator corrected the command and exercised both exit paths offline.
+
+Each failed title matched one reference entry. The 18 failures affected
+two files. Fifteen shared the same list of 74 PostgreSQL guard errors.
+Installed plans `6ca101da` and `53b55027` each selected a single server
+file. The two diagnostic cards use the explicit `nervus-app feat`
+file scope. This target disables individual case selection.
+
+An offline check with the published controller code verified every
+saved checksum, inventory and decision. The same ticket and environment
+yielded 14 eligible groups. A changed environment, refresh, absent grant
+or altered receipt yielded zero. Local copies confer no authority.
+The partial run failed the qualification check. A protected recovery
+still requires the supervisor to validate durable receipts and current
+inputs. Full parity, the warm comparison and live fallback remain open.
