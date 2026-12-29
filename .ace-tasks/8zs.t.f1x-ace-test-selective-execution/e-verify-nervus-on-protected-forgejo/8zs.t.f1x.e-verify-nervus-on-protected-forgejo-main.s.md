@@ -233,8 +233,8 @@ inputs. Full parity, the warm comparison and live fallback remain open.
 ## Coordinated recovery after task 592
 
 The Nervus operator owns both affected files, the PostgreSQL investigation
-and any protected recovery. [Draft #335](https://github.com/cs3b/st-nervus-chat/pull/335)
-at `b98178e6bf5ad38ef6c7d23a93e2b5760dc29731` isolates discussion
+and any protected recovery. [PR #335](https://github.com/cs3b/st-nervus-chat/pull/335)
+at the initial draft `b98178e6bf5ad38ef6c7d23a93e2b5760dc29731` isolates discussion
 fixtures and limits the competing publication transaction's lock wait.
 The operator reports 37 publication cases and 29 discussion cases passing
 in focused ACE runs after repairing three discussion failures. The
@@ -244,3 +244,21 @@ No second Nervus run was started by the ACE team. The focused result
 does not qualify Linux or grant reuse of the 14 earlier checkpoints.
 The supervisor must evaluate the published revision and environment
 before accepting any prior work.
+
+## Published recovery and Forgejo task 604
+
+PR #335 merged as `53e2a8c1746bf0d98f274c7a512eea6b034f1d92`.
+Its tree `eb9b621079efe1853ac25cbfab1c037a0b9e3bf8` matches the reviewed
+and qualified head `6fad5afab57f4db70fd0386e3939a0c52851bf63`.
+The Mac check passed in 667.543 seconds. All four Vitest selections ran
+under `10682594accc488c954d27c1925f3663`. The two server shards passed
+1,456 and 1,331 cases, the client passed 1,933 and history passed 7.
+That gives 4,727 cases in 412 files. Both Playwright shards completed
+with 381 passes, one expected skip and zero failures or flaky tests.
+
+The Nervus operator started one Forgejo pilot at 18:59:41 UTC on
+2026-12-29 using workflow `c8d0a97fcc63b24ff41f4fe117e8ff423fb563a5`
+and image `b63601cdd5b7f2eb49ec75c1611bce21d904b6a1662ad124694cb69060ed3be5`.
+The changed environment authorized zero checkpoints from task 592.
+The published revision and tree match the pilot reference. Linux
+qualification still depends on the operator's terminal evidence.
