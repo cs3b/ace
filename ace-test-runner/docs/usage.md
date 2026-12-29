@@ -189,6 +189,53 @@ test code. The new result links to the original run. If a method has been
 renamed or its identity is ambiguous, the runner stops and suggests a fresh
 explicit selection.
 
+## Run a Vitest project
+
+Declare JS package ownership and the Fast allowlist in the repository's `.ace/test-runner/config.yml`. Use the name from each package's `package.json` and paths relative to its root. A standalone package uses `root: .`. npm workspaces can use a hoisted Vitest installation in the repository. Independent roots such as `app` and `cli` can each use their own installation.
+
+```yaml
+version: 1
+javascript:
+  packages:
+    "@demo/editor":
+      root: packages/editor
+      targets:
+        fast:
+          - engine: vitest
+            config: vitest.config.ts
+            project: unit
+            environment: node
+            files: [src/unit/**/*.test.ts, src/contracts/editor.test.ts]
+        frontend:
+          - engine: vitest
+            config: vitest.config.ts
+            project: ui
+            environment: jsdom
+            files: [src/ui/**/*.test.ts, src/contracts/editor.test.ts]
+        integration:
+          - engine: vitest
+            config: vitest.config.ts
+            project: integration
+            environment: node
+            files: [src/integration/**/*.test.ts]
+      modules:
+        editor: [src/ui/editor/**/*.test.ts, src/contracts/editor.test.ts]
+```
+
+The named Vitest projects must each admit the files assigned to them. Use `project: ""` for an unnamed standalone Vitest project. The project configuration must match the declared environment. A group may include `expected_cases` when it has a maintained native case count. `allowed_skips` can list native case IDs for that group and environment. At least one selected case must execute.
+
+```sh
+mise exec -- bundle exec ace-test @demo/editor --list
+mise exec -- bundle exec ace-test @demo/editor frontend --plan
+mise exec -- bundle exec ace-test @demo/editor
+mise exec -- bundle exec ace-test @demo/editor frontend --module editor
+mise exec -- bundle exec ace-test @demo/editor frontend src/ui/editor/toolbar.test.ts
+```
+
+List and plan read the package manifests and declared file patterns. The plan includes the declared case count when it is available. To inspect a dynamic inventory outside ACE, use the package's locally installed `vitest list` with its exact project and files. If ACE detects Vitest in a package without a Fast policy, use `--list` to locate the package and add a declaration that points to its isolated checks.
+
+Execution verifies the actual cases in the assigned Vitest projects. Use the resulting `report.json` for suite paths, parameter rows, native IDs, and timings. Read the issue card for a short diagnostic and `raw_output.txt` or `raw_stderr.txt` for child logs. Vitest runs once per admitted group, with watch, coverage and snapshot rewrites disabled. It uses dependencies already installed by the project's package manager.
+
 ## Execution verdicts
 
 The command and suite use the same exit codes. A completed passing selection returns `0`. A confirmed

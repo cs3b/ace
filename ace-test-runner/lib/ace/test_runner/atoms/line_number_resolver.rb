@@ -10,7 +10,7 @@ module Ace
         module_function
 
         def parse_file_with_line(selector)
-          if (match = /\A(.+\.rb):(.+)\z/.match(selector))
+          if (match = /\A(.+\.(?:rb|[cm]?[jt]sx?)):(.+)\z/.match(selector))
             unless match[2].match?(/\A[1-9]\d*\z/)
               raise SelectionError, "Invalid test selector: #{selector}"
             end

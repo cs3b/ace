@@ -24,6 +24,8 @@ module Ace
         end
 
         def fingerprint(package, options, environment)
+          return if package["javascript"]
+
           paths = GitChanges.current_paths(@root)
           current = package.fetch("path")
           return unless current == @root || current.start_with?(@root + File::SEPARATOR)

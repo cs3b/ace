@@ -29,7 +29,7 @@ module Ace
           elsif relative_path?(name_or_path)
             resolve_relative(name_or_path)
           else
-            resolve_by_name(name_or_path)
+            resolve_by_name(name_or_path) || resolve_repository_path(name_or_path)
           end
 
           # Validate the resolved path has a test directory
@@ -99,7 +99,14 @@ module Ace
         def valid_package?(path)
           return false unless Dir.exist?(path)
 
-          has_test_directory?(path)
+          @packages.any? { |package| package.fetch("path") == path && package["javascript"] } || has_test_directory?(path)
+        end
+
+        def resolve_repository_path(path)
+          return unless @project_root && path.include?("/")
+
+          absolute = File.expand_path(path, @project_root)
+          File.realpath(absolute) if absolute.start_with?(@project_root + File::SEPARATOR) && Dir.exist?(absolute)
         end
 
         def has_test_directory?(path)

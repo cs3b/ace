@@ -24,9 +24,9 @@ module Ace
           @path = path || File.join(@package_path, ".ace-local/test/completions", "#{identity}.json")
         end
 
-        def self.for_invocation(package_path, lineage: nil)
+        def self.for_invocation(package_path, package: nil, lineage: nil)
           channel = ENV[CHANNEL]
-          return new(package_path: package_path, lineage: lineage) unless channel
+          return new(package_path: package_path, package: package, lineage: lineage) unless channel
 
           data = JSON.parse(channel, symbolize_names: true)
           raise Error, "Execution package path mismatch" unless File.realpath(package_path) == data[:package_path]

@@ -3,31 +3,44 @@
 require "pathname"
 require "yaml"
 require_relative "package_resolver"
+require_relative "javascript_inventory"
 
 module Ace
   module TestRunner
     module Molecules
       # Reads the existing suite inventory at the owning repository root.
       class RepositoryScope
-        attr_reader :root, :suite_config
+        attr_reader :root, :suite_config, :javascript
 
         def self.find_root(directory = Dir.pwd)
           path = Pathname.new(File.realpath(directory))
           git_root = path.ascend.find { |parent| parent.join(".git").exist? }
-          standalone = path.ascend.find do |parent|
-            parent.join(".ace/test/suite.yml").file? || parent.join("Gemfile").file?
+          configured = path.ascend.find do |parent|
+            JavaScriptInventory::CONFIG_FILES.any? { |file| parent.join(file).file? } ||
+              parent.join(".ace/test/suite.yml").file?
           end
-          (git_root || standalone || path).to_s
+          standalone = path.ascend.find do |parent|
+            parent.join("Gemfile").file? || parent.join("package.json").file?
+          end
+          (git_root || configured || standalone || path).to_s
         end
 
-        def initialize(directory = Dir.pwd)
+        def initialize(directory = Dir.pwd, config_path: nil)
           @root = self.class.find_root(directory)
           @suite_config = load_suite
+          @javascript = JavaScriptInventory.new(root, config_path: config_path)
+          @packages = (suite_config&.dig("test_suite", "packages") || []).dup
+          javascript.packages.each do |entry|
+            conflict = @packages.find { |package| package["name"] == entry["name"] || package["path"] == entry["path"] }
+            if conflict
+              raise Error, "Conflicting Ruby and JavaScript package ownership: #{entry.fetch('name')}"
+            end
+
+            @packages << entry
+          end
         end
 
-        def packages
-          suite_config ? suite_config.fetch("test_suite").fetch("packages") : []
-        end
+        attr_reader :packages
 
         def resolver
           PackageResolver.new(project_root: root, packages: packages)

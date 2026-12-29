@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.6
 title: Run native Vitest cases by workspace
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:33"
 estimate: TBD
@@ -31,11 +31,11 @@ Show which package, Vitest project and environment own a selection. Retain the f
 
 ## Success criteria
 
-- [ ] Publish and exercise a minimal consumer example using the existing `.ace/test-runner/config.yml` cascade. Show package name, root, local engine and project, Fast allowlist, more expensive targets and a module with a shared contract. Explain how to configure a newly detected JS project. Duplicate names, conflicting roots and missing Fast policy get a specific diagnostic before dispatch.
-- [ ] The standalone, workspace and split-root examples agree with native case inventories, including identical titles in different projects. Each selected case runs once.
-- [ ] A passing file with three cases reports three passes. One failing assertion identifies that case and returns 1. Skips, todos and setup failures remain distinguishable.
-- [ ] Missing dependencies, conflicting owners, missing required cases, unhandled errors and broken completion return 2. No implicit package installation, watch session, snapshot rewrite or broad npm script runs.
-- [ ] Fast and read-only previews leave database, browser and coverage markers untouched.
+- [x] Publish and exercise a minimal consumer example using the existing `.ace/test-runner/config.yml` cascade. Show package name, root, local engine and project, Fast allowlist, more expensive targets and a module with a shared contract. Explain how to configure a newly detected JS project. Duplicate names, conflicting roots and missing Fast policy get a specific diagnostic before dispatch.
+- [x] The standalone, workspace and split-root examples agree with native case inventories, including identical titles in different projects. Each selected case runs once.
+- [x] A passing file with three cases reports three passes. One failing assertion identifies that case and returns 1. Skips, todos and setup failures remain distinguishable.
+- [x] Missing dependencies, conflicting owners, missing required cases, unhandled errors and broken completion return 2. No implicit package installation, watch session, snapshot rewrite or broad npm script runs.
+- [x] Fast and read-only previews leave database, browser and coverage markers untouched.
 
 ## Vertical slice and resolved questions
 
@@ -46,6 +46,13 @@ Large subtask. Start after Ruby acceptance in `8zs.t.f1x.5`. An unknown cost cla
 - Unit · Check package and target intersections with overlapping paths.
 - Real CLI · Exercise `mise exec -- bundle exec ace-test @demo/editor frontend` in a disposable workspace with a noisy failing UI test. Compare native results with ACE and repeat after repair.
 - Failure · Remove the local runner and verify refusal before any unrelated command starts.
+
+## Verification recorded
+
+- Package Fast passed 214 cases, including config-only ownership, discovery without policy, duplicate names and package/target/module intersections.
+- The standalone fixture matched the native Vitest listing of three UI cases, including two identical titles. The failing assertion returned 1 and stored 50,001 bytes of child output privately. It passed all three after repair. Fast ran two parameter rows.
+- A scoped npm workspace and separate app and CLI installations ran six cases from within the app checkout using Vitest 4.1.9 and 4.1.12. The suite recorded six fresh cases and a peak of one worker. Withholding the workspace installation refused global Fast before producing a suite receipt. Database and browser markers remained absent.
+- Unexpected skip and todo outcomes were recorded separately and returned 2. A module import error, unhandled rejection and clean child exit without completion also returned 2. Configured watch and coverage remained disabled, and a missing snapshot produced a test failure without generating a snapshot file.
 
 ## Scope and references
 

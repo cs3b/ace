@@ -1,0 +1,232 @@
+import { createRequire } from "node:module";
+import { readFile, writeFile } from "node:fs/promises";
+import { isAbsolute, join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const [requestPath, resultPath] = process.argv.slice(2);
+const request = JSON.parse(await readFile(requestPath, "utf8"));
+const resolveLocal = createRequire(join(request.root, "package.json"));
+const contexts = [];
+const result = { version: 1, cases: [], incomplete: [], groups: [], runtime: { node: process.version } };
+
+function localDependency(name) {
+  let path;
+  try {
+    path = resolveLocal.resolve(name);
+  } catch {
+    throw new Error(`Missing local dependency ${name} for ${request.package}. Install the project's locked dependencies.`);
+  }
+  const scoped = relative(request.repository, path);
+  if (isAbsolute(scoped) || scoped.startsWith("..") || !scoped.split("/").includes("node_modules")) {
+    throw new Error(`Dependency ${name} resolves outside the repository installation for ${request.package}`);
+  }
+  return path;
+}
+
+function errorText(error) {
+  return String(error?.message ?? error);
+}
+
+function diagnostics(errors = []) {
+  return errors.map((error) => ({ message: errorText(error), stack: error.stack }));
+}
+
+function projectKey(project, file) {
+  return JSON.stringify([project, file]);
+}
+
+function casesIn(module, group) {
+  const occurrences = new Map();
+  return Array.from(module.children.allTests(), (test) => {
+    const path = [];
+    for (let parent = test.parent; parent.type === "suite"; parent = parent.parent) {
+      path.unshift(parent.name);
+    }
+    const title = [...path, test.name];
+    const key = JSON.stringify(title);
+    const occurrence = (occurrences.get(key) ?? 0) + 1;
+    occurrences.set(key, occurrence);
+    const outcome = test.result();
+    const details = test.diagnostic();
+    return {
+      engine: "vitest",
+      package: request.package,
+      project: test.project.name,
+      environment: group.environment,
+      file: module.moduleId,
+      line: test.location?.line,
+      column: test.location?.column,
+      suite_path: path,
+      name: test.name,
+      parameter_row: test.options.each ? test.name : null,
+      occurrence,
+      engine_id: test.id,
+      mode: test.options.mode,
+      duration: details ? details.duration / 1000 : null,
+      retries: details?.retryCount ?? 0,
+      status: test.options.mode === "todo" ? "todo" : outcome.state,
+      message: outcome.errors?.[0]?.message ?? outcome.note,
+      diagnostics: diagnostics(outcome.errors),
+    };
+  });
+}
+
+function readNative(result, group) {
+  const { testModules, unhandledErrors } = result;
+  if (unhandledErrors.length) {
+    throw new Error(unhandledErrors.map(errorText).join("; "));
+  }
+  const expected = new Set(group.files.map((file) => projectKey(group.project, file)));
+  const cases = [];
+  for (const module of testModules) {
+    if (!expected.delete(projectKey(module.project.name, module.moduleId))) {
+      throw new Error(`Unexpected Vitest result for ${module.project.name} / ${module.moduleId}`);
+    }
+    if (module.errors().length) {
+      throw new Error(`${module.moduleId}: ${module.errors().map(errorText).join("; ")}`);
+    }
+    const observed = casesIn(module, group);
+    if (!observed.length) throw new Error(`No native Vitest cases in ${module.moduleId}`);
+    cases.push(...observed);
+  }
+  if (expected.size) throw new Error(`Missing Vitest results for ${[...expected].join(", ")}`);
+  if (new Set(cases.map((test) => test.engine_id)).size !== cases.length) {
+    throw new Error("Duplicate native Vitest case IDs");
+  }
+  return cases;
+}
+
+async function prepare(createVitest, group) {
+  const context = await createVitest("test", {
+    root: request.root,
+    config: group.config ?? undefined,
+    project: group.project ? [group.project] : undefined,
+    run: true,
+    watch: false,
+    ui: false,
+    api: false,
+    maxWorkers: 1,
+    maxConcurrency: 1,
+    fileParallelism: false,
+    allowOnly: false,
+    update: false,
+    includeTaskLocation: true,
+    coverage: { enabled: false },
+    typecheck: { enabled: false },
+    reporters: [{
+      onUserConsoleLog(log) {
+        const output = log.type === "stderr" ? process.stderr : process.stdout;
+        output.write(log.content);
+      },
+    }],
+    cache: false,
+  }, { cacheDir: join(request.scratch, `vite-${contexts.length}`) }, {
+    packageInstaller: {
+      async ensureInstalled(dependencies) {
+        for (const name of [dependencies].flat()) localDependency(name);
+        return true;
+      },
+    },
+  });
+  contexts.push(context);
+  const project = context.projects.find((item) => item.name === group.project);
+  if (!project) throw new Error(`Vitest project ${JSON.stringify(group.project)} is unavailable`);
+  if (project.config.browser.enabled || project.config.environment !== group.environment) {
+    throw new Error(`Vitest project ${JSON.stringify(group.project)} does not use declared environment ${group.environment}`);
+  }
+  if (project.config.testNamePattern || project.config.tagsFilter) {
+    throw new Error(`Vitest project ${JSON.stringify(group.project)} filters its own cases. Use an unfiltered project in ACE.`);
+  }
+  for (const file of group.files) {
+    const source = await readFile(file, "utf8");
+    const environment = source.match(/@(?:vitest|jest)-environment\s+([^\s*]+)/)?.[1];
+    if (environment && environment !== group.environment) {
+      throw new Error(`${file} overrides the declared Vitest environment with ${environment}`);
+    }
+  }
+  const inventory = await context.globTestSpecifications(group.files);
+  const specs = group.files.map((file) => {
+    const matches = inventory.filter((candidate) => candidate.project === project && candidate.moduleId === file);
+    if (matches.length !== 1) {
+      throw new Error(`File ${file} has ${matches.length} owners in Vitest project ${JSON.stringify(group.project)}`);
+    }
+    return matches[0];
+  });
+  return { context, specs, group };
+}
+
+let active;
+let phase = "setup";
+try {
+  process.env.UPDATE_SNAPSHOT = "none";
+  process.env.VITEST_SKIP_INSTALL_CHECKS = "1";
+  const runner = localDependency("vitest/node");
+  const manifest = JSON.parse(await readFile(localDependency("vitest/package.json"), "utf8"));
+  if (!manifest.version.startsWith("4.")) throw new Error(`Expected local Vitest 4, found ${manifest.version}`);
+  result.runtime.vitest = manifest.version;
+  result.runtime.executable = runner;
+  const { createVitest } = await import(pathToFileURL(runner));
+  const prepared = [];
+  for (const group of request.groups) {
+    active = group;
+    prepared.push(await prepare(createVitest, group));
+  }
+  // Collect only admitted Vitest modules. No test body starts before all
+  // runtime owners and required native cases in this package are validated.
+  for (const item of prepared) {
+    active = item.group;
+    item.cases = readNative(await item.context.collectTests(item.specs), active);
+    if (active.expected_cases != null && item.cases.length !== active.expected_cases) {
+      throw new Error(`Expected ${active.expected_cases} Vitest cases, collected ${item.cases.length}`);
+    }
+  }
+  for (const [index, { context, specs, group, cases }] of prepared.entries()) {
+    active = group;
+    phase = "execution";
+    const observed = readNative(await context.runTestSpecifications(specs), group);
+    const identities = (items) => items.map((item) => JSON.stringify([item.engine_id, item.suite_path, item.name, item.occurrence])).sort();
+    if (JSON.stringify(identities(observed)) !== JSON.stringify(identities(cases))) {
+      throw new Error("Vitest cases changed between collection and execution");
+    }
+    result.cases.push(...observed);
+    const unfinished = observed.filter((test) => test.status === "pending" ||
+      (["skipped", "todo"].includes(test.status) && !group.allowed_skips.includes(test.engine_id)));
+    if (unfinished.length || observed.every((test) => ["skipped", "todo"].includes(test.status))) {
+      result.incomplete.push({
+        kind: "incomplete", files: group.files, reason: "Vitest selected cases did not complete",
+        diagnostic: unfinished.map((test) => `${test.status}: ${[...test.suite_path, test.name].join(" > ")}`).join("; "),
+      });
+    }
+    result.groups.push({ project: group.project, environment: group.environment, files: group.files, count: observed.length });
+    if (request.fail_fast && observed.some((test) => test.status === "failed")) {
+      result.pending_files = prepared.slice(index + 1).flatMap((pending) => pending.group.files);
+      break;
+    }
+  }
+} catch (error) {
+  result.incomplete.push({
+    kind: phase,
+    files: active?.files ?? [],
+    reason: phase === "setup" ? "Vitest setup failed" : "Vitest execution incomplete",
+    diagnostic: errorText(error),
+  });
+  console.error(error);
+} finally {
+  for (const context of contexts) {
+    try {
+      await context.close();
+    } catch (error) {
+      result.incomplete.push({ kind: "cleanup", files: [], reason: "Vitest cleanup failed", diagnostic: errorText(error) });
+    }
+  }
+}
+
+const engineExit = process.exitCode ?? 0;
+const failed = result.cases.some((test) => test.status === "failed");
+if (![0, 1].includes(engineExit) || ((engineExit === 1) !== failed && !result.incomplete.length)) {
+  result.incomplete.push({ kind: "incomplete", files: [], reason: `Vitest process status disagrees with reported results (${engineExit})` });
+}
+result.exit_code = result.incomplete.length ? 2 : failed ? 1 : 0;
+result.completed = true;
+await writeFile(resultPath, JSON.stringify(result), { flag: "wx", mode: 0o600 });
+process.exitCode = result.exit_code;

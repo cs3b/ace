@@ -129,7 +129,7 @@ module Ace
 
         def validate_config(config)
           raise Error, "Test configuration must be a mapping" unless config.is_a?(Hash)
-          %i[patterns targets defaults failure_limits execution environment allowed_skips modules].each do |section|
+          %i[patterns targets defaults failure_limits execution environment allowed_skips modules javascript].each do |section|
             next unless config.key?(section)
             raise Error, "Test configuration #{section} must be a mapping" unless config[section].is_a?(Hash)
           end

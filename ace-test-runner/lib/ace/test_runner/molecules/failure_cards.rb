@@ -44,6 +44,7 @@ module Ace
           failures = result.failures_detail.to_h { |failure| [failure.full_test_name, failure] }
           result.cases.sort_by { |entry| entry.values_at(:file, :class_name, :name).map(&:to_s) }.filter_map do |entry|
             next unless %w[failed error].include?(entry.fetch(:status))
+            next native_case_entry(entry) if entry[:engine]
 
             identity = entry.slice(:class_name, :name, :file, :line)
             failure = failures["#{entry[:class_name]}##{entry[:name]}"]
@@ -55,6 +56,16 @@ module Ace
           end
         end
 
+        def native_case_entry(case_data)
+          identity = case_data.slice(:engine, :package, :project, :environment, :file, :line, :column, :suite_path,
+            :name, :parameter_row, :occurrence, :engine_id)
+          location = identity.values_at(:file, :line).compact.join(":")
+          title = [case_label(identity), location].join(" at ")
+          {kind: "case", title: tidy(title), diagnostic: tidy(case_data[:message]), cases: [identity],
+           location: location, blocked_count: 0,
+           reproduction: ["ace-test", "--package", @evidence.package, @target, identity.fetch(:file)]}
+        end
+
         def incomplete_entries(result)
           return [] if result.execution_success
 
@@ -63,7 +74,7 @@ module Ace
           observed = result.cases.map { |entry| entry.values_at(:class_name, :name, :file) }.to_h { |identity| [identity, true] }
           groups.map do |group|
             files = group.fetch(:files).map { |file| Atoms::LineNumberResolver.parse_file_with_line(file).fetch(:file) }
-            planned = group[:identities] || files.flat_map do |file|
+            planned = group[:identities] || files.grep(/\.rb\z/).flat_map do |file|
               Atoms::LineNumberResolver.known_identities(File.expand_path(file))
             end
             blocked = planned.reject do |identity|
@@ -102,7 +113,7 @@ module Ace
             entry.fetch(:files).each { |file| lines << "- `#{markdown_text(file)}`" }
           end
           entry.fetch(:cases).each do |identity|
-            lines << "- `#{markdown_text("#{identity[:class_name]}##{identity[:name]}")}`"
+            lines << "- `#{markdown_text(case_label(identity))}`"
           end
           if entry[:reproduction]
             lines.concat(["", "Focused diagnostic:", "", "    #{Shellwords.join(entry.fetch(:reproduction))}"])
@@ -111,6 +122,14 @@ module Ace
           end
           lines.concat(["", "[Private report](../report.json) · [Private output](../raw_output.txt)", ""])
           File.open(File.join(@directory, entry.fetch(:path)), "wx") { |file| file.write(lines.join("\n")) }
+        end
+
+        def case_label(identity)
+          if identity[:engine]
+            ([identity.fetch(:project)] + identity.fetch(:suite_path) + [identity.fetch(:name)]).reject(&:empty?).join(" > ")
+          else
+            "#{identity[:class_name]}##{identity[:name]}"
+          end
         end
 
         def tidy(value)

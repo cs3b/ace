@@ -159,24 +159,19 @@ module Ace
             result = handle_special_modes(args, test_options)
             return result if result
 
-            # Parse CLI arguments using CliArgumentParser
-            begin
-              if (unknown = args.find { |argument| argument.start_with?("-") })
-                raise ArgumentError, "Unknown test option: #{unknown}"
-              end
-              repository = Molecules::RepositoryScope.new
-              arg_parser = Molecules::CliArgumentParser.new(args, package_resolver: repository.resolver, package: options[:package])
-              parsed_args = arg_parser.parse
-              if options[:target]
-                if parsed_args[:target] && parsed_args[:target] != options[:target]
-                  raise ArgumentError, "Conflicting test targets: #{parsed_args[:target]} and #{options[:target]}"
-                end
-                parsed_args[:target] = options[:target]
-              end
-              test_options.merge!(parsed_args)
-            rescue ArgumentError => e
-              raise Ace::Support::Cli::Error.new(e.message, exit_code: 2)
+            if (unknown = args.find { |argument| argument.start_with?("-") })
+              raise ArgumentError, "Unknown test option: #{unknown}"
             end
+            repository = Molecules::RepositoryScope.new(config_path: test_options[:config_path])
+            arg_parser = Molecules::CliArgumentParser.new(args, package_resolver: repository.resolver, package: options[:package])
+            parsed_args = arg_parser.parse
+            if options[:target]
+              if parsed_args[:target] && parsed_args[:target] != options[:target]
+                raise ArgumentError, "Conflicting test targets: #{parsed_args[:target]} and #{options[:target]}"
+              end
+              parsed_args[:target] = options[:target]
+            end
+            test_options.merge!(parsed_args)
 
             dispatch = Organisms::TestDispatch.new(repository, test_options)
             dispatched = dispatch.call

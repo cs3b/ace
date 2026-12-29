@@ -12,7 +12,8 @@ module Ace
       # - Package names (ace-bundle)
       # - Test targets (atoms, molecules, fast, feat, etc.)
       class CliArgumentParser
-        KNOWN_TARGETS = %w[atoms molecules organisms models fast feat all quick].freeze
+        KNOWN_TARGETS = %w[atoms molecules organisms models fast feat all quick full].freeze
+        TEST_FILE = /\.(?:rb|[cm]?[jt]sx?)\z/i
 
         attr_reader :package_dir, :target, :test_files
 
@@ -44,9 +45,6 @@ module Ace
             if argument.empty?
               raise ArgumentError, "Invalid test argument: #{argument.inspect}"
             end
-            if argument.match?(/\.(?:[cm]?[jt]sx?)(?::.*)?\z/i)
-              raise ArgumentError, "Unsupported Ruby test selector: #{argument}"
-            end
             Atoms::LineNumberResolver.parse_file_with_line(argument)
           end
           parse_first_argument unless @package_dir
@@ -73,19 +71,14 @@ module Ace
         # @param path [String] File path, optionally with :line suffix
         # @return [Array(String, String|nil)] [file_path, line_number]
         def extract_file_and_line(path)
-          if path =~ /^(.+\.rb):(\d+)$/
-            [$1, $2]
-          else
-            [path, nil]
-          end
+          selector = Atoms::LineNumberResolver.parse_file_with_line(path)
+          [selector.fetch(:file), selector[:line]]
         end
 
-        # Split a package-prefixed path into package name and file path.
-        # Example: "ace-bundle/test/file.rb" -> ["ace-bundle", "test/file.rb"]
-        # @param arg [String] Package-prefixed path
-        # @return [Array(String, String)] [package_name, file_path]
         def split_package_prefix(arg)
-          arg.split("/", 2)
+          parts = arg.split("/")
+          length = parts.first&.start_with?("@") ? 2 : 1
+          [parts.take(length).join("/"), parts.drop(length).join("/")]
         end
 
         # Format a file path with optional line number.
@@ -135,11 +128,9 @@ module Ace
               next
             elsif file_with_line?(arg)
               handle_file_with_line(arg)
-            elsif existing_ruby_file?(arg)
+            elsif test_file?(arg) && (existing_file?(arg) || package_relative_file?(arg))
               @test_files << arg
-            elsif package_relative_ruby_file?(arg)
-              @test_files << arg
-            elsif literal_ruby_file?(arg)
+            elsif literal_test_file?(arg)
               raise ArgumentError, "File not found: #{arg}"
             elsif @target
               raise ArgumentError, "Unexpected test argument: #{arg} (target #{@target} already selected)"
@@ -152,11 +143,11 @@ module Ace
 
         def existing_file?(arg)
           file_arg = arg.sub(/:\d+$/, "") # Strip line number if present
-          File.file?(file_arg) && file_arg.end_with?(".rb")
+          File.file?(file_arg) && test_file?(file_arg)
         end
 
         def package_prefixed_file_path?(arg)
-          arg.include?("/") && (arg.end_with?(".rb") || arg =~ /\.rb:\d+$/)
+          !explicit_path?(arg) && arg.include?("/") && test_file?(arg.sub(/:\d+\z/, ""))
         end
 
         # Handle package-prefixed file paths in remaining args when package already resolved.
@@ -182,10 +173,6 @@ module Ace
         end
 
         def handle_package_prefixed_path(arg, index)
-          # Split into package name and file path using first "/" as delimiter.
-          # This assumes package names don't contain "/" (true for all ace-* packages).
-          # Note: If a package were ever named with "/" (e.g., "ace/context"), this
-          # would misparse it. Current ace-* naming convention prevents this issue.
           potential_package, file_path = split_package_prefix(arg)
           file_path_only, line_number = extract_file_and_line(file_path)
 
@@ -220,13 +207,13 @@ module Ace
 
         # Check if argument looks like a package name (ace-* pattern)
         def looks_like_package_name?(arg)
-          arg.start_with?("ace-") && !arg.include?("/")
+          (arg.start_with?("ace-") && !arg.include?("/")) || arg.match?(/\A@[^\/]+\/[^\/]+\z/)
         end
 
         # Check if an argument could be a package name (not a target, file, or file:line)
         def potential_package?(arg)
           !known_target?(arg) &&
-            !literal_ruby_file?(arg) &&
+            !literal_test_file?(arg) &&
             !file_with_line?(arg)
         end
 
@@ -252,22 +239,22 @@ module Ace
           @test_files << (@package_dir ? format_file_with_line(file_part, line_part) : arg)
         end
 
-        def literal_ruby_file?(arg)
-          arg.end_with?(".rb") && !arg.match?(/[\*?\[\]{}]/)
+        def literal_test_file?(arg)
+          test_file?(arg) && !arg.match?(/[\*?\[\]{}]/)
         end
 
-        def existing_ruby_file?(arg)
-          File.exist?(arg) && arg.end_with?(".rb")
+        def test_file?(arg)
+          TEST_FILE.match?(arg)
         end
 
-        def package_relative_ruby_file?(arg)
-          @package_dir && File.exist?(File.join(@package_dir, arg)) && arg.end_with?(".rb")
+        def package_relative_file?(arg)
+          @package_dir && File.file?(File.expand_path(arg, @package_dir))
         end
 
         def raise_package_not_found_error(arg)
           message = "Package not found: #{arg}\n"
           message += if Dir.exist?(arg)
-            "Directory exists but has no test/ subdirectory.\n"
+            "Directory has neither a Ruby test/ directory nor a JavaScript package declaration.\n"
           else
             "Directory does not exist.\n"
           end

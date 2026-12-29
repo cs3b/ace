@@ -30,6 +30,9 @@ module Ace
           if @options[:base] && !@options[:affected]
             raise Error, "--base requires --affected"
           end
+          if @options[:target] == "full"
+            raise Error, "Target full requires the protected project controller"
+          end
           return resume_run if @options[:resume]
           return check_affected if @options[:affected]
           if @options[:failed]
@@ -40,14 +43,19 @@ module Ace
 
           bind_file_owner
           global = @repository.global_fast?(@options)
-          if global && @repository.suite_config
+          if global && @repository.packages.any? && !standalone_javascript?
             return inspect_or_run_suite
           end
 
           @options[:package_dir] ||= @repository.root if global
+          @options[:package_dir] ||= @repository.root if @repository.javascript.find(@repository.root)
           @options[:repository_root] = repository_for_package(@options[:package_dir])
           reject_excluded_package
           return write_plan([describe(@options)], []) if informational?
+          if (entry = @repository.javascript.find(@options[:package_dir]))
+            require_relative "javascript_test_run"
+            return JavaScriptTestRun.new(javascript_scope(entry, @options), @repository, @options).run
+          end
 
           nil
         end
@@ -76,6 +84,9 @@ module Ace
         def check_affected
           if %i[failed issue files target package_dir list module filter].any? { |key| @options[key] }
             raise Error, "--affected selects the full affected Fast scope. Remove the other selection."
+          end
+          if @repository.javascript.packages.any?
+            raise Error, "Affected JavaScript scope requires JavaScript input tracking. Request an explicit package and target."
           end
 
           require_relative "../molecules/ruby_impact"
@@ -208,7 +219,16 @@ module Ace
           return write_plan(entries, excluded) if @options[:plan]
           raise Error, "No Fast packages selected" if packages.empty?
 
-          run_suite(@repository.suite_config.fetch("test_suite"), packages, "fast")
+          packages.select { |package| package["javascript"] }.each do |package|
+            scope = javascript_scope(package, @options.merge(package_dir: package.fetch("path")))
+            scope.select!
+            scope.verify_local_installation!
+          end
+          run_suite(@repository.suite_config&.fetch("test_suite") || {}, packages, "fast")
+        end
+
+        def standalone_javascript?
+          !@repository.suite_config && @repository.packages.one? && @repository.javascript.find(@repository.root)
         end
 
         def run_suite(suite, packages, target, lineage: nil)
@@ -229,8 +249,19 @@ module Ace
         def describe(options, package = nil)
           path = options[:package_dir] || Dir.pwd
           options = options.merge(package_dir: path)
-          description = TestOrchestrator.new(options).describe_scope(list: options[:list], with_deferred: options[:with_deferred])
+          entry = @repository.javascript.find(path)
+          description = if entry
+            javascript_scope(entry, options).describe(list: options[:list])
+          else
+            TestOrchestrator.new(options).describe_scope(list: options[:list], with_deferred: options[:with_deferred])
+          end
+          package ||= entry
           description.merge(path: path, package: package ? package.fetch("name") : File.basename(path))
+        end
+
+        def javascript_scope(entry, options)
+          require_relative "../molecules/javascript_scope"
+          Molecules::JavaScriptScope.new(@repository, entry, options)
         end
 
         def write_plan(entries, excluded, details: {})
