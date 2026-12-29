@@ -83,3 +83,11 @@ byte-identical with SHA-256
 `7956336373d4afb92a6faad8ec51a55bbce18ba3abc71941c356fdd1b166da15`.
 The fixture contained no Nervus source or credentials. Project scope and
 controller observations still require the admitted Forgejo job.
+
+An offline fixture composed the real Nervus supervisor and ACE adapter
+over an attempt-owned Unix socket. It interrupted the second group after
+the first group's checkpoint was acknowledged. The next attempt reused
+the acknowledged group and ran the unconfirmed group. The subsequent
+refresh admission issued no grants and ran both groups. The fixture
+observed one active attempt at a time and verified the expected Chromium
+and WebKit project identities.
