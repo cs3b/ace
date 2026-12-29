@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "securerandom"
+require "digest"
 
 module Ace
   module TestRunner
@@ -9,6 +10,20 @@ module Ace
       class ReportStorage
         def initialize(base_dir: ".ace-local/test/reports")
           @base_dir = base_dir
+        end
+
+        def resolve_run(reference)
+          unless reference.is_a?(String) && reference.match?(/\A[0-9a-f][0-9a-f-]{3,35}\z/)
+            raise Error, "Specify a saved run ID or an unambiguous prefix of at least four characters"
+          end
+          candidates = report_directories.select do |path|
+            name = File.basename(path)
+            name.match?(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/) && name.start_with?(reference)
+          end
+          raise Error, "Saved run #{reference} was not found or has been removed" if candidates.empty?
+          raise Error, "Saved run prefix #{reference} is ambiguous" unless candidates.one?
+
+          File.expand_path(candidates.first)
         end
 
         def reserve(execution_id = SecureRandom.uuid)
@@ -75,7 +90,11 @@ module Ace
             timestamp: Time.now.iso8601
           }
 
-          summary_data[:issues] = "issues.json" if File.file?(File.join(report_dir, "issues.json"))
+          index = File.join(report_dir, "issues.json")
+          if File.file?(index)
+            summary_data[:issues] = "issues.json"
+            summary_data[:issues_digest] = Digest::SHA256.file(index).hexdigest
+          end
           File.open(summary_file, "wx") { |file| file.write(JSON.pretty_generate(summary_data)) }
           summary_file
         end

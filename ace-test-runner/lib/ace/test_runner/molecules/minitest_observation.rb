@@ -64,7 +64,7 @@ module Ace
           status = STATUS.fetch(result.result_code)
           entry = {
             class_name: result.class_name.to_s, name: result.name.to_s, file: file, line: line,
-            assertions: result.assertions, duration: result.time, status: status.to_s
+            assertions: result.assertions, duration: result.time, seed: Minitest.seed, status: status.to_s
           }
           if status == :skipped
             entry[:reason] = result.failure.message.to_s.encode("UTF-8", invalid: :replace, undef: :replace)

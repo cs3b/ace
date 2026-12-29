@@ -79,7 +79,7 @@ module Ace
           validate_configuration!
 
           start_time = Time.now
-          @execution_evidence = Molecules::ExecutionEvidence.for_invocation(Dir.pwd)
+          @execution_evidence = Molecules::ExecutionEvidence.for_invocation(Dir.pwd, lineage: @options[:lineage])
 
           # Print package context if running in different directory
           if @package_dir && %w[progress progress-file].include?(@configuration.format)
@@ -151,7 +151,7 @@ module Ace
           analyze_failures
 
           # Generate and save report
-          report = @report_generator.generate(@result, test_files)
+          report = build_report(test_files)
 
           # Save reports if configured
           if @configuration.save_reports
@@ -286,7 +286,7 @@ module Ace
           analyze_failures
 
           # Generate and save report
-          report = @report_generator.generate(@result, all_files)
+          report = build_report(all_files)
 
           if @configuration.save_reports
             report_path = save_reports(report)
@@ -345,6 +345,7 @@ module Ace
             per_file: @configuration.per_file,
             profile: @configuration.profile,
             allowed_skips: @configuration.allowed_skips,
+            seed: @options[:seed],
             target_fail_fast: @configuration.execution&.[](:target_fail_fast),
             target_isolation: @configuration.target_isolation
           }
@@ -439,6 +440,7 @@ module Ace
           options = {
             selection_plan: selection,
             allowed_skips: @configuration.allowed_skips,
+            seed: @options[:seed],
             fail_fast: @configuration.fail_fast,
             verbose: @configuration.verbose,
             per_file: @configuration.per_file,  # Allow per-file execution if needed for debugging
@@ -555,11 +557,15 @@ module Ace
             report_root_start_path = @original_dir
           end
 
-          report_root = Atoms::ReportDirectoryResolver.resolve_report_root(
-            @configuration.report_dir,
-            explicit_cli_override: explicit_cli_override,
-            start_path: report_root_start_path
-          )
+          report_root = if @options[:repository_root] && !explicit_cli_override
+            File.expand_path(@configuration.report_dir, @options[:repository_root])
+          else
+            Atoms::ReportDirectoryResolver.resolve_report_root(
+              @configuration.report_dir,
+              explicit_cli_override: explicit_cli_override,
+              start_path: report_root_start_path
+            )
+          end
 
           if explicit_cli_override
             @configuration.report_dir = report_root
@@ -576,6 +582,12 @@ module Ace
             report_root: report_root,
             package_name: package_name
           )
+        end
+
+        def build_report(files)
+          report = @report_generator.generate(@result, files)
+          report.metadata[:lineage] = @execution_evidence.lineage if @execution_evidence.lineage
+          report
         end
 
         def reserve_execution_report

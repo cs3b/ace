@@ -155,6 +155,18 @@ in the index. Use `--format progress`, `--format json` or `--profile` when you
 need more detail. `--quiet` keeps the compact format. `--no-save-reports`
 returns the same verdict without report links.
 
+## Repeat failed Ruby cases
+
+Use `ace-test --failed RUN` to repeat the failed methods in a saved run. Add
+`--issue F01` to use one issue from that run. Use the full run ID or a unique
+prefix of at least four characters. For a case outside Fast, repeat its
+original explicit target, such as `ace-test feat --failed RUN`.
+
+The runner checks the saved report and current declarations before loading
+test code. The new result links to the original run. If a method has been
+renamed or its identity is ambiguous, the runner stops and suggests a fresh
+explicit selection.
+
 ## Execution verdicts
 
 The command and suite use the same exit codes. A completed passing selection returns `0`. A confirmed

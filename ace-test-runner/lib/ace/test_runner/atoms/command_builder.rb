@@ -107,6 +107,7 @@ module Ace
             at_exit { observation.publish(#{options.fetch(:observation_path).inspect}) if Process.pid == pid }
             require "minitest/autorun"
             ARGV.unshift("--verbose") if #{!!options[:profile]}
+            ARGV.unshift("--seed", #{options[:seed].to_s.inspect}) if #{!options[:seed].nil?}
             #{files.map { |file| File.expand_path(file) }.inspect}.each { |file| require file }
           RUBY
           ruby_script_command(script, options)
@@ -148,6 +149,7 @@ module Ace
               pattern = verifier.verify_loaded!(plan)
               args = ["--name", "/" + pattern + "/"]
               args << "--verbose" if #{!!options[:profile]}
+              args.concat(["--seed", #{options[:seed].to_s.inspect}]) if #{!options[:seed].nil?}
               Minitest::Reporters.use! Minitest::Reporters::DefaultReporter.new
               success = verifier.verify_execution!(plan) do
                 Ace::TestRunner::Molecules::MinitestObservation.capture(observation) { Minitest.run(args) }

@@ -3,6 +3,7 @@
 require "securerandom"
 require "json"
 require "fileutils"
+require "digest"
 
 module Ace
   module TestRunner
@@ -12,19 +13,20 @@ module Ace
       class ExecutionEvidence
         CHANNEL = "ACE_TEST_EXECUTION"
         COUNTS = %w[total passed failed errors skipped assertions].freeze
-        attr_reader :identity, :path, :package, :entry_id, :package_path
+        attr_reader :identity, :path, :package, :entry_id, :package_path, :lineage
 
-        def initialize(package_path:, package: nil, entry_id: nil, identity: SecureRandom.uuid, path: nil)
+        def initialize(package_path:, package: nil, entry_id: nil, identity: SecureRandom.uuid, path: nil, lineage: nil)
           @identity = identity
           @package_path = File.realpath(package_path)
           @package = package || File.basename(@package_path)
           @entry_id = entry_id || identity
+          @lineage = lineage
           @path = path || File.join(@package_path, ".ace-local/test/completions", "#{identity}.json")
         end
 
-        def self.for_invocation(package_path)
+        def self.for_invocation(package_path, lineage: nil)
           channel = ENV[CHANNEL]
-          return new(package_path: package_path) unless channel
+          return new(package_path: package_path, lineage: lineage) unless channel
 
           data = JSON.parse(channel, symbolize_names: true)
           raise Error, "Execution package path mismatch" unless File.realpath(package_path) == data[:package_path]
@@ -33,7 +35,8 @@ module Ace
         end
 
         def channel
-          JSON.generate(identity: identity, path: path, package: package, entry_id: entry_id, package_path: package_path)
+          JSON.generate(identity: identity, path: path, package: package, entry_id: entry_id, package_path: package_path,
+            lineage: lineage)
         end
 
         def publish(result, files:, report_dir: nil)
@@ -43,8 +46,12 @@ module Ace
             total: result.total_tests, passed: result.passed, failed: result.failed, errors: result.errors,
             skipped: result.skipped, assertions: result.assertions, duration: result.duration,
             success: result.success?, exit_code: result.exit_code, error: result.execution_error,
-            pending_files: result.pending_files
+            pending_files: result.pending_files, lineage: lineage,
+            cases_digest: Digest::SHA256.hexdigest(JSON.generate(result.cases))
           }
+          if report_dir && File.file?(File.join(report_dir, "issues.json"))
+            data[:issues_digest] = Digest::SHA256.file(File.join(report_dir, "issues.json")).hexdigest
+          end
           FileUtils.mkdir_p(File.dirname(path))
           temporary = "#{path}.#{SecureRandom.uuid}.tmp"
           File.write(temporary, JSON.generate(data))
@@ -99,6 +106,8 @@ module Ace
             summary["execution_id"] == identity && report.dig("metadata", "execution_id") == identity &&
             report["report_path"] == directory && report["files_tested"] == data["selected_files"] &&
             report.dig("result", "total_tests") == data["total"] &&
+            Digest::SHA256.hexdigest(JSON.generate(report.dig("result", "cases"))) == data["cases_digest"] &&
+            summary["issues_digest"] == data["issues_digest"] &&
             COUNTS.all? { |key| summary[key] == data[key] } && summary["success"] == data["success"] &&
             summary["duration"] == data["duration"] && summary["exit_code"] == data["exit_code"] &&
             %w[passed failed errors skipped assertions duration success exit_code].all? { |key| report.dig("result", key) == data[key] }

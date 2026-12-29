@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.3
 title: Rerun only failed Minitest methods
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:30"
 estimate: TBD
@@ -29,10 +29,10 @@ Resolve the saved run in the current repository and checkout. Before executing a
 
 ## Success criteria
 
-- [ ] Three failing methods across two files rerun once each. A fourth, similarly named passing method never runs.
-- [ ] Selecting a card with two failures executes only its two identified cases. A different concurrent run cannot redirect the request.
-- [ ] Observed method identities match the requested multiset. The fresh result links its parent and leaves all earlier failures intact.
-- [ ] Removed, ambiguous or unsafe cases exit 2 with the smallest safe next action. No fallback to a whole file, regex approximation or automatic retry.
+- [x] Three failing methods across two files rerun once each. A fourth, similarly named passing method never runs.
+- [x] Selecting a card with two failures executes only its two identified cases. A different concurrent run cannot redirect the request.
+- [x] Observed method identities match the requested multiset. The fresh result links its parent and leaves all earlier failures intact.
+- [x] Removed, ambiguous or unsafe cases exit 2 with the smallest safe next action. No fallback to a whole file, regex approximation or automatic retry.
 
 ## Vertical slice and resolved questions
 

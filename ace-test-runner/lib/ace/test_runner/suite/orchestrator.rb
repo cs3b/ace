@@ -2,6 +2,7 @@
 
 require "open3"
 require "pathname"
+require "digest"
 require_relative "../formatters/compact_output"
 require_relative "../molecules/report_storage"
 
@@ -37,8 +38,9 @@ module Ace
           puts "Test mode: deterministic (hermetic environment)" unless compact
 
           test_options = (@config.dig("test_suite", "test_options") || {}).dup
-          report_root = normalize_report_root(test_options["report_dir"])
-          test_options["report_dir"] = report_root if report_root
+          report_root = normalize_report_root(test_options["report_dir"]) ||
+            File.expand_path(".ace-local/test/reports", @project_root)
+          test_options["report_dir"] = report_root
 
           display_manager = create_display_manager unless compact
           process_monitor = ProcessMonitor.new(
@@ -87,6 +89,9 @@ module Ace
           code = @packages.map { |package| @results.dig(package.fetch("entry_id"), :verdict) || 2 }.max || 2
           summary[:exit_code] = code
           summary[:target] = test_options["target"] || "fast"
+          summary[:repository] = @project_root || Dir.pwd
+          summary[:fixture_policy] = Digest::SHA256.hexdigest(environment_policy.channel_payload)
+          summary[:lineage] = @config.dig("test_suite", "lineage") if @config.dig("test_suite", "lineage")
           summary[:peak_workers] = process_monitor.peak_parallel
           summary[:worker_limit] = process_monitor.max_parallel
           summary[:duration] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
@@ -116,7 +121,10 @@ module Ace
           directory = storage.reserve(summary.fetch(:execution_id))
           require_relative "../molecules/suite_issue_index"
           issues = Molecules::SuiteIssueIndex.new(directory).save(summary)
-          summary[:issues] = "issues.json" if issues.any?
+          if issues.any?
+            summary[:issues] = "issues.json"
+            summary[:issues_digest] = Digest::SHA256.file(File.join(directory, "issues.json")).hexdigest
+          end
           report = File.join(directory, "summary.json")
           File.open(report, "wx") { |file| file.write(JSON.pretty_generate(summary)) }
           [report, issues]

@@ -11,7 +11,7 @@ module Ace
       # Routes a repository-wide Fast check through the existing suite runner.
       # Package workers and explicit selectors stay on the package runner.
       class TestDispatch
-        WORKER_OPTIONS = %i[module filter config_path profile max_display direct subprocess per_file
+        WORKER_OPTIONS = %i[module filter config_path profile max_display direct subprocess per_file seed
           verbose format report_dir color fail_fast save_reports].freeze
 
         def initialize(repository, options)
@@ -27,6 +27,12 @@ module Ace
             raise Error, "Test module name must not be empty"
           end
 
+          if @options[:failed]
+            return repeat_failures
+          elsif @options[:issue]
+            raise Error, "An issue requires --failed and a saved run ID"
+          end
+
           bind_file_owner
           global = @repository.global_fast?(@options)
           if global && @repository.suite_config
@@ -34,6 +40,7 @@ module Ace
           end
 
           @options[:package_dir] ||= @repository.root if global
+          @options[:repository_root] = repository_for_package(@options[:package_dir])
           reject_excluded_package
           return write_plan([describe(@options)], []) if informational?
 
@@ -41,6 +48,61 @@ module Ace
         end
 
         private
+
+        def repeat_failures
+          if %i[files list plan module filter].any? { |key| @options[key] }
+            raise Error, "--failed cannot be combined with another selection"
+          end
+          if @options[:issue] && !@options[:issue].match?(/\AF\d+\z/)
+            raise Error, "Use an issue ID such as F01 from the saved report"
+          end
+          require_relative "../molecules/failed_selection"
+          selection = Molecules::FailedSelection.new(@repository, @options)
+          requests = selection.requests
+          requests.each do |request|
+            begin
+              describe(@options.merge(request))
+            rescue Error => e
+              original = request.fetch(:original_target)
+              raise Error, "#{e.message}. Repeat the original #{original.inspect} target explicitly when required."
+            end
+          end
+          source = selection.source
+          lineage = {run: source.identity, issue: @options[:issue]}
+          if source.suite?
+            return repeat_suite(requests, lineage, source)
+          end
+
+          request = requests.fetch(0)
+          @options.merge!(request, repository_root: @repository.root,
+            lineage: lineage.merge(entry_id: request[:source_entry], package_run: request[:source_package_run]))
+          nil
+        end
+
+        def repository_for_package(path)
+          if path && path != @repository.root && !path.start_with?(@repository.root + File::SEPARATOR)
+            Molecules::RepositoryScope.new(path).root
+          else
+            @repository.root
+          end
+        end
+
+        def repeat_suite(requests, lineage, source)
+          require "digest"
+          suite = @repository.suite_config&.fetch("test_suite") || {}
+          policy = Models::EnvironmentPolicy.from_config(suite["environment"])
+          fingerprint = Digest::SHA256.hexdigest(policy.channel_payload)
+          unless source.summary["fixture_policy"] == fingerprint
+            raise Error, "Suite fixture policy changed since run #{source.identity}. Request a new explicit scope."
+          end
+          packages = requests.map do |request|
+            path = request.fetch(:package_dir)
+            {"name" => File.basename(path), "path" => path, "selectors" => request.fetch(:files), "seed" => request[:seed],
+             "lineage" => lineage.merge(entry_id: request[:source_entry], package_run: request[:source_package_run])}
+          end
+
+          run_suite(suite, packages, requests.first.fetch(:target), lineage: lineage)
+        end
 
         def informational?
           @options[:list] || @options[:plan]
@@ -91,8 +153,11 @@ module Ace
           return write_plan(entries, excluded) if @options[:plan]
           raise Error, "No Fast packages selected" if packages.empty?
 
+          run_suite(@repository.suite_config.fetch("test_suite"), packages, "fast")
+        end
+
+        def run_suite(suite, packages, target, lineage: nil)
           require_relative "../suite"
-          suite = @repository.suite_config.fetch("test_suite")
           provided = WORKER_OPTIONS & @options.fetch(:explicit_options)
           worker_options = (suite["test_options"] || {}).merge(@options.slice(*provided).transform_keys(&:to_s))
           %w[config_path report_dir].each do |key|
@@ -100,8 +165,8 @@ module Ace
           end
           quiet_output = %w[compact json].include?(@options[:format])
           suite = suite.merge("packages" => packages, "max_parallel" => suite.fetch("max_parallel", 1),
-            "compact" => quiet_output, "output_format" => @options[:format],
-            "test_options" => worker_options.merge("target" => "fast"))
+            "compact" => quiet_output, "output_format" => @options[:format], "lineage" => lineage,
+            "test_options" => worker_options.merge("target" => target))
           Dir.chdir(@repository.root) { Suite.run("test_suite" => suite) }
         end
 

@@ -38,7 +38,7 @@ module Ace
 
           package["entry_id"] ||= SecureRandom.uuid
           evidence = Molecules::ExecutionEvidence.new(package_path: package["path"],
-            package: package["name"], entry_id: package["entry_id"])
+            package: package["name"], entry_id: package["entry_id"], lineage: package["lineage"])
 
           # Build command
           cmd = build_command(package, test_options)
@@ -256,6 +256,8 @@ module Ace
             cmd_parts << "--report-dir" << pkg_report_dir
           end
 
+          seed = package["seed"] || options["seed"]
+          cmd_parts.concat(["--seed", seed.to_s]) if seed
           %w[module filter config_path profile max_display].each do |key|
             cmd_parts.concat(["--#{key.tr('_', '-')}", options[key].to_s]) if options[key]
           end
@@ -265,6 +267,7 @@ module Ace
 
           target = options["target"]
           cmd_parts << "--target" << target if target && !target.to_s.empty?
+          cmd_parts.concat(Array(package["selectors"]))
 
           cmd_parts
         end

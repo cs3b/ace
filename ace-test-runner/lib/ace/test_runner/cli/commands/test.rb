@@ -91,6 +91,9 @@ module Ace
           option :module, type: :string, desc: "Narrow to a declared functional module"
           option :list, type: :boolean, desc: "Inventory packages, targets and modules without executing tests"
           option :plan, type: :boolean, desc: "Describe the admitted selection without executing tests"
+          option :failed, type: :string, desc: "Repeat only failed cases in the saved run"
+          option :issue, type: :string, desc: "Repeat only the selected issue from --failed"
+          option :seed, type: :string, desc: "Use a specific Minitest seed"
 
           # Execution mode options
           option :parallel, type: :boolean, desc: "Run tests in parallel (experimental)"
@@ -125,9 +128,13 @@ module Ace
               return 0
             end
 
+            if options[:seed] && !options[:seed].match?(/\A\d+\z/)
+              raise ArgumentError, "Minitest seed must be a nonnegative integer"
+            end
+
             # Type-convert numeric options (ace-support-cli returns strings, Thor converted to integers)
             # This maintains parity with the Thor implementation
-            numeric_options = %i[timeout max_display profile cleanup_keep cleanup_age]
+            numeric_options = %i[timeout max_display profile cleanup_keep cleanup_age seed]
             numeric_options.each do |key|
               options[key] = options[key].to_i if options[key]
             end
