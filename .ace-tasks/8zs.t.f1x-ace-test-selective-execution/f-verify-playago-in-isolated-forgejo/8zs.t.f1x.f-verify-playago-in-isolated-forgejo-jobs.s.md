@@ -92,3 +92,14 @@ smoke fix. The 13 pilot tests passed after the rebase, and
 Commit `4af10c264` carries the shared skip policy. A network-disabled
 Linux Node 24 fixture verified that the launcher allows the macOS-only
 case to be skipped and requires the Linux case when it is selected.
+
+Commit `9d929dd7` adds the operator's independent manifest preparation.
+It collects registrations in a clean approved Linux checkout and records
+the exact Git and runner identities. The controller checks that the
+admitted artifact matches the digest used by the frozen install.
+The updated branch passed all 14 local pilot tests and the scoped
+TypeScript check. A sandboxed macOS sample reconciled 34 cases across
+the four phases, including the three approved editor labels. The
+standalone frontend configuration and a prior real PostgreSQL receipt
+matched the collected identities. The complete Linux collection and
+operator dispatch remain pending.
