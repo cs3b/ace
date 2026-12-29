@@ -91,3 +91,12 @@ the acknowledged group and ran the unconfirmed group. The subsequent
 refresh admission issued no grants and ran both groups. The fixture
 observed one active attempt at a time and verified the expected Chromium
 and WebKit project identities.
+
+On candidate `03fe7d52`, native Playwright collection registered 392
+Chromium cases, including one expected skip, and one WebKit voice case
+in 65 files. The controller's offline dry selection assigned all 393
+case identities to two disjoint shards under both CLI build decisions.
+Installed Full plan `298abca7` recorded the browser matrix, conditional
+CLI check and supplemental checks as controller obligations. A local
+`CI=1` execution request on the same pin refused with exit 2 before
+creating a run.
