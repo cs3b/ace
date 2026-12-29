@@ -162,3 +162,25 @@ protected application bridge and shared Mac invocation match
 planner and application cases. Full plan `77c70ffb` lists one protected
 application operation, all four case phases and the controller's
 separate browser and reference obligations.
+
+## Verified pilot draft
+
+[Draft PR #732](https://github.com/cs3b/st-playago-travel/pull/732) is open
+at `63cabd1fd06e9cf862a1a47ffd92b623db13c226` against published main
+`d73d2ca7cfe3f61f648c97e8480ddec9192fbfdf`. It includes the local
+runner adoption from draft #731 and the protected bridge. The frozen
+archive contains the same Gemfile and lock bytes as the draft. All
+15 controller tests passed on the draft checkout.
+
+Local app gate job 777 passed 363 SQL cases and recorded one timeout
+in an unchanged frontend gallery case. The installed file run
+`f5b3ddcd` passed that case in 6.765 seconds. Job 779 reused the
+verified SQL receipt on the same candidate and passed 4,190 Node,
+1,437 frontend and 1,303 ordinary integration cases. It recorded one
+platform skip and 363 ordinary SQL skips. All five builds and both
+browser smokes passed. The queue waited 146.932 seconds and the local
+gate took 1,781.915 seconds. Assignment `8zsivq` records the successful
+gate, the earlier failure and the verified draft identity.
+
+The admitted Linux job, its independent native inventory, and release
+qualification still require an operator-approved published revision.

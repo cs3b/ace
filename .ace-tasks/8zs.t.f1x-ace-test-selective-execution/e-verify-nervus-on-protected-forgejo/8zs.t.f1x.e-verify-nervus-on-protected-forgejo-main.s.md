@@ -161,3 +161,13 @@ two guides and removed trailing blank lines from three pilot scripts.
 The four tests passed on that tree in run `341ae304`. The Forgejo
 workstream received the final draft identity. Operator qualification
 still requires the common published revision and target runner image.
+
+The Forgejo workstream incorporated the exact adapter commit
+`1283bfb0f57d0c0a7a4b28d50a46d2731d8d03cc` into
+[combined draft #333](https://github.com/cs3b/st-nervus-chat/pull/333)
+as a parent of `d889e72c`. The current combined draft observed at
+`63e345cab8c0916cb76ef05583e505db3548c84b` retains that ancestry.
+The workstream verified a clean frozen install with the checksum-matched
+gem in the bundle cache. It owns the final shared qualification and the
+single operator-run Forgejo pilot after publication. Draft #334 preserves
+the adapter source used for the combined revision.
