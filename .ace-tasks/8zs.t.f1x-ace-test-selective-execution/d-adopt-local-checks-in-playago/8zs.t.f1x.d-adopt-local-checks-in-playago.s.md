@@ -70,8 +70,9 @@ native baseline, queue and the existing full-required audit hold.
 All 828 ordinary file owners and environments matched the generated ACE
 scopes. Native collection counted 8,334 registrations, including 363
 environment-gated skips. The SQL inventory independently found the same
-363 database cases across 70 files. Exact case identities matched on a
-17-file sample spanning Admin, Print and dataseed, with 158 registrations.
+363 database cases across 70 files. The installed ACE adapter's complete
+collection matched all 8,334 native identities across 828 files, with no
+missing or extra registrations.
 Native counts were 301 Node, 538 frontend and 59 integration for Admin,
 139 integration for Print and 423 integration for dataseed. Fast was
 verified to ignore a local dotenv sentinel, and a shared-source edit
