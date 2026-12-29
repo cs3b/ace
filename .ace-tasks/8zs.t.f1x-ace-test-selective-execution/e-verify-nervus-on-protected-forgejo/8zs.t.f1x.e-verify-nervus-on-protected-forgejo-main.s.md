@@ -122,3 +122,16 @@ required timing and process observations. The workstreams will use one
 shared pilot after approval of the synchronized published revision
 containing the adapter. The current published source remains
 `1dbd6dd5`; the local implementation is `03fe7d52`.
+
+The Forgejo workstream will operate the single job, provide the existing
+supervisor and observe the worker's exit and cleanup. The ACE adapter
+provides `io.feedback` with the same group keys and acknowledgements.
+Both workstreams will compare the same 50 cases from the pilot evidence.
+
+The offline handoff `nervus-ace-f1x10-frozen-gems.tar.gz` contains both
+Gemfiles, 71 archives including Bundler, and a checksum manifest. All
+archives declare the Ruby platform and four build native extensions
+from source. The archive was checked against the exact consumer lock and
+the recorded gem digests. Its SHA-256 is
+`a14c02547d1c58d02667835023d415e0feac29a9707138774703ca48b86e2bbc`.
+The operator's Linux x64 image needs its own installation check.

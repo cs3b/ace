@@ -119,3 +119,12 @@ the terminal checkpoint in 0.485 seconds. The failure prefix retained
 6,300 identities and left integration pending. A mismatched identity
 returned 2, and interruption returned 130. Both produced incomplete
 application evidence.
+
+Commit `80c561a5` handles cancellation of the protected worker. An isolated
+Linux UID 1001 exercise sent SIGTERM while installed ACE was running a
+synthetic native operation. The wrapper exited 130 in 0.41 seconds,
+removed its scratch checkout, and left no native process or controller
+socket. The root controller received verdict 130 with no case inventory
+and the summary kept `qualifiesRelease: false`. All 15 local pilot tests
+passed, including a real detached-process regression test. The shared
+Mac `pinned.py` matches the baseline byte for byte.
