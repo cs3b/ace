@@ -49,10 +49,12 @@ class SuiteConfigCliTest < Minitest::Test
     with_config do |root|
       path = File.join(root, "chosen.yml")
       File.write(path, YAML.dump(config("chosen")))
+      expected = config("chosen")
+      expected.fetch("test_suite").merge!("compact" => true, "output_format" => nil)
       ["chosen.yml", path].each do |argument|
         output, status = run_cli(root, "--config", argument)
         assert status.success?, output
-        assert_equal config("chosen"), selected(output)
+        assert_equal expected, selected(output)
       end
     end
   end
