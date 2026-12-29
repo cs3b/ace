@@ -1,0 +1,12 @@
+{
+  "presets": [
+    "code-valid"
+  ],
+  "description": "ACE Test task contracts, command documentation, packaging and repository integration",
+  "file_patterns": {
+    "exclude": [
+      "ace-test-runner/lib/**",
+      "ace-test-runner/test/**"
+    ]
+  }
+}

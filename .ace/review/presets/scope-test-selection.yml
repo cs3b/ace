@@ -1,0 +1,21 @@
+{
+  "presets": [
+    "code-valid"
+  ],
+  "description": "ACE Test selection, Minitest execution, verdicts and failure replay",
+  "file_patterns": {
+    "include": [
+      "ace-test-runner/lib/**",
+      "ace-test-runner/test/**",
+      "ace-test-runner/exe/**",
+      ".ace-tasks/**/contract.md"
+    ],
+    "exclude": [
+      "ace-test-runner/**/javascript/**",
+      "ace-test-runner/**/javascript_*.rb",
+      "ace-test-runner/**/suite/**",
+      "ace-test-runner/**/{protected_full,resume_selection,execution_evidence,input_snapshot,fixture_environment}.rb",
+      "ace-test-runner/test/feat/{resume_selection_cli,installed_runtime_subprocess,hermetic_environment,fixture_dependency_resolution}_test.rb"
+    ]
+  }
+}
