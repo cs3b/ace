@@ -242,3 +242,21 @@ produced the exact #732 tree `5da25f88106537480d6eb3e958f111c1a9d881fe`.
 A separate temporary combination with #733 at `8fa20d8d` passed 23 pilot
 tests. Neither projection changes the source branches. The final gate,
 independent review and the same-revision operator comparison remain open.
+
+## Local image preflight
+
+The tracked Dockerfile at `ed45935b` built on Linux arm64 with a local
+Ruby 3.4.8 stage and Bundler 2.7.2. The image ID was
+`sha256:1a1458e81487e6eb762c5ed3c3594ce1bdb8db9079487d2890ef4df61d4e1876`.
+All five controller modules matched Git. The 588-entry package inventory
+had SHA-256 `1b4795a0e562ba3d3bbff28c2eeb1b33de77cf1b9af773945f58c9ebc269b07a`.
+UID and GID 1001 passed the Ruby, Bundler, Node 24.22.3, npm 11.6.2,
+PostgreSQL 16.16, process, MP4 and Chromium checks. Bubblewrap could
+not create an unprivileged network namespace. The host check returned
+2 with `qualifiesRelease: false` before staging any project source.
+The operator needs an isolated VM that permits this sandbox.
+
+The local projection with the newer #733 at `2f3967b5` also built.
+All six Python modules matched that projected tree, and the worker
+imported the ACE controller and independent references as UID 1001.
+These probes do not authorize a dispatch.
