@@ -128,3 +128,19 @@ passing cases. Collection refused before the test body ran. The final-pin
 Feat run `3cc8024f` removed two independent clones and the template.
 E2E run `e99855bc` completed all four Chromium cases with zero retries
 and removed its clone and template.
+
+## Phase timing sample
+
+The instrumented `lens.test.tsx` run `95c1aec9` passed two cases
+on the final pin. The project lock took 50 ms. Vitest preparation took
+1,081 ms, collection 1,397 ms, execution 768 ms and cleanup 9 ms.
+Fingerprinting inputs before and after the run took 2,426 ms combined
+out of 6,211 ms. The compact formatter emitted 198 bytes. A separate
+trace of the same file observed five processes and 714,752 KiB peak
+summed RSS. These traces are separate from the comparable p95 series.
+
+Across the first seven ordinary global samples, the app phase took a
+median of 192.222 seconds, CLI took 43.794 seconds and root scripts
+took 5.089 seconds. In the seventh sample, the app phase took 202.420
+seconds. The measured case durations summed to 46.387 seconds across
+195 files. The app phase accounts for most of the global wall time.

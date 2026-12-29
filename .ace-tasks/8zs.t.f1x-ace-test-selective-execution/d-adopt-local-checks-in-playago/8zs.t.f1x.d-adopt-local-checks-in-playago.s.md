@@ -135,3 +135,11 @@ same pending result before and after the run. The ordinary
 `event-inventory.postgres.test.ts` run `45472970` skipped its one case
 and exited 2 with no passing cases. A separate PostgreSQL 16 run of the
 same file passed its one case and recorded disposable cluster cleanup.
+
+An instrumented run of the five Admin date-time cases on `5dc58f63`
+measured 307 ms for Vitest preparation, 131 ms for collection,
+112 ms for execution and 4 ms for cleanup. The direct package
+selection acquired no project verification queue slot. Fingerprinting
+inputs before and after the run took 4,330 ms combined out of 5,006 ms.
+The compact formatter emitted 205 bytes. This run is separate from
+the 20-observation warm timing series.
