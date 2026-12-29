@@ -52,6 +52,8 @@ module Ace
           end
 
           selected = selectors
+          files = selected.map { |selector| selector.fetch(:file) }.uniq
+          native = @options[:native_cases]
           by_module = module_files
           all_groups = declarations.map { |declaration| resolve_vitest(declaration) }
           claims = all_groups.flat_map do |group|
@@ -61,15 +63,41 @@ module Ace
 
           @groups = all_groups.filter_map do |group|
             original = group.fetch(:files)
-            files = by_module ? original & by_module : original
-            files &= selected if selected.any?
-            next if files.empty?
+            admitted = by_module ? original & by_module : original
+            admitted &= files if files.any?
+            if native
+              cases = native.select do |item|
+                item.values_at("project", "environment") == group.values_at(:project, :environment) &&
+                  admitted.include?(item["file"])
+              end
+              admitted &= cases.map { |item| item.fetch("file") }
+            end
+            next if admitted.empty?
 
-            group.merge(files: files, expected_cases: original == files ? group[:expected_cases] : nil)
+            lines = selected.select { |selector| selector[:line] && admitted.include?(selector.fetch(:file)) }
+            if (lines.any? || cases&.any?) && !group[:case_selection]
+              sample = admitted.first
+              raise Error, "Vitest selection is indivisible in #{group.fetch(:project).inspect}. Run ace-test --package #{entry.fetch('name')} #{target} #{sample} explicitly."
+            end
+
+            count = group[:expected_cases] if original == admitted && lines.empty? && !cases
+            group.merge(files: admitted, expected_cases: count).tap do |selection|
+              selection[:lines] = lines.group_by { |item| item.fetch(:file) }.transform_values { |items| items.map { |item| item.fetch(:line) } } if lines.any?
+              selection[:native_cases] = cases if cases&.any?
+            end
           end
-          unknown = selected - @groups.flat_map { |group| group.fetch(:files) }
+          unknown = files - @groups.flat_map { |group| group.fetch(:files) }
           unless unknown.empty?
             raise Error, "Test file is outside #{entry.fetch('name')} / #{target}: #{unknown.first}"
+          end
+          if native && native.tally != @groups.flat_map { |group| group.fetch(:native_cases, []) }.tally
+            raise Error, "A saved Vitest case no longer belongs to #{entry.fetch('name')} / #{target}"
+          end
+          selected.select { |selector| selector[:line] }.each do |selector|
+            matches = @groups.count { |group| group.fetch(:files).include?(selector.fetch(:file)) }
+            if matches != 1
+              raise Error, "Vitest line selector belongs to #{matches} projects: #{selector.values_at(:file, :line).join(':')}. Use an exact run issue."
+            end
           end
           raise Error, "No test files in #{entry.fetch('name')} / #{target}" if @groups.empty?
 
@@ -120,22 +148,26 @@ module Ace
             raise Error, "expected_cases must be a positive integer in #{entry.fetch('name')} / #{target}"
           end
           config = owned_file(group[:config]) if group[:config]
+          case_selection = group.fetch(:case_selection, false)
+          raise Error, "Vitest case_selection must be boolean" unless [true, false].include?(case_selection)
+
           allowed = group.fetch(:allowed_skips, [])
           unless allowed.is_a?(Array) && allowed.all? { |item| item.is_a?(String) && !item.empty? }
             raise Error, "allowed_skips must list native Vitest test IDs"
           end
           {engine: "vitest", config: config, project: group.fetch(:project), environment: group.fetch(:environment),
-           files: expand_patterns(group[:files]), expected_cases: count, allowed_skips: allowed}
+           files: expand_patterns(group[:files]), expected_cases: count, allowed_skips: allowed, case_selection: case_selection}
         end
 
         def selectors
-          Array(@options[:files]).map do |arg|
+          selected = Array(@options[:files]).map do |arg|
             selection = Atoms::LineNumberResolver.parse_file_with_line(arg)
-            if selection[:line]
-              raise Error, "Use a whole Vitest file selector: #{arg}"
-            end
-            owned_file(selection.fetch(:file), absolute: true)
+            selection.merge(file: owned_file(selection.fetch(:file), absolute: true))
           end.uniq
+          if selected.any? { |selector| selector[:line] } && selected.any? { |selector| selector[:line].nil? }
+            raise Error, "Choose whole Vitest files or exact file:line selectors"
+          end
+          selected
         end
 
         def module_files

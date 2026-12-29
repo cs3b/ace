@@ -315,23 +315,18 @@ module Ace
         end
 
         def report_directories
-          top_level = Dir.glob(File.join(@base_dir, "*"))
-            .select { |d| File.directory?(d) && !File.symlink?(d) }
+          return [] unless Dir.exist?(@base_dir)
 
-          dirs = []
-          top_level.each do |entry|
-            if File.exist?(File.join(entry, "summary.json"))
-              dirs << entry
-              next
-            end
+          base = File.realpath(@base_dir)
+          Dir.glob("**/summary.json", base: base).filter_map do |relative|
+            path = File.join(base, relative)
+            directory = File.dirname(path)
+            next if File.symlink?(path) || File.realpath(directory) != directory
 
-            nested = Dir.glob(File.join(entry, "*"))
-              .select { |d| File.directory?(d) && !File.symlink?(d) }
-              .select { |d| File.exist?(File.join(d, "summary.json")) }
-            dirs.concat(nested)
+            directory
+          rescue SystemCallError
+            nil
           end
-
-          dirs
         end
       end
     end

@@ -23,7 +23,7 @@ module Ace
           else
             [package_request(source, issue: @options[:issue])].compact
           end
-          raise Error, "Run #{source.identity} has no failed Minitest methods" if selected.empty?
+          raise Error, "Run #{source.identity} has no independently repeatable failures" if selected.empty?
 
           if @options[:package_dir] && selected.any? { |request| request.fetch(:package_dir) != @options[:package_dir] }
             raise Error, "The requested failures include cases in another package"
@@ -58,12 +58,13 @@ module Ace
 
         def package_request(run, issue:, entry: nil)
           path, entry_id, report = run.package_report(@repository.root, entry: entry)
-          failed = Array(report.dig("result", "cases")).select { |result| %w[failed error].include?(result["status"]) }
+          cases = Array(report.dig("result", "cases"))
+          failed = cases.select { |result| %w[failed error].include?(result["status"]) }
           if issue
             card = run.issue(issue)
             identities = Array(card["cases"])
             unless card["kind"] == "case" && identities.any? && identities.all? { |identity| failed.any? { |f| same_case?(f, identity) } }
-              raise Error, "Issue #{issue} has no independently repeatable failure"
+              raise Error, "Issue #{issue} has no independently repeatable failure. Inspect its card for the explicit scope."
             end
             failed = failed.select { |result| identities.any? { |identity| same_case?(result, identity) } }
           end
@@ -71,8 +72,15 @@ module Ace
 
           target = @options[:target] || "fast"
           original_target = report.dig("configuration", "target") || "fast"
-          if target != "fast" && original_target != target
+          javascript = report.dig("metadata", "engine") == "vitest"
+          if (target != "fast" || javascript) && original_target != target
             raise Error, "Original run used #{original_target.inspect}. Repeat that target explicitly."
+          end
+          if javascript
+            validate_vitest_cases!(failed, cases, path, target)
+            return {package_dir: path, target: target, files: failed.map { |item| item.fetch("file") }.uniq,
+                    native_cases: failed.map { |item| item.slice("project", "environment", "file", "suite_path", "name", "parameter_row") },
+                    source_entry: entry_id, source_package_run: run.identity, original_target: original_target}
           end
           selectors = reconcile(failed, path)
           seeds = failed.map { |result| result["seed"] }.uniq
@@ -82,7 +90,25 @@ module Ace
         end
 
         def same_case?(left, right)
+          if left["engine"] == "vitest"
+            return right.is_a?(Hash) && %w[engine package project environment file engine_id].all? { |key| left[key] == right[key] }
+          end
+
           right.is_a?(Hash) && %w[class_name name file line].all? { |key| left[key] == right[key] }
+        end
+
+        def validate_vitest_cases!(failed, original, path, target)
+          key = %w[project environment file suite_path name parameter_row]
+          counts = original.map { |item| item.values_at(*key) }.tally
+          failed.each do |item|
+            file = item["file"]
+            unless item["engine"] == "vitest" && file.is_a?(String) && file.start_with?(path + File::SEPARATOR)
+              raise Error, "Invalid native case identity in saved run #{source.identity}"
+            end
+            unless item["independently_selectable"] && counts.fetch(item.values_at(*key)) == 1
+              raise Error, "Saved Vitest case has no unique independent identity. Run ace-test --package #{item['package']} #{target} #{file} explicitly."
+            end
+          end
         end
 
         def reconcile(failures, package_dir)

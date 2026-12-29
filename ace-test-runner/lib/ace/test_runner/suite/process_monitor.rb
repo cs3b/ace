@@ -38,7 +38,8 @@ module Ace
 
           package["entry_id"] ||= SecureRandom.uuid
           evidence = Molecules::ExecutionEvidence.new(package_path: package["path"],
-            package: package["name"], entry_id: package["entry_id"], lineage: package["lineage"])
+            package: package["name"], entry_id: package["entry_id"], lineage: package["lineage"],
+            native_cases: package["native_cases"])
 
           # Build command
           cmd = build_command(package, test_options)

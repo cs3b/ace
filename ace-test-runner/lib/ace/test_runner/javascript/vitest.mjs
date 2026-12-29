@@ -2,12 +2,13 @@ import { createRequire } from "node:module";
 import { readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { caseIdentity, ExactSelectionError, selectExact } from "./vitest_selection.mjs";
 
 const [requestPath, resultPath] = process.argv.slice(2);
 const request = JSON.parse(await readFile(requestPath, "utf8"));
 const resolveLocal = createRequire(join(request.root, "package.json"));
 const contexts = [];
-const result = { version: 1, cases: [], incomplete: [], groups: [], runtime: { node: process.version } };
+const result = { version: 1, cases: [], filtered_cases: [], incomplete: [], groups: [], runtime: { node: process.version } };
 
 function localDependency(name) {
   let path;
@@ -37,7 +38,7 @@ function projectKey(project, file) {
 
 function casesIn(module, group) {
   const occurrences = new Map();
-  return Array.from(module.children.allTests(), (test) => {
+  const cases = Array.from(module.children.allTests(), (test) => {
     const path = [];
     for (let parent = test.parent; parent.type === "suite"; parent = parent.parent) {
       path.unshift(parent.name);
@@ -61,6 +62,7 @@ function casesIn(module, group) {
       parameter_row: test.options.each ? test.name : null,
       occurrence,
       engine_id: test.id,
+      independently_selectable: group.case_selection,
       mode: test.options.mode,
       duration: details ? details.duration / 1000 : null,
       retries: details?.retryCount ?? 0,
@@ -69,6 +71,18 @@ function casesIn(module, group) {
       diagnostics: diagnostics(outcome.errors),
     };
   });
+  for (const test of cases) {
+    if (occurrences.get(JSON.stringify([...test.suite_path, test.name])) !== 1) {
+      test.independently_selectable = false;
+    }
+  }
+  return cases;
+}
+
+function suiteErrors(suite) {
+  return suite.errors().concat(
+    suite.children.array().filter((child) => child.type === "suite").flatMap(suiteErrors),
+  );
 }
 
 function readNative(result, group) {
@@ -82,8 +96,9 @@ function readNative(result, group) {
     if (!expected.delete(projectKey(module.project.name, module.moduleId))) {
       throw new Error(`Unexpected Vitest result for ${module.project.name} / ${module.moduleId}`);
     }
-    if (module.errors().length) {
-      throw new Error(`${module.moduleId}: ${module.errors().map(errorText).join("; ")}`);
+    const errors = suiteErrors(module);
+    if (errors.length) {
+      throw new Error(`${module.moduleId}: ${errors.map(errorText).join("; ")}`);
     }
     const observed = casesIn(module, group);
     if (!observed.length) throw new Error(`No native Vitest cases in ${module.moduleId}`);
@@ -179,31 +194,41 @@ try {
     if (active.expected_cases != null && item.cases.length !== active.expected_cases) {
       throw new Error(`Expected ${active.expected_cases} Vitest cases, collected ${item.cases.length}`);
     }
+    item.selection = selectExact(item.specs, item.cases, active);
   }
-  for (const [index, { context, specs, group, cases }] of prepared.entries()) {
+  result.selected_count = prepared.reduce((count, item) => count + item.selection.selected.length, 0);
+  for (const [index, { context, group, cases, selection }] of (request.preflight ? [] : prepared).entries()) {
     active = group;
     phase = "execution";
-    const observed = readNative(await context.runTestSpecifications(specs), group);
-    const identities = (items) => items.map((item) => JSON.stringify([item.engine_id, item.suite_path, item.name, item.occurrence])).sort();
+    const observed = readNative(await context.runTestSpecifications(selection.specs), group);
+    const identities = (items) => items.map((item) => JSON.stringify([item.engine_id, caseIdentity(item), item.occurrence])).sort();
     if (JSON.stringify(identities(observed)) !== JSON.stringify(identities(cases))) {
       throw new Error("Vitest cases changed between collection and execution");
     }
-    result.cases.push(...observed);
-    const unfinished = observed.filter((test) => test.status === "pending" ||
+    const selectedIds = new Set(selection.selected.map((test) => test.engine_id));
+    const completed = observed.filter((test) => selectedIds.has(test.engine_id));
+    const filtered = observed.filter((test) => !selectedIds.has(test.engine_id));
+    if (filtered.some((test) => !["skipped", "todo"].includes(test.status) || test.duration != null)) {
+      throw new Error("Vitest ran a case outside the verified selection");
+    }
+    result.filtered_cases.push(...filtered.map((test) => ({ ...test, status: "filtered_out" })));
+    result.cases.push(...completed);
+    const unfinished = completed.filter((test) => test.status === "pending" ||
       (["skipped", "todo"].includes(test.status) && !group.allowed_skips.includes(test.engine_id)));
-    if (unfinished.length || observed.every((test) => ["skipped", "todo"].includes(test.status))) {
+    if (unfinished.length || completed.every((test) => ["skipped", "todo"].includes(test.status))) {
       result.incomplete.push({
         kind: "incomplete", files: group.files, reason: "Vitest selected cases did not complete",
         diagnostic: unfinished.map((test) => `${test.status}: ${[...test.suite_path, test.name].join(" > ")}`).join("; "),
       });
     }
-    result.groups.push({ project: group.project, environment: group.environment, files: group.files, count: observed.length });
-    if (request.fail_fast && observed.some((test) => test.status === "failed")) {
+    result.groups.push({ project: group.project, environment: group.environment, files: group.files, count: completed.length });
+    if (request.fail_fast && completed.some((test) => test.status === "failed")) {
       result.pending_files = prepared.slice(index + 1).flatMap((pending) => pending.group.files);
       break;
     }
   }
 } catch (error) {
+  if (error instanceof ExactSelectionError && phase === "setup") result.refusal = errorText(error);
   result.incomplete.push({
     kind: phase,
     files: active?.files ?? [],
@@ -213,10 +238,28 @@ try {
   console.error(error);
 } finally {
   for (const context of contexts) {
+    const cleanupErrors = [];
+    const logger = context.logger;
+    const logError = logger.error;
+    // Vitest 4 reports rejected teardown promises to its logger and resolves
+    // close(). Observe that invocation directly instead of interpreting logs.
+    logger.error = function (message, ...details) {
+      cleanupErrors.push(...(details.length ? details : [message]));
+      return Reflect.apply(logError, this, [message, ...details]);
+    };
     try {
       await context.close();
     } catch (error) {
-      result.incomplete.push({ kind: "cleanup", files: [], reason: "Vitest cleanup failed", diagnostic: errorText(error) });
+      cleanupErrors.push(error);
+    } finally {
+      logger.error = logError;
+    }
+    if (cleanupErrors.length) {
+      delete result.refusal;
+      result.incomplete.push({
+        kind: "cleanup", files: [], reason: "Vitest cleanup failed",
+        diagnostic: cleanupErrors.map(errorText).join("; "),
+      });
     }
   }
 }

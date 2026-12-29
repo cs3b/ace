@@ -28,6 +28,9 @@ module Ace
           entries.each_with_index do |entry, index|
             entry[:id] = format("F%02d", index + 1)
             entry[:path] = "issues/#{entry.fetch(:id)}.md"
+            if entry.delete(:repeatable_native)
+              entry[:reproduction] = ["ace-test", @target, "--failed", @evidence.identity, "--issue", entry.fetch(:id)]
+            end
             write_card(entry)
           end
           issue_index = {execution_id: @evidence.identity, entry_id: @evidence.entry_id,
@@ -63,6 +66,7 @@ module Ace
           title = [case_label(identity), location].join(" at ")
           {kind: "case", title: tidy(title), diagnostic: tidy(case_data[:message]), cases: [identity],
            location: location, blocked_count: 0,
+           repeatable_native: case_data[:independently_selectable],
            reproduction: ["ace-test", "--package", @evidence.package, @target, identity.fetch(:file)]}
         end
 
@@ -81,7 +85,7 @@ module Ace
               observed.key?(identity.values_at(:class_name, :name, :file))
             end
             {kind: group.fetch(:kind), title: tidy(group.fetch(:reason)), diagnostic: tidy(group[:diagnostic]),
-             cases: blocked, files: files, blocked_count: blocked.size}
+             cases: blocked, files: files, blocked_count: blocked.size, reproduction: group[:reproduction]}
           end
         end
 

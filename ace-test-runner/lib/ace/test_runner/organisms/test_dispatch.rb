@@ -42,6 +42,9 @@ module Ace
           end
 
           bind_file_owner
+          if (cases = Molecules::ExecutionEvidence.native_selection(@options[:package_dir]))
+            @options[:native_cases] = cases
+          end
           global = @repository.global_fast?(@options)
           if global && @repository.packages.any? && !standalone_javascript?
             return inspect_or_run_suite
@@ -52,10 +55,7 @@ module Ace
           @options[:repository_root] = repository_for_package(@options[:package_dir])
           reject_excluded_package
           return write_plan([describe(@options)], []) if informational?
-          if (entry = @repository.javascript.find(@options[:package_dir]))
-            require_relative "javascript_test_run"
-            return JavaScriptTestRun.new(javascript_scope(entry, @options), @repository, @options).run
-          end
+          return run_javascript if @repository.javascript.find(@options[:package_dir])
 
           nil
         end
@@ -129,6 +129,8 @@ module Ace
             begin
               describe(@options.merge(request))
             rescue Error => e
+              raise if request[:native_cases]
+
               original = request.fetch(:original_target)
               raise Error, "#{e.message}. Repeat the original #{original.inspect} target explicitly when required."
             end
@@ -142,6 +144,8 @@ module Ace
           request = requests.fetch(0)
           @options.merge!(request, repository_root: @repository.root,
             lineage: lineage.merge(entry_id: request[:source_entry], package_run: request[:source_package_run]))
+          return run_javascript if request[:native_cases]
+
           nil
         end
 
@@ -163,7 +167,17 @@ module Ace
           end
           packages = requests.map do |request|
             path = request.fetch(:package_dir)
-            {"name" => File.basename(path), "path" => path, "selectors" => request.fetch(:files), "seed" => request[:seed],
+            javascript = request[:native_cases] && @repository.javascript.find(path)
+            if request[:native_cases]
+              raise Error, "The original JavaScript package is no longer declared" unless javascript
+
+              require_relative "javascript_test_run"
+              options = @options.merge(request)
+              JavaScriptTestRun.new(javascript_scope(javascript, options), @repository, options).preflight(suite_environment: policy)
+            end
+            {"name" => javascript ? javascript.fetch("name") : File.basename(path), "path" => path,
+             "javascript" => !javascript.nil?, "native_cases" => request[:native_cases],
+             "selectors" => request.fetch(:files), "seed" => request[:seed],
              "lineage" => lineage.merge(entry_id: request[:source_entry], package_run: request[:source_package_run])}
           end
 
@@ -262,6 +276,14 @@ module Ace
         def javascript_scope(entry, options)
           require_relative "../molecules/javascript_scope"
           Molecules::JavaScriptScope.new(@repository, entry, options)
+        end
+
+        def run_javascript
+          require_relative "javascript_test_run"
+          entry = @repository.javascript.find(@options[:package_dir])
+          raise Error, "The original JavaScript package is no longer declared" unless entry
+
+          JavaScriptTestRun.new(javascript_scope(entry, @options), @repository, @options).run
         end
 
         def write_plan(entries, excluded, details: {})

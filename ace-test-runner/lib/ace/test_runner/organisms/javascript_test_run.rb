@@ -31,13 +31,17 @@ module Ace
           context = configuration(config)
           context.validate!
           policy = environment_policy(config)
+          storage = Molecules::ReportStorage.new(base_dir: context.report_dir) if context.save_reports
           folder = nil
-          if context.save_reports
-            storage = Molecules::ReportStorage.new(base_dir: context.report_dir)
-            folder = storage.reserve(evidence.identity)
+          outcome = execute(policy, context.timeout, context.fail_fast) do |observation|
+            if observation[:refusal]
+              raise Error, observation.fetch(:refusal)
+            end
+            if storage
+              folder = storage.reserve(evidence.identity)
+              save_logs(observation, folder)
+            end
           end
-
-          outcome = execute(policy, folder, context.timeout, context.fail_fast)
           result = build_result(outcome, started)
           issues = []
           if folder
@@ -45,7 +49,8 @@ module Ace
             report = Models::TestReport.new(result: result, configuration: context, files_tested: files, metadata: {
               repository: @repository.root, package: @scope.entry.fetch("name"), package_path: @scope.root,
               target: @scope.target, engine: "vitest", runtime: outcome.fetch(:runtime),
-              groups: groups, completed_groups: outcome.fetch(:groups), lineage: evidence.lineage
+              groups: groups, completed_groups: outcome.fetch(:groups), lineage: evidence.lineage,
+              filtered_cases: outcome.fetch(:filtered_cases, [])
             })
             report.environment[:working_directory] = @scope.root
             storage.save_report(report, report_dir: folder)
@@ -53,6 +58,18 @@ module Ace
           evidence.publish(result, files: files, report_dir: folder)
           print_result(result, context, evidence, folder, issues)
           result.exit_code
+        end
+
+        def preflight(suite_environment:)
+          @scope.select!
+          @scope.verify_local_installation!
+          config = Dir.chdir(@scope.root) { Molecules::ConfigLoader.new.load(@options[:config_path]) }
+          policy = suite_environment.merge_with(Models::EnvironmentPolicy.from_config(config[:environment]))
+          outcome = execute(policy, @options[:timeout], false, preflight: true)
+          return if outcome[:exit_code].zero?
+
+          diagnostic = outcome[:refusal] || outcome.fetch(:incomplete).first&.values_at(:reason, :diagnostic)&.compact&.join(". ")
+          raise Error, "Cannot repeat Vitest cases in #{@scope.entry.fetch('name')}. #{diagnostic}"
         end
 
         private
@@ -71,21 +88,26 @@ module Ace
           channel ? Models::EnvironmentPolicy.from_channel(channel).merge_with(local) : local
         end
 
-        def execute(policy, folder, timeout, fail_fast)
+        def execute(policy, timeout, fail_fast, preflight: false)
           fixture = Molecules::FixtureEnvironment.new(policy: policy, parent_env: ENV.to_h).build
-          outcome = Molecules::JavaScriptWorker.new(@scope, @repository, fixture, timeout: timeout, fail_fast: fail_fast).run
-          if folder
-            {"stdout" => "raw_output.txt", "stderr" => "raw_stderr.txt"}.each do |stream, file|
-              source = outcome[stream.to_sym]
-              FileUtils.copy_file(source, File.join(folder, file)) if source && File.file?(source)
-            end
-          end
+          outcome = Molecules::JavaScriptWorker.new(@scope, @repository, fixture, timeout: timeout, fail_fast: fail_fast)
+            .run(preflight: preflight)
+          yield outcome if block_given?
           outcome
         rescue EnvironmentSetupError => e
-          {exit_code: 2, cases: [], groups: [], runtime: {},
-           incomplete: [{kind: "setup", files: [], reason: e.message}]}
+          outcome = {exit_code: 2, cases: [], groups: [], runtime: {},
+                     incomplete: [{kind: "setup", files: [], reason: e.message}]}
+          yield outcome if block_given?
+          outcome
         ensure
           fixture&.cleanup
+        end
+
+        def save_logs(outcome, folder)
+          {stdout: "raw_output.txt", stderr: "raw_stderr.txt"}.each do |stream, file|
+            source = outcome[stream]
+            FileUtils.copy_file(source, File.join(folder, file)) if source && File.file?(source)
+          end
         end
 
         def build_result(outcome, started)
@@ -99,6 +121,12 @@ module Ace
               backtrace: Array(entry[:diagnostics]).filter_map { |error| error[:stack] })
           end
           incomplete = outcome.fetch(:incomplete)
+          incomplete.each do |group|
+            next unless group[:kind] == "setup" || group[:kind] == "execution"
+
+            group[:reproduction] = ["ace-test", "--package", @scope.entry.fetch("name"), @scope.target]
+            group[:reproduction].concat(group.fetch(:files)) if group.fetch(:files).one?
+          end
           finished = Time.now
           Models::TestResult.new(passed: counts.fetch("passed", 0), failed: counts.fetch("failed", 0),
             skipped: counts.fetch("skipped", 0) + counts.fetch("todo", 0),

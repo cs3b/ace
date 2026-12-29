@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.7
 title: Repeat exact Vitest failures by identity
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:33"
 estimate: TBD
@@ -31,11 +31,11 @@ Strict diagnostic reruns execute fresh cases and link the new result to the orig
 
 ## Success criteria
 
-- [ ] From two files containing A and B, select only failing A in the first and failing B in the second. Exactly those two cases execute. Selecting one issue executes only its members.
-- [ ] If one requested file has zero eligible IDs, reject the complete rerun before dispatch. In Vitest 4 an empty list passed to `TestModule.toTestSpecification` can create an unfiltered file request. Delete the requested row in the second file and prove zero test bodies execute in either file.
-- [ ] An inserted case cannot inherit the prior failure by position. Deleted cases, ambiguous duplicates and stale references return 2 without widening the run.
-- [ ] An indivisible group or failed shared hook yields a reason and the narrowest safe explicit command. No automatic file rerun occurs.
-- [ ] Distinguish siblings excluded by the engine filter from selected skips. Recheck identities after collection. A mismatched result inventory or incomplete teardown returns 2 even if every returned assertion passed.
+- [x] From two files containing A and B, select only failing A in the first and failing B in the second. Exactly those two cases execute. Selecting one issue executes only its members.
+- [x] If one requested file has zero eligible IDs, reject the complete rerun before dispatch. In Vitest 4 an empty list passed to `TestModule.toTestSpecification` can create an unfiltered file request. Delete the requested row in the second file and prove zero test bodies execute in either file.
+- [x] An inserted case cannot inherit the prior failure by position. Deleted cases, ambiguous duplicates and stale references return 2 without widening the run.
+- [x] An indivisible group or failed shared hook yields a reason and the narrowest safe explicit command. No automatic file rerun occurs.
+- [x] Distinguish siblings excluded by the engine filter from selected skips. Recheck identities after collection. A mismatched result inventory or incomplete teardown returns 2 even if every returned assertion passed.
 
 ## Vertical slice and resolved questions
 
@@ -46,6 +46,14 @@ Large subtask. Builds on `8zs.t.f1x.6`. The project must establish safe independ
 - Unit · Check identity reconciliation with nested suites, regex characters and reordered rows.
 - Real CLI · Run `mise exec -- bundle exec ace-test --failed "$RUN" --issue F01` using the captured fixture run ID before and after repair. Compare execution markers and issue links.
 - Failure · Inject a duplicate row and verify zero unintended executions.
+
+## Verification recorded
+
+- An original two-file run recorded two failures. The issue-only attempt executed one case. The combined attempt executed the two requested cases and reported both siblings as filtered. After moving declarations and repairing the assertions, it passed both with the original lineage intact.
+- A reordered parameterized table changed the native ID of the saved row. Replay executed just that row. Deletion or duplication of another saved case refused the entire run with zero body markers. A three-row line refused without creating an execution report.
+- Two scoped packages shared one suite report. A missing case in the second package stopped the first before its body ran. After repair both failed cases ran once and their green siblings stayed untouched.
+- A shared beforeAll failure produced one setup-related card. A Vitest global teardown rejection returned 2 with one observed pass. Replay requires the original explicit frontend target and refuses a group whose independent selection was withdrawn.
+- Verified package Fast (214 cases) and the existing Ruby selector feature checks (9 cases).
 
 ## Scope and references
 

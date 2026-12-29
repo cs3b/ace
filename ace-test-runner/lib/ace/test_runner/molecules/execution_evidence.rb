@@ -13,14 +13,15 @@ module Ace
       class ExecutionEvidence
         CHANNEL = "ACE_TEST_EXECUTION"
         COUNTS = %w[total passed failed errors skipped assertions].freeze
-        attr_reader :identity, :path, :package, :entry_id, :package_path, :lineage
+        attr_reader :identity, :path, :package, :entry_id, :package_path, :lineage, :native_cases
 
-        def initialize(package_path:, package: nil, entry_id: nil, identity: SecureRandom.uuid, path: nil, lineage: nil)
+        def initialize(package_path:, package: nil, entry_id: nil, identity: SecureRandom.uuid, path: nil, lineage: nil, native_cases: nil)
           @identity = identity
           @package_path = File.realpath(package_path)
           @package = package || File.basename(@package_path)
           @entry_id = entry_id || identity
           @lineage = lineage
+          @native_cases = native_cases
           @path = path || File.join(@package_path, ".ace-local/test/completions", "#{identity}.json")
         end
 
@@ -36,7 +37,18 @@ module Ace
 
         def channel
           JSON.generate(identity: identity, path: path, package: package, entry_id: entry_id, package_path: package_path,
-            lineage: lineage)
+            lineage: lineage, native_cases: native_cases)
+        end
+
+        def self.native_selection(package_path)
+          channel = ENV[CHANNEL]
+          return unless channel
+
+          data = JSON.parse(channel)
+          return unless data["native_cases"]
+          raise Error, "Execution package path mismatch" unless data["package_path"] == package_path
+
+          data.fetch("native_cases")
         end
 
         def publish(result, files:, report_dir: nil)

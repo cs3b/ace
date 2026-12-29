@@ -236,6 +236,18 @@ List and plan read the package manifests and declared file patterns. The plan in
 
 Execution verifies the actual cases in the assigned Vitest projects. Use the resulting `report.json` for suite paths, parameter rows, native IDs, and timings. Read the issue card for a short diagnostic and `raw_output.txt` or `raw_stderr.txt` for child logs. Vitest runs once per admitted group, with watch, coverage and snapshot rewrites disabled. It uses dependencies already installed by the project's package manager.
 
+### Repeat exact Vitest cases
+
+Set `case_selection: true` on a group whose tests can run independently. Leave it unset for suites that require their peers to execute together. ACE collects the current named projects, matches each failed case by file, suite path, and parameter identity, and passes nonempty native IDs to Vitest separately for each file.
+
+```sh
+mise exec -- bundle exec ace-test --failed "$RUN" --issue F01
+mise exec -- bundle exec ace-test frontend --failed "$RUN"
+mise exec -- bundle exec ace-test @demo/editor frontend src/ui/editor/toolbar.test.ts:42
+```
+
+Take `RUN` and the issue ID from the saved report. Repeat the original target explicitly when it was outside Fast. A line must identify a single current declaration. Use the issue ID for a uniquely named parameter row. If any requested case has disappeared, become ambiguous, or depends on a failed shared setup, ACE refuses the whole diagnostic and gives an explicit scope to inspect. Reports record the freshly executed cases separately from siblings excluded by the native filter.
+
 ## Execution verdicts
 
 The command and suite use the same exit codes. A completed passing selection returns `0`. A confirmed

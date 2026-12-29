@@ -18,9 +18,9 @@ module Ace
           @fail_fast = fail_fast
         end
 
-        def run
+        def run(preflight: false)
           request = {root: @scope.root, repository: @repository.root, package: @scope.entry.fetch("name"),
-                     scratch: @fixture.root, groups: @scope.groups, fail_fast: @fail_fast}
+                     scratch: @fixture.root, groups: @scope.groups, fail_fast: @fail_fast, preflight: preflight}
           request_path = File.join(@fixture.root, "request.json")
           completion_path = File.join(@fixture.root, "result.json")
           File.write(request_path, JSON.generate(request), mode: "wx", perm: 0o600)
@@ -29,7 +29,7 @@ module Ace
           stderr = File.join(@fixture.root, "stderr")
           status = launch(script, request_path, completion_path, stdout, stderr)
           observation = JSON.parse(File.read(completion_path), symbolize_names: true)
-          unless valid?(observation, status)
+          unless valid?(observation, status, preflight: preflight)
             raise Error, "Mismatched JavaScript engine completion evidence"
           end
           observation.merge(stdout: stdout, stderr: stderr)
@@ -70,12 +70,12 @@ module Ace
           @pid = nil
         end
 
-        def valid?(data, status)
+        def valid?(data, status, preflight:)
           data.is_a?(Hash) && data[:version] == COMPLETION_VERSION && data[:completed] == true &&
             [0, 1, 2].include?(data[:exit_code]) && status.exitstatus == data[:exit_code] &&
             data[:cases].is_a?(Array) && data[:cases].all? { |test| valid_case?(test) } &&
             data[:groups].is_a?(Array) && data[:incomplete].is_a?(Array) &&
-            (data[:exit_code] == 2 || data[:cases].any?) &&
+            (data[:exit_code] == 2 || (preflight ? data[:selected_count].to_i.positive? : data[:cases].any?)) &&
             (data[:exit_code] == 2) == data[:incomplete].any? &&
             (data[:exit_code] == 2 || (data[:exit_code] == 1) == data[:cases].any? { |test| test[:status] == "failed" })
         end
