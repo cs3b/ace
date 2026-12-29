@@ -119,7 +119,8 @@ module Ace
 
           @packages.select { |package| package["reuse"] }.each do |package|
             previous = package.fetch("reuse_fingerprint")
-            next if input_snapshot.fingerprint(package, test_options, environment_policy) == previous
+            next if input_snapshot.reusable?(package) &&
+              input_snapshot.fingerprint(package, options_for(package, test_options), environment_policy) == previous
 
             package["fingerprint"] = nil
             package["resume_reason"] = "reused group inputs changed during execution"
@@ -156,7 +157,7 @@ module Ace
         private
 
         def options_for(package, options)
-          @protected ? options.merge(package.slice("target", "module")) : options
+          options.merge(package.slice("target", "module"))
         end
 
         def prepare_groups(input_snapshot, test_options)
@@ -172,7 +173,7 @@ module Ace
             if (@protected || %w[affected resume].include?(lineage && lineage[:kind])) && !package["fingerprint"]
               raise Error, "Cannot verify executable inputs for #{package.fetch('name')}. Inspect the checkout and its installed dependencies."
             end
-            if package["reuse"] && package["reuse_fingerprint"] != package["fingerprint"]
+            if package["reuse"] && (!input_snapshot.reusable?(package) || package["reuse_fingerprint"] != package["fingerprint"])
               package.delete("reuse")
               package["resume_reason"] = "group inputs changed before dispatch"
             end
@@ -182,7 +183,7 @@ module Ace
         def verify_group_inputs(input_snapshot, package, test_options, status)
           expected = package["fingerprint"]
           return status unless expected
-          return status if input_snapshot.fingerprint(package, test_options, environment_policy) == expected
+          return status if input_snapshot.fingerprint(package, options_for(package, test_options), environment_policy) == expected
 
           package["fingerprint"] = nil
           results = status.fetch(:results).merge(success: false, exit_code: 2, error: "Group inputs changed during execution")
@@ -203,7 +204,7 @@ module Ace
             exit_code: code, target: test_options.fetch("target"), repository: File.realpath(@project_root || Dir.pwd),
             fixture_policy: Digest::SHA256.hexdigest(environment_policy.channel_payload),
             lineage: @config.dig("test_suite", "lineage"), request: test_options.slice(*Molecules::InputSnapshot::REQUEST_KEYS),
-            groups: @packages.map { |package| package.slice(*Molecules::InputSnapshot::GROUP_KEYS, "entry_id", "seed", "slot", "fingerprint", "resume_reason", "target", "protected_id") },
+            groups: @packages.map { |package| package.slice(*Molecules::InputSnapshot::GROUP_KEYS, "entry_id", "seed", "slot", "fingerprint", "resume_reason", "target", "module", "protected_id") },
             peak_workers: monitor.peak_parallel, worker_limit: monitor.max_parallel,
             duration: Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at, execution_id: @execution_id,
             phase: phase, owner_pid: Process.pid,

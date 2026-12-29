@@ -48,17 +48,39 @@ module Ace
           config_path = options["config_path"]
           files << config_path if config_path
           request = options.slice(*REQUEST_KEYS).sort
-          data = files.uniq.sort.map { |file| file_digest(file) }
+          links = GitChanges.gitlinks(@root)
+          data = files.uniq.sort.map { |file| links[file] ? gitlink_digest(file, links.fetch(file)) : file_digest(file) }
+          clean_state = GitChanges.clean?(@root) if clean_reuse_policy?(package)
           node_packages = owners.select { |owner| owner["javascript"] }
           node_toolchain = node_inputs(node_packages, environment, config_path) if node_packages.any?
           Digest::SHA256.hexdigest(JSON.generate([
-            @root, package.slice(*GROUP_KEYS, "seed"), request, toolchain, node_toolchain, environment.channel_payload, data
+            @root, package.slice(*GROUP_KEYS, "seed"), request, toolchain, node_toolchain, environment.channel_payload, data, clean_state
           ]))
         rescue Error, SystemCallError
           nil
         end
 
+        def reusable?(package)
+          !clean_reuse_policy?(package) || GitChanges.clean?(@root)
+        end
+
         private
+
+        def clean_reuse_policy?(package)
+          @packages.find { |entry| entry["path"] == package["path"] }&.dig("policy", :clean_reuse) == true
+        end
+
+        def gitlink_digest(file, indexed)
+          path = File.expand_path(file, @root)
+          git_file = File.join(path, ".git")
+          unless path.start_with?(@root + File::SEPARATOR) && File.realpath(path) == path && File.exist?(git_file)
+            raise Error, "Cannot verify uninitialized submodule #{file}"
+          end
+          stdout, _error, status = Open3.capture3(GitChanges::GIT_ENV, "git", "-C", path, "rev-parse", "--verify", "HEAD")
+          raise Error, "Cannot verify dirty or unavailable submodule #{file}" unless status.success? && GitChanges.clean?(path)
+
+          [file, "gitlink", indexed, stdout.strip]
+        end
 
         def dependencies_for(package)
           inventory = @packages.to_h { |item| [item.fetch("name"), item] }

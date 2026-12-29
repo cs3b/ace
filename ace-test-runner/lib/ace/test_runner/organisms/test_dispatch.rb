@@ -50,6 +50,10 @@ module Ace
           if global && @repository.packages.any? && !standalone_javascript?
             return inspect_or_run_suite
           end
+          if !@options[:package_dir] && !@options[:module] && !@options[:filter] && @options[:target] &&
+              (scopes = @repository.javascript.global_targets[@options[:target].to_sym])
+            return run_global_target(scopes)
+          end
           if !global && !@options[:package_dir] && @options[:module] && @repository.javascript.packages.any?
             return run_named_module
           end
@@ -93,7 +97,12 @@ module Ace
           if @options[:plan]
             missing = ["protected controller execution context"]
             missing << "protected_full.groups declaration" if declarations.empty?
-            return write_plan(entries, [], details: {target: "full", protected: true, prerequisites: missing})
+            obligations = config.dig(:protected_full, :controller_obligations) || []
+            unless obligations.is_a?(Array) && obligations.all? { |name| name.is_a?(String) && !name.empty? }
+              raise Error, "Declare protected_full.controller_obligations as names of controller-owned checks"
+            end
+            return write_plan(entries, [], details: {target: "full", protected: true,
+              prerequisites: missing, controller_obligations: obligations})
           end
 
           controller.begin_run
@@ -135,6 +144,7 @@ module Ace
           packages.each do |package|
             paths = package["selectors"]
             describe(@options.merge(restored_options.transform_keys(&:to_sym))
+              .merge(package.slice("target", "module").transform_keys(&:to_sym))
               .merge(package_dir: package.fetch("path"), files: paths, native_cases: package["native_cases"]), package)
           end
           source_lineage = selection.source.summary["lineage"] || {}
@@ -165,6 +175,10 @@ module Ace
           end
           details = {base: impact.git.base, changes: impact.changes, deferred: deferred, removed_packages: impact.removed_packages}
           if @options[:plan]
+            if (planner = @repository.javascript.affected_diagnostics)
+              require_relative "../molecules/affected_diagnostics"
+              details[:project_diagnostics] = Molecules::AffectedDiagnostics.new(@repository.root, planner).call(impact.git.base)
+            end
             reusable = affected_reuse(impact.git.base, ready)
             entries.each do |description|
               receipt = reusable[description.fetch(:path)]
@@ -358,6 +372,20 @@ module Ace
           run_suite(@repository.suite_config&.fetch("test_suite") || {}, packages, target)
         end
 
+        def run_global_target(scopes)
+          available = @repository.javascript.packages.to_h { |entry| [entry.fetch("name"), entry] }
+          packages, entries = scopes.map do |name, target|
+            package = available.fetch(name.to_s) { raise Error, "Unknown package #{name} in the global #{@options[:target]} target" }
+            options = @options.merge(package_dir: package.fetch("path"), target: target)
+            entry = describe(options, package)
+            javascript_scope(package, options).tap(&:select!).verify_local_installation! unless informational?
+            [package.merge("target" => target), entry]
+          end.transpose
+          return write_plan(entries, [], details: {target: @options[:target]}) if informational?
+
+          run_suite(@repository.suite_config&.fetch("test_suite") || {}, packages, @options[:target])
+        end
+
         def run_suite(suite, packages, target, lineage: nil)
           require_relative "../suite"
           provided = WORKER_OPTIONS & @options.fetch(:explicit_options)
@@ -366,7 +394,12 @@ module Ace
             worker_options[key] = File.expand_path(worker_options[key], @repository.root) if worker_options[key]
           end
           quiet_output = %w[compact json].include?(@options[:format])
-          suite = suite.merge("packages" => packages, "max_parallel" => suite.fetch("max_parallel", 1),
+          parallel = suite.fetch("max_parallel", 1)
+          limit = suite.fetch("max_workers", parallel)
+          unless [parallel, limit].all? { |count| count.is_a?(Integer) && count.positive? }
+            raise Error, "Suite worker limits must be positive integers"
+          end
+          suite = suite.merge("packages" => packages, "max_parallel" => [parallel, limit].min,
             "compact" => quiet_output, "output_format" => @options[:format], "lineage" => lineage,
             "known_packages" => @repository.packages,
             "test_options" => worker_options.merge("target" => target))
@@ -404,8 +437,10 @@ module Ace
           directory = Molecules::ReportStorage.new(base_dir: File.join(base, "plans")).reserve
           path = File.join(directory, "selection.json")
           limit = @repository.suite_config&.dig("test_suite", "max_parallel") || 1
+          worker_limit = @repository.suite_config&.dig("test_suite", "max_workers") || limit
           data = {executed: false, repository: @repository.root, packages: entries,
-            max_parallel: @options[:package_dir] ? 1 : limit, excluded: excluded}.merge(details)
+            max_parallel: @options[:package_dir] ? 1 : [limit, worker_limit].min, max_workers: worker_limit,
+            excluded: excluded}.merge(details)
           File.open(path, "wx") { |file| file.write(JSON.pretty_generate(data)) }
           exclusions = details.key?(:base) ? "excluded paths" : "Fast exclusions"
           heading = "#{@options[:list] ? "Inventory" : "Plan"} #{entries.size} packages, #{excluded.size} #{exclusions}"

@@ -48,10 +48,12 @@ module Ace
           results = summary.fetch("results").to_h { |record| [record.fetch("entry_id"), record] }
           groups = summary.fetch("groups").map do |group|
             check_scope!(group)
-            current = snapshot.fingerprint(group, request, policy)
+            current = snapshot.fingerprint(group, request.merge(group.slice("target", "module")), policy)
             previous = results[group.fetch("entry_id")]
-            package = group.slice(*InputSnapshot::GROUP_KEYS, "seed", "slot")
-            reason = if policy_compatible
+            package = group.slice(*InputSnapshot::GROUP_KEYS, "seed", "slot", "target", "module")
+            reason = if !snapshot.reusable?(group)
+              "current checkout must be clean to reuse this group"
+            elsif policy_compatible
               reuse_decision(group, previous, current, newer)
             else
               "suite fixture policy changed"

@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -37,6 +38,14 @@ function projectKey(project, file) {
   return JSON.stringify([project, file]);
 }
 
+function environmentFor(group, file) {
+  return group.file_environments?.[file] ?? group.environment;
+}
+
+function skipIdentity(test) {
+  return JSON.stringify([test.file, test.suite_path, test.name, test.parameter_row ?? null, test.occurrence]);
+}
+
 const identities = (items) => items.map((item) => JSON.stringify([item.engine_id, caseIdentity(item), item.occurrence])).sort();
 
 function casesIn(module, group) {
@@ -56,7 +65,7 @@ function casesIn(module, group) {
       engine: "vitest",
       package: request.package,
       project: test.project.name,
-      environment: group.environment,
+      environment: environmentFor(group, module.moduleId),
       file: module.moduleId,
       line: test.location?.line,
       column: test.location?.column,
@@ -118,7 +127,7 @@ async function prepare(createVitest, group) {
   const workers = group.lines || group.native_cases ? 1 : (group.workers ?? 1);
   const workerOptions = workers === 1 ? { fileParallelism: false } : {};
   const context = await createVitest("test", {
-    root: request.root,
+    root: group.engine_root ?? request.root,
     config: group.config ?? undefined,
     project: group.project ? [group.project] : undefined,
     run: true,
@@ -157,11 +166,19 @@ async function prepare(createVitest, group) {
   if (project.config.testNamePattern || project.config.tagsFilter) {
     throw new Error(`Vitest project ${JSON.stringify(group.project)} filters its own cases. Use an unfiltered project in ACE.`);
   }
+  const allowedSkips = new Set();
   for (const file of group.files) {
     const source = await readFile(file, "utf8");
-    const environment = source.match(/@(?:vitest|jest)-environment\s+([^\s*]+)/)?.[1];
-    if (environment && environment !== group.environment) {
-      throw new Error(`${file} overrides the declared Vitest environment with ${environment}`);
+    const environment = source.match(/@(?:vitest|jest)-environment\s+([^\s*]+)/)?.[1] ?? group.environment;
+    if (environment !== environmentFor(group, file)) {
+      throw new Error(`${file} uses ${environment}, expected ${environmentFor(group, file)}`);
+    }
+    const skips = group.skip_identities?.filter((item) => item.file === file) ?? [];
+    if (skips.length) {
+      const digest = createHash("sha256").update(source).digest("hex");
+      for (const item of skips) {
+        if (item.source_sha256 === digest) allowedSkips.add(skipIdentity(item));
+      }
     }
   }
   const inventory = await context.globTestSpecifications(group.files);
@@ -172,7 +189,7 @@ async function prepare(createVitest, group) {
     }
     return matches[0];
   });
-  return { context, specs, group };
+  return { context, specs, group, allowedSkips };
 }
 
 let active;
@@ -215,12 +232,16 @@ try {
     result.selected_count = prepared.reduce((count, item) => count + item.selection.selected.length, 0);
     result.collected_inventory = prepared.map((item) => item.inventory);
   }
-  for (const [index, { context, group, inventory, selection }] of (request.preflight ? [] : prepared).entries()) {
+  for (const [index, { context, group, inventory, selection, allowedSkips }] of (request.preflight ? [] : prepared).entries()) {
     active = group;
     phase = "execution";
     const observed = readNative(await context.runTestSpecifications(selection.specs), group);
-    if (JSON.stringify(identities(observed)) !== JSON.stringify(inventory)) {
-      throw new Error("Vitest cases changed between collection and execution");
+    const executionInventory = identities(observed);
+    if (JSON.stringify(executionInventory) !== JSON.stringify(inventory)) {
+      const expected = new Set(inventory), actual = new Set(executionInventory);
+      const missing = inventory.filter((item) => !actual.has(item));
+      const added = executionInventory.filter((item) => !expected.has(item));
+      throw new Error(`Vitest cases changed between collection and execution. Missing ${missing.length}, added ${added.length}. ${JSON.stringify({ missing: missing.slice(0, 3), added: added.slice(0, 3) })}`);
     }
     const selectedIds = new Set((selection.selected ?? observed).map((test) => test.engine_id));
     const completed = observed.filter((test) => selectedIds.has(test.engine_id));
@@ -231,14 +252,16 @@ try {
     result.filtered_cases.push(...filtered.map((test) => ({ ...test, status: "filtered_out" })));
     result.cases.push(...completed);
     const unfinished = completed.filter((test) => test.status === "pending" ||
-      (["skipped", "todo"].includes(test.status) && !group.allowed_skips.includes(test.engine_id)));
+      (["skipped", "todo"].includes(test.status) &&
+        !group.allowed_skips.includes(test.engine_id) && !allowedSkips.has(skipIdentity(test))));
     if (unfinished.length || completed.every((test) => ["skipped", "todo"].includes(test.status))) {
       result.incomplete.push({
         kind: "incomplete", files: group.files, reason: "Vitest selected cases did not complete",
         diagnostic: unfinished.map((test) => `${test.status}: ${[...test.suite_path, test.name].join(" > ")}`).join("; "),
       });
     }
-    result.groups.push({ project: group.project, environment: group.environment, files: group.files, count: completed.length });
+    result.groups.push({ project: group.project, environment: group.environment, files: group.files, count: completed.length,
+      ...(group.scope ? { scope: group.scope } : {}) });
     if (request.fail_fast && completed.some((test) => test.status === "failed")) {
       result.pending_files = prepared.slice(index + 1).flatMap((pending) => pending.group.files);
       break;

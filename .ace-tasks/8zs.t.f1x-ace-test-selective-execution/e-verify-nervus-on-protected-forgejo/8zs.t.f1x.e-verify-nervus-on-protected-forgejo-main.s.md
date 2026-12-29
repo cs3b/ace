@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.e
 title: Verify Nervus on protected Forgejo main
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:39"
 estimate: TBD
@@ -54,3 +54,20 @@ The controller selects the pinned toolchain before invoking Bundler on the worke
 Read Nervus `guide://nervus/technical-architecture`, `docs/ops/local-deploy.md`, `docs/ops/feedback-main.md`, `scripts/feedback.mjs` and `scripts/feedback-pipeline.mjs`.
 
 [Usage scenarios](ux/usage.md)
+
+## Status of operator qualification
+
+The local candidate now exposes a protected feedback operation. Its
+controller adapter invokes installed Full with the same pinned checkout and
+native Nervus grants, and returns the native per-attempt summary after
+cleanup. The existing controller owns application group acknowledgements,
+supplemental checks, both browser shards and conditional CLI obligations.
+
+Offline checks exercise the exact command, matching attempt and ticket,
+duplicate titles, the Unix observation channel, rejected checkpoint, loss
+of acknowledgement and refusal without a protected job. A local
+`CI=1 bundle exec ace-test full` returned exit 2 before creating any
+passing evidence. The runbook's operator setup still needs a synchronized
+source, an approved Linux runner and independently observed artifacts.
+The installed generic Linux exercise from slice b is distinct from this
+project's qualification. No project workflow or job has been registered.

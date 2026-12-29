@@ -236,7 +236,25 @@ javascript:
 
 The named Vitest projects must each admit the files assigned to them. Use `project: ""` for an unnamed standalone Vitest project. The project configuration must match the declared environment. A group may include `expected_cases` when it has a maintained native case count. `allowed_skips` can list native case IDs for that group and environment. At least one selected case must execute.
 
-Vitest groups use one worker by default. A group can set `workers` to an integer from 1 to 8. Projects that disable file parallelism remain serial, and exact case replays use one worker.
+Vitest groups use one worker by default. A group can set `workers` to an
+integer from 1 to 8, within the suite's `max_workers` total and
+`max_parallel` package slots. Projects that disable file parallelism and
+exact case replays use one worker.
+
+Use `workspace_config` to run a workspace at the repository root with its
+shared Vitest configuration. The workspace still owns its declared files.
+Declare a file's native environment in `file_environments` when an
+annotation overrides the project's default. `skip_policy` points to a
+reviewed JSON inventory of expected skips, each bound to the exact case
+identity and current source digest.
+
+`javascript.global_targets` maps an explicitly requested repository target
+to package targets. Package-scoped invocations still use that package's own
+target. A project can declare a local `.mjs` adapter in
+`javascript.affected_diagnostics` to include additional read-only planning
+evidence. The result is available in the plan JSON and supplies no execution
+proof. Set `clean_reuse: true` on a package when both the original and the
+current checkout must be clean to accept reusable evidence.
 
 An integration-only package can declare `fast: false`, a `fast_skip_reason`,
 and its `fast_skip_target`. Its broader target must still be requested explicitly.

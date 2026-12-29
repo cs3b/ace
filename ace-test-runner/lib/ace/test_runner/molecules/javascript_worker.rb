@@ -20,7 +20,9 @@ module Ace
         end
 
         def run(preflight: false, artifacts: nil)
-          batches = @scope.groups.chunk_while { |left, right| adapter(left) == adapter(right) }.to_a
+          batches = @scope.groups.chunk_while do |left, right|
+            adapter(left) == adapter(right) && left[:engine_root] == right[:engine_root]
+          end.to_a
           if !preflight && batches.size > 1 && @scope.groups.any? { |group| group[:native_cases] || group[:lines] }
             outcome = run(preflight: true)
             return outcome unless outcome.fetch(:exit_code).zero?
@@ -56,7 +58,7 @@ module Ace
           script = File.expand_path("../javascript/#{adapter(groups.first)}.mjs", __dir__)
           stdout = File.join(scratch, "stdout")
           stderr = File.join(scratch, "stderr")
-          status = launch(script, request_path, completion_path, stdout, stderr)
+          status = launch(script, request_path, completion_path, stdout, stderr, groups.first.fetch(:engine_root, @scope.root))
           if status.exitstatus == 130 || status.termsig == Signal.list.fetch("INT")
             return incomplete("JavaScript execution interrupted", stdout, stderr, kind: "interrupted", exit_code: 130)
           end
@@ -84,14 +86,14 @@ module Ace
           )
         end
 
-        def launch(script, request, completion, stdout, stderr)
+        def launch(script, request, completion, stdout, stderr, directory)
           # A suite owns its worker's process group. Keep Node under that
           # group's cleanup, and own a group when the command runs directly.
           @own_group = !ENV.key?(ExecutionEvidence::CHANNEL)
           launcher = @scope.launcher
           command = [launcher, script, request, completion].compact
           @pid = Process.spawn(@fixture.env, "node", *command,
-            chdir: @scope.root, in: File::NULL, out: stdout, err: stderr,
+            chdir: directory, in: File::NULL, out: stdout, err: stderr,
             unsetenv_others: true, pgroup: @own_group)
           status = Timeout.timeout(@timeout) { Process.wait2(@pid).last }
           @pid = nil
@@ -127,7 +129,8 @@ module Ace
             %w[passed failed skipped todo pending cancelled].include?(test[:status]) &&
             test[:engine_id].is_a?(String) && test[:name].is_a?(String) &&
             groups.any? do |group|
-              test.values_at(:engine, :project, :environment) == group.values_at(:engine, :project, :environment) &&
+              test.values_at(:engine, :project) == group.values_at(:engine, :project) &&
+                test[:environment] == group.fetch(:file_environments, {}).fetch(test[:file], group[:environment]) &&
                 group.fetch(:files).include?(test[:file])
             end
         end

@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.d
 title: Adopt local checks in PlayaGo
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:38"
 estimate: TBD
@@ -51,3 +51,18 @@ Run `mise exec -- bundle exec ace-test` for global Fast. Append `@playago/admin 
 Read PlayaGo.travel `vitest.inventory.ts`, `docs/delivery-process.md`, `docs/runbooks/verification-next.md`, `scripts/verification/application-gate.ts` and `scripts/verification/vitest-resume/module-profile.ts`. Forgejo belongs to `8zs.t.f1x.f`.
 
 [Usage scenarios](ux/usage.md)
+
+## Installed scope evidence
+
+The PlayaGo local task is `8zs.t.ij1`, pinned at
+`c0baea8e36538223b271b47aa6bd0c7f8b93e016` with dataseed
+`dfce5b19cbb87cd9a14ff1a6c7c46481a6ac768c`.
+Native ownership found 828 ordinary files across the three Vitest projects;
+70 files also require the separately supervised PostgreSQL mode. The normal
+skip policy binds 363 case identities to their source bytes.
+
+The installed pre-release candidate on Node 24.22.3 ran the selected Admin
+frontend file with 20 passing cases. A bare Print request refused with exit
+2 and pointed to `feat`. The first observed global Fast run passed 61 cases
+from nine declared scopes in 49.36 seconds. The affected plan retained the
+native baseline, queue and the existing full-required audit hold.

@@ -87,7 +87,8 @@ module Ace
             admitted &= files if files.any?
             if native
               cases = native.select do |item|
-                item.values_at("engine", "project", "environment") == group.values_at(:engine, :project, :environment) &&
+                item.values_at("engine", "project") == group.values_at(:engine, :project) &&
+                  item["environment"] == group.fetch(:file_environments, {}).fetch(item["file"], group[:environment]) &&
                   admitted.include?(item["file"])
               end
               admitted &= cases.map { |item| item.fetch("file") }
@@ -152,13 +153,7 @@ module Ace
           unless relative.is_a?(String) && !Pathname.new(relative).absolute?
             raise Error, "JavaScript launcher must be repository-relative for #{entry.fetch('name')}"
           end
-          path = File.realpath(File.expand_path(relative, @repository.root))
-          unless path.start_with?(@repository.root + File::SEPARATOR) && File.file?(path)
-            raise Error, "JavaScript launcher must stay inside the repository: #{relative}"
-          end
-          path
-        rescue SystemCallError
-          raise Error, "JavaScript launcher is unavailable: #{relative}"
+          repository_file(relative, "JavaScript launcher")
         end
 
         private
@@ -202,9 +197,87 @@ module Ace
           unless workers.is_a?(Integer) && workers.between?(1, 8)
             raise Error, "Vitest workers must be an integer between 1 and 8"
           end
-          group.merge(test_policy(group), workers: workers, config: group[:config] && owned_file(group[:config]),
-            files: expand_patterns(group[:files])).slice(:engine, :project, :environment, :files, :config,
-              :expected_cases, :allowed_skips, :case_selection, :workers)
+          workers = [workers, engine_worker_limit].min
+          if group[:config] && group[:workspace_config]
+            raise Error, "Choose one package or workspace Vitest config"
+          end
+          files = expand_patterns(group[:files])
+          config = group[:config] && owned_file(group[:config])
+          engine_root = root
+          if group[:workspace_config]
+            config = repository_file(group[:workspace_config], "Vitest workspace config")
+            engine_root = @repository.root
+          end
+          if group[:scope] && !(group[:scope].is_a?(String) && !group[:scope].empty?)
+            raise Error, "Vitest scope must name the verification owner"
+          end
+          group.slice(:engine, :project, :environment, :scope).merge(test_policy(group), workers: workers, config: config,
+            engine_root: engine_root, files: files, file_environments: file_environments(group, files),
+            skip_identities: skip_identities(group, files))
+        end
+
+        def engine_worker_limit
+          suite = @repository.suite_config&.fetch("test_suite") || {}
+          packages = suite.fetch("max_parallel", 1)
+          total = suite.fetch("max_workers", packages)
+          unless [packages, total].all? { |limit| limit.is_a?(Integer) && limit.positive? }
+            raise Error, "Suite worker limits must be positive integers"
+          end
+
+          total / [packages, total].min
+        end
+
+        def file_environments(group, files)
+          overrides = group.fetch(:file_environments, {})
+          unless overrides.is_a?(Hash) && overrides.values.all? { |name| name.is_a?(String) && !name.empty? }
+            raise Error, "Vitest file_environments must map test files to environments"
+          end
+          overrides.to_h do |file, name|
+            path = owned_file(file.to_s)
+            raise Error, "Vitest environment override is outside the group: #{file}" unless files.include?(path)
+
+            [path, name]
+          end
+        end
+
+        def skip_identities(group, files)
+          skips = if group[:skip_policy]
+            matching_skip_policy(group[:skip_policy], files)
+          else
+            group.fetch(:skip_identities, [])
+          end
+          unless skips.is_a?(Array) && skips.all? do |item|
+            item.is_a?(Hash) && item[:name].is_a?(String) && item[:suite_path].is_a?(Array) &&
+              item[:suite_path].all?(String) && (item[:parameter_row].nil? || item[:parameter_row].is_a?(String)) &&
+              item[:occurrence].is_a?(Integer) && item[:occurrence].positive? &&
+              item[:source_sha256].is_a?(String) && item[:source_sha256].match?(/\A[0-9a-f]{64}\z/)
+          end
+            raise Error, "Vitest skip_identities must declare the test and current source digest"
+          end
+          skips.map do |item|
+            path = owned_file(item[:file])
+            raise Error, "Vitest skip is outside the group: #{item[:file]}" unless files.include?(path)
+
+            item.slice(:name, :suite_path, :parameter_row, :occurrence, :source_sha256).merge(file: path)
+          end
+        end
+
+        def matching_skip_policy(relative, files)
+          @skip_policies ||= {}
+          entries = @skip_policies[relative] ||= begin
+            path = repository_file(relative, "Vitest skip policy")
+            data = JSON.parse(File.read(path), symbolize_names: true)
+            unless data.is_a?(Array) && data.all? { |item| item.is_a?(Hash) && item[:file].is_a?(String) }
+              raise Error, "Vitest skip policy must contain file-bound JSON entries"
+            end
+
+            data.group_by { |item| File.join(@repository.root, item.fetch(:file)) }
+          end
+          files.flat_map do |file|
+            entries.fetch(file, []).map { |item| item.merge(file: file.delete_prefix(root + File::SEPARATOR)) }
+          end
+        rescue JSON::ParserError
+          raise Error, "Cannot read the Vitest skip policy: #{relative}"
         end
 
         def resolve_node(group)
@@ -317,6 +390,20 @@ module Ace
           path
         rescue SystemCallError
           raise Error, "Cannot read test file in #{entry.fetch('name')}: #{file}"
+        end
+
+        def repository_file(file, label)
+          unless file.is_a?(String) && !Pathname.new(file).absolute? && !file.split("/").include?("..")
+            raise Error, "#{label} must be repository-relative for #{entry.fetch('name')}"
+          end
+          path = File.realpath(File.expand_path(file, @repository.root))
+          unless path.start_with?(@repository.root + File::SEPARATOR) && File.file?(path) &&
+              !path.delete_prefix(@repository.root + File::SEPARATOR).split("/").include?("node_modules")
+            raise Error, "#{label} must stay inside the repository: #{file}"
+          end
+          path
+        rescue SystemCallError
+          raise Error, "#{label} is unavailable: #{file}"
         end
       end
     end

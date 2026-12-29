@@ -75,3 +75,12 @@ shared Ruby installation. Node reported 22.22.3.
 - A controlled fail in one Goals test produced one F01 out of two cases.
   After restoring the test, issue replay executed only the failure and listed
   the sibling as filtered in the programmatic report.
+- Consumer commit `852655e1fd5cb2dbcdd8aef419e39bea4533b8a1` selects
+  2,759 real global Fast cases (1,933 app, 784 CLI, 42 root scripts).
+  The first full passing observation used 104.66 seconds. A random
+  UUID in the workspace navigation test title previously prevented
+  identity reconciliation. The test now creates random data inside its
+  body and uses a stable scenario label.
+- Explicit Goals E2E passed all four Chromium cases. The cloned fixture
+  and template were removed. The reference Mac's first 20 warm one-file
+  observations produced wall-clock p95 of 9.373 seconds.

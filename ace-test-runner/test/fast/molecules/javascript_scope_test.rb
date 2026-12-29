@@ -36,6 +36,30 @@ class JavaScriptScopeTest < Minitest::Test
     end
   end
 
+  def test_workspace_config_keeps_package_ownership_and_native_environment
+    with_workspace do |temporary|
+      root = File.realpath(temporary)
+      path = File.join(root, ".ace/test-runner/config.yml")
+      data = YAML.safe_load_file(path, aliases: true)
+      entry = data.fetch("javascript").fetch("packages").fetch("@demo/editor")
+      group = entry.fetch("targets").fetch("frontend").first
+      group.delete("config")
+      group["workspace_config"] = "vitest.config.mjs"
+      group["file_environments"] = {"tests/ui.test.ts" => "jsdom"}
+      File.write(File.join(root, "vitest.config.mjs"), "throw new Error('Tests started during planning');")
+      File.write(path, YAML.dump(data))
+
+      repository = Ace::TestRunner::Molecules::RepositoryScope.new(root)
+      package = repository.javascript.find(repository.resolver.resolve("@demo/editor"))
+      scope = Ace::TestRunner::Molecules::JavaScriptScope.new(repository, package, target: "frontend")
+      selected = scope.select!.first
+      assert_equal root, selected.fetch(:engine_root)
+      assert_equal File.join(root, "vitest.config.mjs"), selected.fetch(:config)
+      assert_equal({File.join(root, "packages/editor/tests/ui.test.ts") => "jsdom"}, selected.fetch(:file_environments))
+      assert selected.fetch(:files).all? { |file| file.start_with?(File.join(root, "packages/editor") + "/") }
+    end
+  end
+
   def test_manifest_detection_requires_an_explicit_fast_policy
     with_workspace do |root|
       File.unlink(File.join(root, ".ace/test-runner/config.yml"))

@@ -20,6 +20,26 @@ module Ace
           output.split("\0").uniq.sort
         end
 
+        def self.clean?(root)
+          output, _error, status = Open3.capture3(GIT_ENV, "git", "-C", root,
+            "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
+          status.success? && output.empty?
+        end
+
+        def self.gitlinks(root)
+          output, _error, status = Open3.capture3(GIT_ENV, "git", "-C", root, "ls-files", "-z", "--stage")
+          raise Error, "Cannot verify tracked submodule pins" unless status.success?
+
+          output.split("\0").filter_map do |entry|
+            metadata, path = entry.split("\t", 2)
+            mode, digest, stage = metadata.split(" ")
+            next unless mode == "160000"
+            raise Error, "Unmerged Git submodule #{path}" unless stage == "0"
+
+            [path, digest]
+          end.to_h
+        end
+
         def initialize(root, requested_base: nil)
           @root = root
           @base = resolve_base(requested_base)

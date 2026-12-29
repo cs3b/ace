@@ -11,16 +11,25 @@ module Ace
       class JavaScriptInventory
         CONFIG_FILES = %w[.ace/test-runner/config.yml .ace/test/runner.yml].freeze
         ENGINE_DEPENDENCIES = %w[vitest @playwright/test].freeze
-        attr_reader :packages
+        attr_reader :packages, :global_targets, :affected_diagnostics
 
         def initialize(root, config_path: nil)
           @root = root
           @packages = []
+          @global_targets = {}
           manifests = discover_manifests
           return if manifests.empty? && !config_path &&
             CONFIG_FILES.none? { |file| File.file?(File.join(root, file)) }
 
           config = Dir.chdir(root) { ConfigLoader.new.load(config_path) }.fetch(:javascript, {})
+          @global_targets = config.fetch(:global_targets, {})
+          @affected_diagnostics = config[:affected_diagnostics]
+          unless @global_targets.is_a?(Hash) && @global_targets.all? do |target, scopes|
+            !%i[fast full system all-with-e2e].include?(target) && scopes.is_a?(Hash) && !scopes.empty? &&
+              scopes.values.all? { |scope| scope.is_a?(String) && !scope.empty? && !%w[full system all-with-e2e].include?(scope) }
+          end
+            raise Error, "JavaScript global_targets must map explicit targets to package target mappings"
+          end
           declarations = config.fetch(:packages, {})
           raise Error, "javascript.packages must be a mapping" unless declarations.is_a?(Hash)
 
