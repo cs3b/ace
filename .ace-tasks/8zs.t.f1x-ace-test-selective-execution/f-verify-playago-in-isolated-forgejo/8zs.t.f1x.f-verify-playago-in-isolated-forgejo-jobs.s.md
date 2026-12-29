@@ -34,10 +34,10 @@ The isolated operator job runs `bundle exec ace-test full` under the [shared con
 ## Success criteria
 
 - [ ] Use the operator-only manual pilot described by `scripts/verification/forgejo/pilot.yml.example`. Invoke ACE for the pilot’s test obligations inside the existing verification stages. Keep the shared `pinned.py` Mac behavior and stage order unchanged. Prove one execution of each required check. Register no workflow in the source repository.
-- [ ] Prove frozen-lock installation of Ruby, Bundler and the ACE test group on the Linux image alongside Node 24. Verify Chromium, PostgreSQL, process ownership inspection and MP4 metadata access before loading source.
+- [x] Prove frozen-lock installation of Ruby, Bundler and the ACE test group on the Linux image alongside Node 24. Verify Chromium, PostgreSQL, process ownership inspection and MP4 metadata access before loading source.
 - [ ] Compare case identities and mandatory steps for SQL, ordinary Vitest, frontend V8, integrations, builds, both smoke checks and independent references. Reconcile platform-specific skips explicitly. Avoid duplicate execution of shared checks.
-- [ ] An editor failure identifies file, suite, exact parameter, timing and permitted diagnostic rerun. Missing identity or independence prevents case replay. Only an explicit local file or group may then be suggested. Pilot reports cannot authorize local reruns as protected work. No private fixture content reaches Forgejo logs.
-- [ ] Preserve the audit ledger and holds on success, failed setup, interruption and rollback. Demonstrate reversion to the prior approved invocation without launching another release.
+- [x] An editor failure identifies file, suite, exact parameter, timing and permitted diagnostic rerun. Missing identity or independence prevents case replay. Only an explicit local file or group may then be suggested. Pilot reports cannot authorize local reruns as protected work. No private fixture content reaches Forgejo logs.
+- [x] Preserve the audit ledger and holds on success, failed setup, interruption and rollback. Demonstrate reversion to the prior approved invocation without launching another release.
 
 ## Vertical slice and resolved questions
 
@@ -279,3 +279,41 @@ case results. This fixture used synthetic inputs and the two controller
 modules from the new revision. The rebuilt image matched all five Git
 modules and still stopped at the Bubblewrap host check. The admitted
 same-revision operator comparison remains open.
+
+## Local checks on the comparison candidate
+
+[PlayaGo #732](https://github.com/cs3b/st-playago-travel/pull/732) at
+`1f2f4d60a5be3ba67955cb084dd3cd5e00a80b67` adds the Mac comparison.
+The local Linux arm64 image
+`sha256:beda77d3fcbced6007ab25910eee5c92a21879b723af159af41dfc43d0b543ee`
+matched all five tracked Python modules. UID 1001 verified the tool
+versions and fixture probes listed above. Bubblewrap refused the network
+namespace before loading source. Separate network-disabled fixtures on
+this image installed and checked the frozen bundle with the approved
+runner digest, leaving the project lock byte-identical.
+
+Vitest 4.1.12 collected and executed four synthetic editor parameters
+on macOS in jsdom. Two assertions failed. The project reporter and
+native stage reader produced the frontend results. On Linux the installed
+runner processed that receipt with stub SQL and Node phases. Exit 1
+left integration pending. The summary preserved the file, suite, duration
+and approved `experience/media` label. The unlisted parameter stayed
+private. Both diagnostics allowed only the local file command verified
+above. No case was independently selectable. A missing dependency
+returned 2 without publishing case results.
+
+The pilot CLI exercised ten offline scenarios against temporary Git
+repositories and a SQLite audit ledger. For both an audit hold and a
+manual hold, success, setup failure, SIGTERM and runner unavailability
+left the ledger and hold unchanged. Only a separate invocation without
+`--ace` after scratch removal ran the prior application command, once
+per rollback. Host and application commands were substitutes. All
+attempts kept `qualifiesRelease: false`. The Mac controller and scheduler
+match the base revision.
+
+Sandboxed Mac collection found 8,701 registrations, including 1,043
+independent cases. An offline projection matched all 7,658 application
+registrations and 364 expected skips after applying the two platform
+rules. Four altered summaries failed comparison. No application tests
+ran during collection. The operator must still exercise the manual job
+and compare all stages against a Mac run at the same published inputs.
