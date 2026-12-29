@@ -135,3 +135,12 @@ from source. The archive was checked against the exact consumer lock and
 the recorded gem digests. Its SHA-256 is
 `a14c02547d1c58d02667835023d415e0feac29a9707138774703ca48b86e2bbc`.
 The operator's Linux x64 image needs its own installation check.
+
+An offline Debian Bookworm x64 preflight used the same archive with
+Ruby 3.4.8, Bundler 2.7.2, Node 22.22.3 and the operator's worker UID 1100.
+GCC 12.2 and libffi headers built the native extensions. The frozen lock
+remained byte-identical and installed Fast passed one native Node case
+in synthetic run `ca148db4`. The pinned image recipe, probe and result
+are in the handoff's `x64-preflight` directory. The previous Forgejo
+image uses Ruby 3.1. The target image still needs the pinned runtime,
+the final published source and an operator-observed qualification.

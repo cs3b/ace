@@ -144,3 +144,10 @@ median of 192.222 seconds, CLI took 43.794 seconds and root scripts
 took 5.089 seconds. In the seventh sample, the app phase took 202.420
 seconds. The measured case durations summed to 46.387 seconds across
 195 files. The app phase accounts for most of the global wall time.
+
+The twelfth global run `01f7ec82` passed all 2,763 cases in 442.4 seconds
+of wall time. While the shared verification lock was occupied, 111 seconds
+elapsed between the CLI launcher and its adapter, and 79 seconds between
+the root scripts launcher and its adapter. The other workstream recorded
+corresponding lock holds of 112.813 and 79.900 seconds. Keep the full
+observed wall time in the series and report the contention alongside it.
