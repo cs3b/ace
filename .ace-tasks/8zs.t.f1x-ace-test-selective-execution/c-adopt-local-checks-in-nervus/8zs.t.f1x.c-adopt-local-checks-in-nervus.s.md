@@ -151,3 +151,9 @@ elapsed between the CLI launcher and its adapter, and 79 seconds between
 the root scripts launcher and its adapter. The other workstream recorded
 corresponding lock holds of 112.813 and 79.900 seconds. Keep the full
 observed wall time in the series and report the contention alongside it.
+
+The thirteenth run `7ba9f8a9` passed the same 2,763 cases in 341.434
+seconds. The other workstream's final two lock windows fell across
+the CLI and root scripts stages. The complete app, CLI and scripts
+durations were 202.017, 68.539 and 63.768 seconds. The wall time stays
+in the series, with the lock windows recorded separately.

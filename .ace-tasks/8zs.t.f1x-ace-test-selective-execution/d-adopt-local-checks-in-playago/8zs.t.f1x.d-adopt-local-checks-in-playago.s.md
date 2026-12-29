@@ -149,3 +149,15 @@ both fingerprints to the two installation tree scans. The 1,604
 source file digests took 0.137 seconds. Trial scans preserved the same
 digest. Warm timings overlapped across the existing glob, a simpler
 path filter and a traversal that prunes cache directories.
+
+## Collection guidance while verification is queued
+
+Plan `fe692e40` on `5dc58f63` matched the entire native JSON result
+while audit job 771 was active. It preserved the queue and the existing
+full-required hold. Both planners suggested collecting the missing
+inventory despite that active job. Commit `0b965490` makes both plans
+advise waiting while verification is active or queued, including when
+the current inventory is missing or invalid. Collection is available
+when only detached jobs remain. All 15 focused planner tests passed on
+installed ACE. Job 771 passed, and the audit hold was absent after it
+finished.
