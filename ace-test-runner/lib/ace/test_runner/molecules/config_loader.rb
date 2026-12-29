@@ -129,7 +129,7 @@ module Ace
 
         def validate_config(config)
           raise Error, "Test configuration must be a mapping" unless config.is_a?(Hash)
-          %i[patterns targets defaults failure_limits execution environment allowed_skips].each do |section|
+          %i[patterns targets defaults failure_limits execution environment allowed_skips modules].each do |section|
             next unless config.key?(section)
             raise Error, "Test configuration #{section} must be a mapping" unless config[section].is_a?(Hash)
           end
@@ -139,6 +139,10 @@ module Ace
           config.fetch(:targets, {}).each do |name, members|
             valid = members.is_a?(Array) && members.all? { |member| member.is_a?(String) && !member.empty? }
             raise Error, "Invalid test target definition: #{name}" unless valid
+          end
+          config.fetch(:modules, {}).each do |name, patterns|
+            valid = patterns.is_a?(Array) && patterns.any? && patterns.all? { |pattern| pattern.is_a?(String) && !pattern.empty? }
+            raise Error, "Invalid test module declaration: #{name}" unless valid
           end
           config.fetch(:allowed_skips, {}).each do |platform, identities|
             valid = identities.is_a?(Array) && identities.all? { |identity| identity.is_a?(String) && identity.match?(/\A[^#]+#[^#]+\z/) }

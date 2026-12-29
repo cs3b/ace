@@ -269,6 +269,8 @@ module Ace
           # operator SIGINT as interruption so the owner never writes a completed
           # report for this invocation.
           interrupted = false
+          previous_executor = Minitest.parallel_executor
+          Minitest.parallel_executor = Minitest::Parallel::Executor.new(1)
           previous_handler = Signal.trap("INT") do
             interrupted = true
             raise Interrupt
@@ -279,6 +281,7 @@ module Ace
             result
           ensure
             Signal.trap("INT", previous_handler)
+            Minitest.parallel_executor = previous_executor
           end
         end
       end

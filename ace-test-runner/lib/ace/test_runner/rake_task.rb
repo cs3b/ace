@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "shellwords"
+
 require "rake"
 require "rake/tasklib"
 
@@ -58,13 +60,13 @@ module Ace
         success = system(fixture_environment.env, command, unsetenv_others: true)
 
         # Exit with proper code for CI/CD
-        exit(1) unless success
+        exit($?&.exitstatus || 2) unless success
       ensure
         fixture_environment&.cleanup
       end
 
       def build_command
-        cmd = ["ace-test"]
+        cmd = ["ace-test", "--package", Shellwords.escape(Dir.pwd)]
 
         # Add format if specified
         cmd << "--format" << format if format

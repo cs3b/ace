@@ -38,7 +38,7 @@ module Ace
 
           display_manager = create_display_manager
           process_monitor = ProcessMonitor.new(
-            @config.dig("test_suite", "max_parallel") || 10,
+            @config.dig("test_suite", "max_parallel") || 1,
             package_timeout: @config.dig("test_suite", "timeout"),
             environment_policy: environment_policy
           )
@@ -81,6 +81,7 @@ module Ace
           summary = aggregator.aggregate
 
           display_manager.show_summary(summary)
+          puts "Package workers: #{process_monitor.peak_parallel} peak / #{process_monitor.max_parallel} allowed"
 
           # Return exit code based on results
           @packages.map { |package| @results.dig(package.fetch("entry_id"), :verdict) || 2 }.max || 2

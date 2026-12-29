@@ -2,7 +2,7 @@
 
 require_relative "../formatters/base_formatter"
 require_relative "../molecules/config_loader"
-require_relative "../molecules/pattern_resolver"
+require_relative "../molecules/ruby_scope"
 require_relative "../atoms/report_directory_resolver"
 require_relative "../atoms/command_builder"
 require_relative "sequential_target_executor"
@@ -57,6 +57,22 @@ module Ace
 
           # The fixture environment (and its temp root) belongs to this run only
           @fixture_environment&.cleanup unless @result
+        end
+
+        def describe_scope(list: false)
+          Dir.chdir(@package_dir || Dir.pwd) do
+            config = build_configuration(@options)
+            scope = Molecules::RubyScope.new(config)
+            description = {target: scope.target, targets: scope.resolver.available_targets, modules: config.modules.keys}
+            unless list
+              selected = scope.files
+              raise Error, "No test files found for target #{scope.target.inspect} in #{Dir.pwd}" if selected.empty?
+              Molecules::SelectionResolver.resolve(selected)
+              description[:files] = selected
+              description[:cost] = (scope.target == "fast") ? "fast" : "explicit"
+            end
+            description
+          end
         end
 
         def run_with_package_context
@@ -175,8 +191,8 @@ module Ace
 
         def setup_components
           @configuration = build_configuration(@options)
-          @pattern_resolver = Molecules::PatternResolver.new(@configuration)
-          @test_detector = Atoms::TestDetector.new(patterns: @configuration.patterns)
+          @scope = Molecules::RubyScope.new(@configuration)
+          @pattern_resolver = @scope.resolver
 
           # Hermetic fixture environment: every test child (subprocess or in-process)
           # is launched from the sanitized allowlisted environment with fixture-owned
@@ -217,13 +233,7 @@ module Ace
         end
 
         def run_sequential_targets(start_time)
-          targets = @pattern_resolver.resolve_target_sequential(@configuration.target)
-          if @configuration.filter
-            targets = targets.filter_map do |target|
-              matches = @test_detector.filter_by_pattern(target.fetch(:files), @configuration.filter)
-              target.merge(files: matches) unless matches.empty?
-            end
-          end
+          targets = @scope.groups
 
           if targets.empty?
             return handle_no_tests
@@ -373,7 +383,9 @@ module Ace
             files: options[:files],
             run_in_single_batch: options[:run_in_single_batch],
             environment: config_with_options.environment,
-            allowed_skips: config_with_options.allowed_skips
+            allowed_skips: config_with_options.allowed_skips,
+            modules: config_with_options.modules,
+            module_name: options[:module]
           )
         end
 
@@ -400,26 +412,7 @@ module Ace
         end
 
         def find_test_files
-          # If specific files are provided (e.g., from command line), use them directly
-          if @configuration.files && !@configuration.files.empty?
-            files = @configuration.files
-            @pattern_resolver.resolve_target(@configuration.target) if @configuration.target
-
-            if @configuration.filter
-              if files.any? { |file| file.match?(/:\d+$/) }
-                raise Error, "Do not combine --filter with exact file:line selectors"
-              end
-              selected = @test_detector.filter_by_pattern(files, @configuration.filter)
-              if selected.size != files.size
-                raise Error, "Test file does not match --filter: #{(files - selected).first}"
-              end
-            end
-
-            return files
-          end
-
-          # Otherwise, use PatternResolver for consistency
-          files = @pattern_resolver.resolve_target(@configuration.target)
+          files = @scope.files
 
           # If using catch-all pattern, reinitialize formatter without target headers
           if @pattern_resolver.using_catch_all
@@ -428,11 +421,6 @@ module Ace
               formatter_options[:max_failures_to_display] = @configuration.failure_limits[:max_display]
             end
             @formatter = @configuration.formatter_class.new(formatter_options)
-          end
-
-          # Apply filter if provided
-          if @configuration.filter
-            files = @test_detector.filter_by_pattern(files, @configuration.filter)
           end
 
           files

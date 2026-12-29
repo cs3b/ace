@@ -100,6 +100,7 @@ module Ace
           script = <<~RUBY
             require #{observation.inspect}
             observation = Ace::TestRunner::Molecules::MinitestObservation.new
+            Minitest.parallel_executor = Minitest::Parallel::Executor.new(1)
             Ace::TestRunner::Molecules::MinitestObservation.current = observation
             # This callback is registered before autorun and test cleanup hooks.
             pid = Process.pid
@@ -134,6 +135,7 @@ module Ace
             begin
               require #{observation.inspect}
               observation = Ace::TestRunner::Molecules::MinitestObservation.new
+              Minitest.parallel_executor = Minitest::Parallel::Executor.new(1)
               require #{model.inspect}
               require #{verifier.inspect}
               plan = Ace::TestRunner::Models::TestSelectionPlan.new(

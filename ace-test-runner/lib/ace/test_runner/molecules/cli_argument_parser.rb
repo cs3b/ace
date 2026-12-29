@@ -18,10 +18,11 @@ module Ace
 
         # @param argv [Array<String>] Command line arguments (will be modified)
         # @param package_resolver [PackageResolver] Optional resolver for testing
-        def initialize(argv, package_resolver: nil)
+        def initialize(argv, package_resolver: nil, package: nil)
           @argv = argv
           @package_resolver = package_resolver || PackageResolver.new
-          @package_dir = nil
+          @package_dir = @package_resolver.resolve(package) if package
+          raise_package_not_found_error(package) if package && !@package_dir
           @target = nil
           @test_files = []
         end
@@ -48,7 +49,7 @@ module Ace
             end
             Atoms::LineNumberResolver.parse_file_with_line(argument)
           end
-          parse_first_argument
+          parse_first_argument unless @package_dir
           parse_remaining_arguments
 
           result = {}
@@ -100,6 +101,9 @@ module Ace
           return unless first_arg_index
 
           first_arg = @argv[first_arg_index]
+          if known_target?(first_arg) && @package_resolver.available_packages.include?(first_arg)
+            raise ArgumentError, "Ambiguous scope #{first_arg.inspect}. Use --target #{first_arg} or --package #{first_arg}."
+          end
 
           # First, check if the argument is an existing file (handles ./path/file.rb, ../path/file.rb)
           # This must be checked BEFORE package detection to avoid misclassification
@@ -238,7 +242,7 @@ module Ace
           file_part, line_part = extract_file_and_line(arg)
 
           # If we have a package_dir, make the path relative to it
-          check_path = @package_dir ? File.join(@package_dir, file_part) : file_part
+          check_path = File.expand_path(file_part, @package_dir || Dir.pwd)
 
           unless File.exist?(check_path)
             raise ArgumentError, "File not found: #{check_path}"

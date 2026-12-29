@@ -21,9 +21,35 @@ ace-test [PACKAGE] [TARGET] [options] [files...]
 - `TARGET` (optional): `atoms`, `molecules`, `organisms`, `models`, `fast`, `feat`, `all`, `quick`.
 - `files` (optional): one or more `.rb` files or `file.rb:line` entries.
 
-File args take precedence over target execution.
+File arguments narrow the chosen target. Without an explicit target, a file must belong to Fast.
+Use `ace-test <package> feat path/to/test.rb` for a file admitted by Feat.
 
 The default `fast` target includes every `test/fast/**/*_test.rb`, including new category directories and `test/fast/edge`, plus the existing legacy category paths. Default `all` adds feature and legacy edge tests; deterministic E2E remains separate. Explicit target overrides retain their selected scope. Overlapping patterns execute each file once in both sequential and single-batch modes. After target fail-fast, reports list only dispatched groups, not later groups that never ran.
+
+### Repository and package selection
+
+`ace-test` runs repository-wide Fast from the root or a nested directory. It uses
+the packages in `.ace/test/suite.yml`. A standalone project uses its own Fast
+targets. Specify `ace-test <package>` for just one package. Use `--package NAME`
+and `--target NAME` when their names collide.
+
+`--list` writes an inventory of packages, available targets and modules.
+`--plan` writes the selected files, target cost and configured package limit.
+Neither loads test files. The command prints the path to the inventory or plan.
+
+A package may declare a module in its runner configuration. The glob list
+includes the module and its required shared contracts.
+
+```yaml
+modules:
+  editor:
+    - test/fast/editor/**/*_test.rb
+    - test/fast/contracts/editor_test.rb
+```
+
+Use `ace-test fast --module editor` to select this scope. For an integration-only
+suite entry set `fast: false`, give a `fast_skip_reason`, and optionally declare
+a `fast_skip_target` when the explicit target differs from `feat`.
 
 ### Global and execution options
 
@@ -109,7 +135,7 @@ ace-test-suite --config .ace/test/suite.yml --timeout 1200
 - Scenario E2E is run with `ace-test-e2e <package>`, not `ace-test <package> e2e`.
 - Canonical `ace-test-runner` scenario E2E invocation is `ace-test-e2e ace-test-runner`.
 - For suite E2E coverage, prefer explicit config + target (`--config .ace/test/suite.yml`, optional `--target fast`) rather than fallback command branching.
-- Explicit test files (`.rb` and `file.rb:line`) override target selection.
+- Explicit test files (`.rb` and `file.rb:line`) must belong to the selected target.
 - A `file.rb:line` selector must fall within one supported test declaration, its body, or its closing `end`. Static instance `def test_*` methods and literal `test "description" do` declarations are supported.
 - Multiple line selectors select the deduplicated union of exact class/method identities. Similar method names and inherited methods do not expand that selection.
 - Invalid, missing, dynamic, or ambiguous selections fail before selected files are loaded. A changed source or a loaded identity that differs from the selection fails before test bodies run.

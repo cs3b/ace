@@ -10,16 +10,20 @@ module Ace
   module TestRunner
     module Suite
       class ProcessMonitor
-        attr_reader :processes, :max_parallel
+        attr_reader :processes, :max_parallel, :peak_parallel
 
         def initialize(max_parallel = 10, package_timeout: nil, termination_grace_period: 1.0, clock: nil,
           environment_policy: Models::EnvironmentPolicy.new)
+          unless max_parallel.is_a?(Integer) && max_parallel.positive?
+            raise ArgumentError, "Suite worker limit must be a positive integer"
+          end
           @max_parallel = max_parallel
           @package_timeout = package_timeout
           @termination_grace_period = termination_grace_period
           @environment_policy = environment_policy
           @clock = clock || -> { Time.now }
           @processes = {}
+          @peak_parallel = 0
           @queue = []
           @completed = []
         end
@@ -88,6 +92,8 @@ module Ace
             terminated_by: nil,
             terminate_at: nil
           }
+
+          @peak_parallel = [@peak_parallel, @processes.size].max
 
           # Initial callback
           callback.call(package, {status: :running, start_time: start_time}, nil) if callback
@@ -234,6 +240,7 @@ module Ace
 
           # Suite package execution intentionally bypasses grouped mode so each
           # package runs its full target scope as one batch under suite orchestration.
+          cmd_parts << "--package" << package.fetch("path")
           cmd_parts << "--run-in-single-batch"
 
           # Add format (use progress if compact is specified since ace-test doesn't have compact format)
@@ -251,8 +258,15 @@ module Ace
             cmd_parts << "--report-dir" << pkg_report_dir
           end
 
+          %w[module filter config_path profile max_display].each do |key|
+            cmd_parts.concat(["--#{key.tr('_', '-')}", options[key].to_s]) if options[key]
+          end
+          %w[direct subprocess per_file verbose].each do |key|
+            cmd_parts << "--#{key.tr('_', '-')}" if options[key]
+          end
+
           target = options["target"]
-          cmd_parts << target if target && !target.to_s.empty?
+          cmd_parts << "--target" << target if target && !target.to_s.empty?
 
           cmd_parts
         end
@@ -349,8 +363,8 @@ module Ace
             process_info[:cleanup_error]
           elsif snapshot[:completed] && exit_status != results[:exit_code]
             failure_message_for(process_info, exit_status)
-          elsif exit_status == 2 && !snapshot[:completed] && !process_info[:stderr_output].to_s.strip.empty?
-            failure_message_for(process_info, exit_status)
+          elsif !snapshot[:completed] && !process_info[:stderr_output].to_s.strip.empty?
+            [snapshot[:error], failure_message_for(process_info, exit_status)].join("\n")
           end
           if reason
             results[:success] = false

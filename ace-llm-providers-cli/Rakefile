@@ -5,7 +5,7 @@ require "minitest/test_task"
 
 desc "Run tests using ace-test"
 task :test do
-  sh "ace-test"
+  sh "ace-test", "--package", File.expand_path(__dir__)
 end
 
 desc "Run tests directly (CI mode)"

@@ -21,7 +21,7 @@ class ExecutionVerdictCliTest < Minitest::Test
       configure_fixture_bundle(root)
       FileUtils.mkdir_p(File.join(root, ".ace", "test"))
       config = {"version" => 1, "patterns" => {"first" => "test/first/*_test.rb", "failure" => "test/failure/*_test.rb", "last" => "test/last/*_test.rb"},
-        "targets" => {"all" => ["first", "failure", "last"]},
+        "targets" => {"all" => ["first", "failure", "last"], "fast" => ["first", "failure", "last"]},
         "execution" => {"mode" => "by-target", "target_fail_fast" => false, "target_isolation" => false}}
       File.write(File.join(root, ".ace", "test", "runner.yml"), YAML.dump(config))
       yield root

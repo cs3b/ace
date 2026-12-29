@@ -21,7 +21,7 @@ module Ace
         def resolve_target(target)
           return resolve_named_target("fast") if target.nil?
           return resolve_all_files if target == "all"
-          return [target] if target.end_with?(".rb") && File.file?(target)
+
 
           # Normalize target to string for consistent lookup
           target_key = target.to_s

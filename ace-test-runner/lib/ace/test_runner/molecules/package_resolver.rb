@@ -13,8 +13,9 @@ module Ace
       class PackageResolver
         # Initialize resolver
         # @param project_root [String, nil] Override project root (for testing)
-        def initialize(project_root: nil)
+        def initialize(project_root: nil, packages: [])
           @project_root = project_root || Ace::Support::Fs::Molecules::ProjectRootFinder.find
+          @packages = packages
         end
 
         # Resolve a package name or path to an absolute directory path
@@ -43,10 +44,11 @@ module Ace
         def available_packages
           return [] unless @project_root
 
-          @available_packages ||= Dir.glob(File.join(@project_root, "ace-*"))
-            .select { |path| File.directory?(path) && has_test_directory?(path) }
-            .map { |path| File.basename(path) }
-            .sort
+          @available_packages ||= begin
+            discovered = Dir.glob(File.join(@project_root, "ace-*"))
+              .select { |path| File.directory?(path) && has_test_directory?(path) }.map { |path| File.basename(path) }
+            (@packages.map { |package| package.fetch("name") } + discovered).uniq.sort
+          end
         end
 
         # Get the project root
@@ -78,6 +80,10 @@ module Ace
 
         def resolve_by_name(name)
           return nil unless @project_root
+
+          declared = @packages.select { |package| package.fetch("name") == name }.map { |entry| entry.fetch("path") }.uniq
+          raise ArgumentError, "Ambiguous package name: #{name}" if declared.size > 1
+          return declared.first if declared.one?
 
           # Try exact match first (ace-bundle)
           exact_path = File.join(@project_root, name)

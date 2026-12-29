@@ -87,6 +87,11 @@ module Ace
           option :max_display, type: :string, desc: "Maximum failures to display (default: 7)"
           option :profile, type: :string, desc: "Show N slowest tests (default: 10)"
 
+          option :package, type: :string, desc: "Run only the named package or repository-relative package path"
+          option :module, type: :string, desc: "Narrow to a declared functional module"
+          option :list, type: :boolean, desc: "Inventory packages, targets and modules without executing tests"
+          option :plan, type: :boolean, desc: "Describe the admitted selection without executing tests"
+
           # Execution mode options
           option :parallel, type: :boolean, desc: "Run tests in parallel (experimental)"
           option :per_file, type: :boolean, desc: "Execute each test file separately (slower, for debugging)"
@@ -113,6 +118,8 @@ module Ace
           option :debug, type: :boolean, aliases: %w[-d], desc: "Show debug output"
 
           def call(args: [], **options)
+            require_relative "../../molecules/repository_scope"
+            require_relative "../../organisms/test_dispatch"
             if options[:version]
               puts "ace-test #{Ace::TestRunner::VERSION}"
               return 0
@@ -126,7 +133,10 @@ module Ace
             end
 
             # Build test options with defaults
-            test_options = build_test_options(options)
+            test_options = build_test_options(options).merge(explicit_options: options.keys)
+            %i[config_path report_dir].each do |key|
+              test_options[key] = File.expand_path(test_options[key]) if test_options[key]
+            end
 
             # Display config summary
             display_config_summary(test_options)
@@ -140,7 +150,8 @@ module Ace
               if (unknown = args.find { |argument| argument.start_with?("-") })
                 raise ArgumentError, "Unknown test option: #{unknown}"
               end
-              arg_parser = Molecules::CliArgumentParser.new(args)
+              repository = Molecules::RepositoryScope.new
+              arg_parser = Molecules::CliArgumentParser.new(args, package_resolver: repository.resolver, package: options[:package])
               parsed_args = arg_parser.parse
               if options[:target]
                 if parsed_args[:target] && parsed_args[:target] != options[:target]
@@ -152,6 +163,10 @@ module Ace
             rescue ArgumentError => e
               raise Ace::Support::Cli::Error.new(e.message, exit_code: 2)
             end
+
+            dispatch = Organisms::TestDispatch.new(repository, test_options)
+            dispatched = dispatch.call
+            return dispatched unless dispatched.nil?
 
             # Label the execution mode: package tests are always deterministic
             # (hermetic fixture environment). Live integration runs only through

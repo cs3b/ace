@@ -79,7 +79,7 @@ class Ace::TestRunner::RakeTaskTest < Minitest::Test
     task = Ace::TestRunner::RakeTask.new
     command = task.send(:build_command)
 
-    assert_equal "ace-test", command
+    assert_equal "ace-test --package #{Shellwords.escape(Dir.pwd)}", command
   end
 
   def test_build_command_with_format
@@ -88,7 +88,7 @@ class Ace::TestRunner::RakeTaskTest < Minitest::Test
     end
     command = task.send(:build_command)
 
-    assert_equal "ace-test --format compact", command
+    assert_equal "ace-test --package #{Shellwords.escape(Dir.pwd)} --format compact", command
   end
 
   def test_build_command_with_verbose
@@ -97,7 +97,7 @@ class Ace::TestRunner::RakeTaskTest < Minitest::Test
     end
     command = task.send(:build_command)
 
-    assert_equal "ace-test --verbose", command
+    assert_equal "ace-test --package #{Shellwords.escape(Dir.pwd)} --verbose", command
   end
 
   def test_build_command_with_test_files
@@ -106,7 +106,7 @@ class Ace::TestRunner::RakeTaskTest < Minitest::Test
     end
     command = task.send(:build_command)
 
-    assert_equal "ace-test test/foo_test.rb test/bar_test.rb", command
+    assert_equal "ace-test --package #{Shellwords.escape(Dir.pwd)} test/foo_test.rb test/bar_test.rb", command
   end
 
   def test_build_command_with_options
@@ -115,7 +115,7 @@ class Ace::TestRunner::RakeTaskTest < Minitest::Test
     end
     command = task.send(:build_command)
 
-    assert_equal "ace-test --fail-fast --color", command
+    assert_equal "ace-test --package #{Shellwords.escape(Dir.pwd)} --fail-fast --color", command
   end
 
   def test_build_command_with_test_env_variable
@@ -124,7 +124,7 @@ class Ace::TestRunner::RakeTaskTest < Minitest::Test
     task = Ace::TestRunner::RakeTask.new
     command = task.send(:build_command)
 
-    assert_equal "ace-test test/specific_test.rb", command
+    assert_equal "ace-test --package #{Shellwords.escape(Dir.pwd)} test/specific_test.rb", command
   end
 
   def test_build_command_with_testopts_env_variable
@@ -133,7 +133,7 @@ class Ace::TestRunner::RakeTaskTest < Minitest::Test
     task = Ace::TestRunner::RakeTask.new
     command = task.send(:build_command)
 
-    assert_equal "ace-test --verbose --fail-fast", command
+    assert_equal "ace-test --package #{Shellwords.escape(Dir.pwd)} --verbose --fail-fast", command
   end
 
   def test_build_command_with_all_options
@@ -147,7 +147,7 @@ class Ace::TestRunner::RakeTaskTest < Minitest::Test
     end
     command = task.send(:build_command)
 
-    expected = "ace-test --format ai --verbose test/specific_test.rb --filter user --color"
+    expected = "ace-test --package #{Shellwords.escape(Dir.pwd)} --format ai --verbose test/specific_test.rb --filter user --color"
     assert_equal expected, command
   end
 

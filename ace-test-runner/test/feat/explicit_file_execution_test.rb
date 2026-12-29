@@ -59,7 +59,11 @@ class ExplicitFileExecutionTest < Minitest::Test
 
   def test_public_line_selection_and_atomic_refusal_in_both_modes
     Dir.mktmpdir("public-selection") do |directory|
-      file = File.join(directory, "selected_test.rb")
+      test_directory = File.join(directory, "test/fast")
+      FileUtils.mkdir_p(test_directory)
+      File.write(File.join(directory, "Gemfile"), "eval_gemfile #{File.join(File.expand_path('../../..', __dir__), 'Gemfile').inspect}\n")
+      configure_fixture_bundle(directory)
+      file = File.join(test_directory, "selected_test.rb")
       marker = File.join(directory, "executed")
       loaded = File.join(directory, "loaded")
       File.write(file, <<~SOURCE)
@@ -72,15 +76,15 @@ class ExplicitFileExecutionTest < Minitest::Test
       SOURCE
       executable = File.expand_path("../../../bin/ace-test", __dir__)
       %w[--direct --subprocess].each do |mode|
-        output, error, status = Open3.capture3(RbConfig.ruby, executable, mode, "#{file}:4", "#{file}:4", "--no-save")
+        output, error, status = Open3.capture3(RbConfig.ruby, executable, "--package", directory, mode, "#{file}:4", "#{file}:4", "--no-save")
         assert status.success?, "#{mode}: #{output}\n#{error}"
         assert_equal ["one"], File.readlines(marker, chomp: true)
         File.unlink(marker)
         File.unlink(loaded)
-        other = File.join(directory, "duplicate_test.rb")
+        other = File.join(test_directory, "duplicate_test.rb")
         File.write(other, File.read(file))
         [["#{file}:4", "#{other}:4"], ["#{file}:4", "#{file}:2"], [file, "#{file}:4"], ["#{file}:0"]].each do |selectors|
-          output, error, status = Open3.capture3(RbConfig.ruby, executable, mode, *selectors, "--no-save")
+          output, error, status = Open3.capture3(RbConfig.ruby, executable, "--package", directory, mode, *selectors, "--no-save")
           refute status.success?, "#{mode}: #{output}\n#{error}"
           refute File.exist?(marker)
           refute File.exist?(loaded)
@@ -204,8 +208,7 @@ class ExplicitFileExecutionTest < Minitest::Test
       "Expected find_test_files to return only the explicit files"
   end
 
-  def test_precedence_files_over_target
-    # When both files and target are provided, files should take precedence
+  def test_explicit_file_cannot_override_a_target
     options = {
       files: ["test/fast/atoms/test_detector_test.rb"],
       target: "smoke",
@@ -218,10 +221,8 @@ class ExplicitFileExecutionTest < Minitest::Test
     refute orchestrator.send(:should_execute_sequentially?),
       "Expected should_execute_sequentially? to return false when both files and target are provided"
 
-    # And find_test_files should return only the explicit files
-    files = orchestrator.send(:find_test_files)
-    assert_equal ["test/fast/atoms/test_detector_test.rb"], files,
-      "Expected find_test_files to return only explicit files, ignoring target"
+    error = assert_raises(Ace::TestRunner::Error) { orchestrator.send(:find_test_files) }
+    assert_match(/outside target "smoke"/, error.message)
   end
 
   private

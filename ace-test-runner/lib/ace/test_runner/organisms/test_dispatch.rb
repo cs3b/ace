@@ -1,0 +1,127 @@
+# frozen_string_literal: true
+
+require_relative "test_orchestrator"
+require_relative "../molecules/report_storage"
+require "json"
+require "securerandom"
+
+module Ace
+  module TestRunner
+    module Organisms
+      # Routes a repository-wide Fast check through the existing suite runner.
+      # Package workers and explicit selectors stay on the package runner.
+      class TestDispatch
+        WORKER_OPTIONS = %i[module filter config_path profile max_display direct subprocess per_file
+          verbose format report_dir color fail_fast save_reports].freeze
+
+        def initialize(repository, options)
+          @repository = repository
+          @options = options
+        end
+
+        def call
+          if @options[:list] && @options[:plan]
+            raise Error, "Choose either --list or --plan"
+          end
+          if @options[:module] == ""
+            raise Error, "Test module name must not be empty"
+          end
+
+          bind_file_owner
+          global = @repository.global_fast?(@options)
+          if global && @repository.suite_config
+            return inspect_or_run_suite
+          end
+
+          @options[:package_dir] ||= @repository.root if global
+          reject_excluded_package
+          return write_plan([describe(@options)], []) if informational?
+
+          nil
+        end
+
+        private
+
+        def informational?
+          @options[:list] || @options[:plan]
+        end
+
+        def bind_file_owner
+          return if @options[:package_dir] || !@options[:files]
+
+          files = @options[:files].map do |arg|
+            selector = Atoms::LineNumberResolver.parse_file_with_line(arg)
+            selector.merge(file: File.expand_path(selector.fetch(:file)))
+          end
+          owners = files.map { |selector| @repository.owner_of(selector.fetch(:file)) }.uniq
+          raise Error, "Specify files from one package per request" unless owners.one?
+
+          @options[:package_dir] = owners.first
+          @options[:files] = files.map do |selector|
+            file = selector.fetch(:file)
+            selector[:line] ? "#{file}:#{selector[:line]}" : file
+          end
+        end
+
+        def reject_excluded_package
+          return if @options[:list] || (@options[:target] && @options[:target] != "fast")
+
+          denied = @repository.exclusions.find { |entry| entry.fetch(:path) == @options[:package_dir] }
+          return unless denied
+
+          raise Error, "No Fast tests for #{denied[:name]} (#{denied[:reason]}). Request #{denied[:target]} explicitly."
+        end
+
+        def inspect_or_run_suite
+          excluded = @repository.exclusions
+          if @options[:list]
+            entries = @repository.packages.map { |package| describe(@options.merge(package_dir: package.fetch("path")), package) }
+            return write_plan(entries, excluded)
+          end
+
+          packages = @repository.packages.reject { |package| package["fast"] == false }
+          if @options[:module]
+            packages = packages.select do |package|
+              description = describe(@options.merge(package_dir: package.fetch("path"), list: true), package)
+              description.fetch(:modules).include?(@options[:module].to_sym)
+            end
+            raise Error, "Unknown Fast module #{@options[:module].inspect}" if packages.empty?
+          end
+          entries = packages.map { |package| describe(@options.merge(package_dir: package.fetch("path")), package) }
+          return write_plan(entries, excluded) if @options[:plan]
+          raise Error, "No Fast packages selected" if packages.empty?
+
+          require_relative "../suite"
+          suite = @repository.suite_config.fetch("test_suite")
+          provided = WORKER_OPTIONS & @options.fetch(:explicit_options)
+          worker_options = (suite["test_options"] || {}).merge(@options.slice(*provided).transform_keys(&:to_s))
+          %w[config_path report_dir].each do |key|
+            worker_options[key] = File.expand_path(worker_options[key], @repository.root) if worker_options[key]
+          end
+          suite = suite.merge("packages" => packages, "max_parallel" => suite.fetch("max_parallel", 1),
+            "test_options" => worker_options.merge("target" => "fast"))
+          Dir.chdir(@repository.root) { Suite.run("test_suite" => suite) }
+        end
+
+        def describe(options, package = nil)
+          path = options[:package_dir] || Dir.pwd
+          options = options.merge(package_dir: path)
+          description = TestOrchestrator.new(options).describe_scope(list: options[:list])
+          description.merge(path: path, package: package ? package.fetch("name") : File.basename(path))
+        end
+
+        def write_plan(entries, excluded)
+          base = File.expand_path(@options[:report_dir] || ".ace-local/test/reports", @repository.root)
+          directory = Molecules::ReportStorage.new(base_dir: File.join(base, "plans")).reserve
+          path = File.join(directory, "selection.json")
+          limit = @repository.suite_config&.dig("test_suite", "max_parallel") || 1
+          data = {executed: false, repository: @repository.root, packages: entries,
+            max_parallel: @options[:package_dir] ? 1 : limit, excluded: excluded}
+          File.open(path, "wx") { |file| file.write(JSON.pretty_generate(data)) }
+          puts "#{@options[:list] ? "Inventory" : "Plan"} #{entries.size} packages, #{excluded.size} Fast exclusions. Details: #{path}"
+          0
+        end
+      end
+    end
+  end
+end

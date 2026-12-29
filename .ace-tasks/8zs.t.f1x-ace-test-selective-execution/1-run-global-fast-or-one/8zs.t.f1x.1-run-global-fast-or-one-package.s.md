@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.1
 title: Run global Fast or one package
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:28"
 estimate: TBD
@@ -29,12 +29,12 @@ A bare invocation from the repository root or a nested checkout directory select
 
 ## Success criteria
 
-- [ ] A two-package Fast run executes exactly the approved case set once, with zero database, browser, installation, full coverage, build, external service or Feat activity.
-- [ ] Suite workers stay inside their assigned package. Bind the package explicitly in the root package task, package Rakefiles, `RakeTask` and `ace-assign` subtree verification. Working directory alone cannot establish that scope. Prove these callers never recursively schedule the suite.
-- [ ] Replace the file-overrides-target behavior in `explicit_file_execution_test.rb`. A Feat file alone or paired with `fast` exits 2 before loading any file. The same file with `feat` runs once. Keep the existing rules for method lines and deduplication.
-- [ ] Measure active workers in an overlapping two-package fixture. Honor the shared cap even when each child requests parallel execution.
-- [ ] Explicit `feat` and `all` retain documented boundaries. An unknown owner, ambiguous package/target name or unclassified test produces an actionable selection error.
-- [ ] Global Fast documents each declared integration-only package. Selecting one directly for Fast exits 2 and identifies the valid target.
+- [x] A two-package Fast run executes exactly the approved case set once, with zero database, browser, installation, full coverage, build, external service or Feat activity.
+- [x] Suite workers stay inside their assigned package. Bind the package explicitly in the root package task, package Rakefiles, `RakeTask` and `ace-assign` subtree verification. Working directory alone cannot establish that scope. Prove these callers never recursively schedule the suite.
+- [x] Replace the file-overrides-target behavior in `explicit_file_execution_test.rb`. A Feat file alone or paired with `fast` exits 2 before loading any file. The same file with `feat` runs once. Keep the existing rules for method lines and deduplication.
+- [x] Measure active workers in an overlapping two-package fixture. Honor the shared cap even when each child requests parallel execution.
+- [x] Explicit `feat` and `all` retain documented boundaries. An unknown owner, ambiguous package/target name or unclassified test produces an actionable selection error.
+- [x] Global Fast documents each declared integration-only package. Selecting one directly for Fast exits 2 and identifies the valid target.
 
 ## Vertical slice and resolved questions
 

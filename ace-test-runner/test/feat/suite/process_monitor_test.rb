@@ -9,6 +9,10 @@ module Ace
   module TestRunner
     module Suite
       class ProcessMonitorTest < Minitest::Test
+        def test_refuses_a_worker_limit_that_would_never_dispatch
+          assert_raises(ArgumentError) { ProcessMonitor.new(0) }
+        end
+
         def test_build_command_forces_single_batch_for_suite_execution
           skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
 
@@ -28,7 +32,7 @@ module Ace
 
           assert_includes command, "--run-in-single-batch"
           assert_equal [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby,
-            monitor.send(:ace_test_executable), "--run-in-single-batch", "--format", "progress",
+            monitor.send(:ace_test_executable), "--package", "/tmp/ace-sample", "--run-in-single-batch", "--format", "progress",
             "--no-save-reports", "--fail-fast", "--no-color", "--report-dir", "/tmp/reports/sample"], command
         end
 
@@ -46,7 +50,8 @@ module Ace
             end
           end
 
-          assert_equal [RbConfig.ruby, launcher, "--run-in-single-batch", "--format", "progress"], command
+          assert_equal [RbConfig.ruby, launcher, "--package", "/tmp/ace-sample",
+            "--run-in-single-batch", "--format", "progress"], command
           refute_includes command, "-rbundler/setup"
         end
 
@@ -195,8 +200,10 @@ module Ace
             refute_nil final_status
             refute final_status[:success]
             assert_equal 0, final_status.dig(:results, :tests)
-            assert_equal 1, final_status.dig(:results, :errors)
-            assert_match(/boom|status 1/, final_status.dig(:results, :error))
+            assert_equal 0, final_status.dig(:results, :errors)
+            assert_equal 2, final_status[:verdict]
+            assert_match(/completion evidence/, final_status.dig(:results, :error))
+            assert_match(/boom/, final_status.dig(:results, :error))
           end
         end
 

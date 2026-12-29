@@ -52,13 +52,6 @@ class PatternResolverTest < Minitest::Test
     end
   end
 
-  def test_resolve_target_with_existing_file
-    File.stub :file?, true do
-      files = @resolver.resolve_target("test/some_test.rb")
-      assert_equal ["test/some_test.rb"], files
-    end
-  end
-
   def test_resolve_target_with_unknown_target
     error = assert_raises(ArgumentError) do
       @resolver.resolve_target("unknown")
@@ -270,7 +263,7 @@ class PatternResolverTest < Minitest::Test
         end
         assert_equal [paths[3], paths[5]].sort, resolver.resolve_target("edge").sort
         assert_equal [paths[0], paths[4]].sort, resolver.resolve_target("atoms").sort
-        assert_equal [paths[1]], resolver.resolve_target(paths[1])
+        assert_raises(ArgumentError) { resolver.resolve_target(paths[1]) }
         narrow = Ace::TestRunner::Models::TestConfiguration.new(
           patterns: defaults.fetch("patterns"), targets: defaults.fetch("targets").merge("all" => ["fast"]))
         assert_equal fast.sort, Ace::TestRunner::Molecules::PatternResolver.new(narrow).resolve_target("all").sort
