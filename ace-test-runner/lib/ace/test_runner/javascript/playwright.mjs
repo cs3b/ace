@@ -8,7 +8,8 @@ const [requestPath, resultPath] = process.argv.slice(2);
 const request = JSON.parse(await readFile(requestPath, "utf8"));
 const resolveLocal = createRequire(join(request.root, "package.json"));
 const reporter = fileURLToPath(new URL("./playwright_reporter.mjs", import.meta.url));
-const result = { version: 1, cases: [], incomplete: [], groups: [], runtime: { node: process.version } };
+const result = { version: 1, cases: [], incomplete: [], groups: [],
+  runtime: { node: process.version, node_executable: process.execPath } };
 
 class SelectionError extends Error {}
 

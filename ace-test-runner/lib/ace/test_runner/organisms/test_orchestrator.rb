@@ -603,18 +603,18 @@ module Ace
           return if ENV[Molecules::ExecutionEvidence::CHANNEL]
 
           require_relative "../molecules/repository_scope"
-          require_relative "../molecules/ruby_input_snapshot"
+          require_relative "../molecules/input_snapshot"
           repository = Molecules::RepositoryScope.new(@options[:repository_root] || Dir.pwd)
           path = File.realpath(Dir.pwd)
           package = repository.packages.find { |entry| entry["path"] == path } || {"name" => File.basename(path), "path" => path}
           group = package.slice("name", "path").merge("entry_id" => @execution_evidence.entry_id)
           group["selectors"] = @configuration.files if @configuration.files
-          group["slot"] = Molecules::RubyInputSnapshot.slot(group, @scope.target)
+          group["slot"] = Molecules::InputSnapshot.slot(group, @scope.target)
           policy = Models::EnvironmentPolicy.new
-          request = @options.transform_keys(&:to_s).slice(*Molecules::RubyInputSnapshot::REQUEST_KEYS)
+          request = @options.transform_keys(&:to_s).slice(*Molecules::InputSnapshot::REQUEST_KEYS)
           request["target"] = @scope.target
           request["run_in_single_batch"] = @configuration.run_in_single_batch
-          @resume_inputs = Molecules::RubyInputSnapshot.new(repository.root, repository.packages)
+          @resume_inputs = Molecules::InputSnapshot.new(repository.root, repository.packages)
           group["fingerprint"] = @resume_inputs.fingerprint(group, request, policy)
           @resume_context = {repository: repository.root, target: @scope.target, request: request,
             fixture_policy: Digest::SHA256.hexdigest(policy.channel_payload), groups: [group]}

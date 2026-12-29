@@ -23,7 +23,7 @@ module Ace
         def describe(list:)
           if list
             return {engine: "javascript", targets: targets, modules: modules.keys, executed: false,
-                    configuration_required: !targets.key?(:fast), detected_engines: entry["detected_engines"]}
+                    configuration_required: !targets.key?(:fast) && entry["fast"] != false, detected_engines: entry["detected_engines"]}
           end
 
           plan = select!
@@ -32,12 +32,22 @@ module Ace
           if plan.all? { |group| group[:expected_cases] }
             description[:expected_cases] = plan.sum { |group| group.fetch(:expected_cases) }
           end
+          if @options[:with_deferred]
+            description[:deferred] = targets.filter_map do |name, declarations|
+              next if name.to_s == target
+
+              {target: name.to_s, reason: "requires explicit target",
+               groups: Array(declarations).filter_map do |item|
+                 item.slice(:engine, :project, :browser, :files, :prerequisites, :expected_cases) if item.is_a?(Hash)
+               end}
+            end
+          end
           description
         end
 
         def select!
           return @groups if @groups
-          unless targets.key?(:fast)
+          unless targets.key?(:fast) || (entry["fast"] == false && target != "fast")
             detected = Array(entry["detected_engines"]).join(", ")
             raise Error, "Missing Fast policy for #{entry.fetch('name')} (#{detected.empty? ? 'JavaScript' : detected}). Declare javascript.packages in .ace/test-runner/config.yml."
           end

@@ -5,7 +5,8 @@ import { NodeSelectionError, planNodeSelection } from "./node_selection.mjs";
 
 const [requestPath, resultPath] = process.argv.slice(2);
 const request = JSON.parse(await readFile(requestPath, "utf8"));
-const result = { version: 1, cases: [], groups: [], operations: [], incomplete: [], runtime: { node: process.version } };
+const result = { version: 1, cases: [], groups: [], operations: [], incomplete: [],
+  runtime: { node: process.version, node_executable: process.execPath } };
 
 function failureDetail(error) {
   return String(error?.cause?.message ?? error?.message ?? error ?? "");

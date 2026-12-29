@@ -15,13 +15,16 @@ module Ace
         COUNTS = %w[total passed failed errors skipped assertions].freeze
         attr_reader :identity, :path, :package, :entry_id, :package_path, :lineage, :native_cases
 
-        def initialize(package_path:, package: nil, entry_id: nil, identity: SecureRandom.uuid, path: nil, lineage: nil, native_cases: nil)
+        def initialize(package_path:, package: nil, entry_id: nil, identity: SecureRandom.uuid, path: nil, lineage: nil,
+          native_cases: nil, parent_pid: nil, supervisor_fixture: nil)
           @identity = identity
           @package_path = File.realpath(package_path)
           @package = package || File.basename(@package_path)
           @entry_id = entry_id || identity
           @lineage = lineage
           @native_cases = native_cases
+          @parent_pid = parent_pid
+          @supervisor_fixture = supervisor_fixture
           @path = path || File.join(@package_path, ".ace-local/test/completions", "#{identity}.json")
         end
 
@@ -35,9 +38,9 @@ module Ace
           new(**data)
         end
 
-        def channel
+        def channel(supervisor_fixture: @supervisor_fixture)
           JSON.generate(identity: identity, path: path, package: package, entry_id: entry_id, package_path: package_path,
-            lineage: lineage, native_cases: native_cases)
+            lineage: lineage, native_cases: native_cases, parent_pid: @parent_pid, supervisor_fixture: supervisor_fixture)
         end
 
         def self.native_selection(package_path)
@@ -50,6 +53,41 @@ module Ace
 
           data.fetch("native_cases")
         end
+
+        def self.watch_parent
+          channel = ENV[CHANNEL]
+          return unless channel && Process.getpgrp == Process.pid
+
+          data = JSON.parse(channel)
+          expected = data["parent_pid"]
+          return unless expected.is_a?(Integer) && expected.positive?
+
+          if Process.ppid != expected
+            clean_supervisor_fixture(data["supervisor_fixture"])
+            raise Error, "The suite supervisor stopped before test dispatch"
+          end
+          Thread.new do
+            loop do
+              sleep(0.10)
+              next if Process.ppid == expected
+
+              clean_supervisor_fixture(data["supervisor_fixture"])
+              Process.kill("TERM", -Process.pid)
+              break
+            end
+          end
+        end
+
+        def self.clean_supervisor_fixture(path)
+          return unless path.is_a?(String) && File.basename(path).start_with?("ace-test-fixture-") &&
+            File.join(path, "home") == ENV["HOME"] && !File.symlink?(path) &&
+            File.realpath(File.dirname(path)) == File.realpath(Dir.tmpdir)
+
+          FileUtils.remove_entry(path)
+        rescue SystemCallError
+          nil
+        end
+        private_class_method :clean_supervisor_fixture
 
         def publish(result, files:, report_dir: nil)
           data = {

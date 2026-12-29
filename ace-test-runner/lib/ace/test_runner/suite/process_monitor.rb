@@ -39,7 +39,7 @@ module Ace
           package["entry_id"] ||= SecureRandom.uuid
           evidence = Molecules::ExecutionEvidence.new(package_path: package["path"],
             package: package["name"], entry_id: package["entry_id"], lineage: package["lineage"],
-            native_cases: package["native_cases"])
+            native_cases: package["native_cases"], parent_pid: Process.pid)
 
           # Build command
           cmd = build_command(package, test_options)
@@ -62,7 +62,8 @@ module Ace
           fixture_environment.env[Models::EnvironmentPolicy::SUITE_CHANNEL_KEY] =
             @environment_policy.channel_payload
 
-          fixture_environment.env[Molecules::ExecutionEvidence::CHANNEL] = evidence.channel
+          fixture_environment.env[Molecules::ExecutionEvidence::CHANNEL] =
+            evidence.channel(supervisor_fixture: fixture_environment.root)
 
           start_time = now
           stdin, stdout, stderr, thread = Open3.popen3(

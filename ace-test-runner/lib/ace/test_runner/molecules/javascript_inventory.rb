@@ -48,7 +48,18 @@ module Ace
             raise Error, "JavaScript package #{name} disagrees with #{File.join(path, 'package.json')} (#{manifest['name'].inspect})"
           end
 
-          {"name" => name, "path" => path, "javascript" => true, "policy" => policy}
+          entry = {"name" => name, "path" => path, "javascript" => true, "policy" => policy,
+                   "inputs" => policy.fetch(:inputs, []), "depends_on" => policy.fetch(:depends_on, [])}
+          if policy[:fast] == false
+            reason = policy[:fast_skip_reason]
+            target = policy[:fast_skip_target]
+            unless reason.is_a?(String) && !reason.strip.empty? && target.is_a?(String) &&
+                target != "fast" && policy[:targets].is_a?(Hash) && policy[:targets].key?(target.to_sym)
+              raise Error, "Integration-only package #{name} requires a Fast exclusion reason and explicit target"
+            end
+            entry.merge!("fast" => false, "fast_skip_reason" => reason, "fast_skip_target" => target)
+          end
+          entry
         end
 
         def package_root(value)

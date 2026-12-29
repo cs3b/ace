@@ -37,7 +37,8 @@ module Ace
           @packages.map do |package|
             runtime_result(package) || {
               package: package["name"], path: package["path"], entry_id: package["entry_id"],
-              report_dir: nil, success: false, state: "pending", error: "No verified execution completion evidence",
+              report_dir: nil, success: false, state: package["started"] ? "running" : "pending",
+              error: "No verified execution completion evidence",
               total: 0, passed: 0, failed: 0, errors: 0, assertions: 0, exit_code: 2
             }
           end

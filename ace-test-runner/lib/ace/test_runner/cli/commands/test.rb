@@ -159,6 +159,8 @@ module Ace
             result = handle_special_modes(args, test_options)
             return result if result
 
+            Molecules::ExecutionEvidence.watch_parent
+
             if (unknown = args.find { |argument| argument.start_with?("-") })
               raise ArgumentError, "Unknown test option: #{unknown}"
             end

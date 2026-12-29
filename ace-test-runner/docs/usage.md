@@ -177,6 +177,18 @@ scope requires it. A resumed run reports fresh and reused results separately.
 Changed inputs, missing proof and newer failures require fresh execution.
 An affected run retains its recorded comparison base when resumed.
 
+An affected plan reports the package and dependency paths that make checks
+necessary. Reusable results are listed with the run ID for an explicit
+`--resume`. A fresh `--affected` invocation checks the current Fast scope.
+Resume keeps the recorded base and deferred obligations. A suite keeps its
+completed receipts in the same report while it runs, so a stopped supervisor's
+concrete suite run ID can still be resumed.
+
+Declare `inputs` as repository-relative patterns on a Ruby suite package or
+JavaScript package. Use `depends_on` for direct cross-package dependencies
+outside the package manager's own dependency declarations. ACE considers
+both revisions when an input, owner or importer is renamed or removed.
+
 ## Repeat failed Ruby cases
 
 Use `ace-test --failed RUN` to repeat the failed methods in a saved run. Add
@@ -223,6 +235,9 @@ javascript:
 ```
 
 The named Vitest projects must each admit the files assigned to them. Use `project: ""` for an unnamed standalone Vitest project. The project configuration must match the declared environment. A group may include `expected_cases` when it has a maintained native case count. `allowed_skips` can list native case IDs for that group and environment. At least one selected case must execute.
+
+An integration-only package can declare `fast: false`, a `fast_skip_reason`,
+and its `fast_skip_target`. Its broader target must still be requested explicitly.
 
 ```sh
 mise exec -- bundle exec ace-test @demo/editor --list

@@ -3,7 +3,7 @@
 require "time"
 require "digest"
 require_relative "saved_run"
-require_relative "ruby_input_snapshot"
+require_relative "input_snapshot"
 
 module Ace
   module TestRunner
@@ -24,6 +24,10 @@ module Ace
           unless summary["repository"] == @repository.root && summary["groups"].is_a?(Array) && summary["request"].is_a?(Hash)
             raise Error, "Run #{source.identity} has no resumable request for this checkout"
           end
+          if summary["phase"] == "running" && running_process?(summary["owner_pid"])
+            raise Error, "Run #{source.identity} is still active. Resume its report after execution stops."
+          end
+          verify_baseline!(summary)
 
           original = summary.fetch("target")
           target = @options[:target] || "fast"
@@ -39,14 +43,14 @@ module Ace
           policy = Models::EnvironmentPolicy.from_config(suite["environment"])
           fingerprint = Digest::SHA256.hexdigest(policy.channel_payload)
           policy_compatible = fingerprint == summary["fixture_policy"]
-          snapshot = RubyInputSnapshot.new(@repository.root, @repository.packages)
+          snapshot = InputSnapshot.new(@repository.root, @repository.packages)
           newer = later_summaries(summary)
           results = summary.fetch("results").to_h { |record| [record.fetch("entry_id"), record] }
           groups = summary.fetch("groups").map do |group|
             check_scope!(group)
             current = snapshot.fingerprint(group, request, policy)
             previous = results[group.fetch("entry_id")]
-            package = group.slice("name", "path", "selectors", "seed", "slot")
+            package = group.slice(*InputSnapshot::GROUP_KEYS, "seed", "slot")
             reason = if policy_compatible
               reuse_decision(group, previous, current, newer)
             else
@@ -65,6 +69,28 @@ module Ace
         end
 
         private
+
+        def verify_baseline!(summary)
+          lineage = summary["lineage"] || {}
+          return unless lineage["base"]
+
+          base = lineage.fetch("base")
+          impact = PackageImpact.new(@repository, requested_base: base)
+          saved_paths = summary.fetch("groups").map { |group| group.fetch("path") }
+          extra = impact.packages.reject { |package| package["fast"] == false || saved_paths.include?(package.fetch("path")) }
+          raise Error, "Additional Fast obligations depend on the saved base. Start a new --affected --base #{base} plan." if extra.any?
+        end
+
+        def running_process?(pid)
+          return false unless pid.is_a?(Integer) && pid.positive?
+
+          Process.kill(0, pid)
+          true
+        rescue Errno::ESRCH
+          false
+        rescue Errno::EPERM
+          true
+        end
 
         def check_scope!(group)
           path = group.fetch("path")

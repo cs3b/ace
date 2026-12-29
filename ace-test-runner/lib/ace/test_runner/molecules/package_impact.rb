@@ -4,15 +4,16 @@ require "pathname"
 require "prism"
 require "yaml"
 require_relative "git_changes"
+require_relative "package_inputs"
 
 module Ace
   module TestRunner
     module Molecules
-      # Computes package impact with the literal dependencies on both sides
-      # of the comparison. Dynamic gemspec code is never evaluated.
-      class RubyImpact
+      # Computes package impact using ownership and dependency declarations
+      # on both sides of the comparison.
+      class PackageImpact
         DEPENDENCIES = %i[add_dependency add_runtime_dependency add_development_dependency].freeze
-        SHARED_INPUT = %r{\A(?:\.ace/(?:test/|test-runner/)|\.bundle/|bin/(?:ace-test|ace-test-suite)\z|Gemfile(?:\.lock)?\z|Rakefile\z|mise\.toml\z|\.ruby-version\z)}
+        SHARED_INPUT = %r{\A(?:\.ace/(?:test/|test-runner/)|\.bundle/|bin/(?:ace-test|ace-test-suite)\z|Gemfile(?:\.lock)?\z|Rakefile\z|mise\.toml\z|\.ruby-version\z|\.node-version\z|package(?:-lock)?\.json\z|pnpm-lock\.yaml\z|yarn\.lock\z|bun\.lockb?\z)}
         DOCUMENTATION = %r{\A(?:docs/|\.ace-(?:tasks|retros|ideas)/|(?:README|CHANGELOG)(?:\.md)?\z)}
 
         attr_reader :git, :changes, :reasons, :excluded
@@ -53,16 +54,25 @@ module Ace
         def previous_inventory
           document = git.read_base(".ace/test/suite.yml")
           return @current if document.nil? && @repository.packages.empty?
-          return {} if document.nil?
-
-          suite = YAML.safe_load(document, aliases: true)
-          entries = suite.dig("test_suite", "packages")
+          entries = document ? YAML.safe_load(document, aliases: true).dig("test_suite", "packages") : []
           unless entries.is_a?(Array) && entries.all? { |entry| entry.is_a?(Hash) && %w[name path].all? { |key| entry[key].is_a?(String) } }
             raise Error, "Cannot identify packages in the base suite configuration"
           end
+          entries += previous_javascript_packages
           by_name(entries.map { |entry| entry.merge("path" => File.expand_path(entry.fetch("path"), @root)) })
         rescue Psych::Exception, NoMethodError, TypeError
           raise Error, "Cannot identify packages in the base suite configuration"
+        end
+
+        def previous_javascript_packages
+          config = JavaScriptInventory::CONFIG_FILES.reverse.reduce({}) do |merged, file|
+            source = git.read_base(file)
+            source ? Ace::Support::Config::Atoms::DeepMerger.merge(merged, YAML.safe_load(source, aliases: true)) : merged
+          end
+          config.dig("javascript", "packages").to_h.map do |name, policy|
+            {"name" => name, "path" => policy.fetch("root"), "javascript" => true,
+             "inputs" => policy.fetch("inputs", []), "depends_on" => policy.fetch("depends_on", [])}
+          end
         end
 
         def by_name(entries)
@@ -95,10 +105,12 @@ module Ace
           absolute = File.expand_path(path, @root)
           owner = inventory.values.select { |package| absolute.start_with?(package.fetch("path") + File::SEPARATOR) }
             .max_by { |package| package.fetch("path").length }
-          unless owner
+          consumers = inventory.values.select { |package| PackageInputs.consumes?(package, path) }
+          unless owner || consumers.any?
             raise Error, "Cannot prove package ownership of #{path}. Review the impact or request global Fast explicitly."
           end
-          reasons[owner.fetch("name")] << "changed #{path}"
+          reasons[owner.fetch("name")] << "changed #{path}" if owner
+          consumers.each { |package| reasons[package.fetch("name")] << "declared input #{path}" }
         end
 
         def expand_consumers
@@ -146,6 +158,16 @@ module Ace
             self.class.dependencies(source, file).each do |gem_name|
               dependency = owner_of_gem[gem_name]
               reverse[dependency] << consumer if dependency && dependency != consumer
+            end
+          end
+          inventory.each do |consumer, package|
+            manifest = File.join(package.fetch("path"), "package.json")
+            source = if package["javascript"]
+              base ? git.read_base(manifest.delete_prefix(@root + File::SEPARATOR)) :
+                (File.read(manifest) if File.file?(manifest))
+            end
+            PackageInputs.dependencies(package, inventory, manifest: source).each do |dependency|
+              reverse[dependency] << consumer
             end
           end
         end

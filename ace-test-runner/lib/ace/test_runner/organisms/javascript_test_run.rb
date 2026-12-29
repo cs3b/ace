@@ -8,6 +8,7 @@ require_relative "../molecules/execution_evidence"
 require_relative "../molecules/failure_cards"
 require_relative "../molecules/fixture_environment"
 require_relative "../molecules/javascript_worker"
+require_relative "../molecules/input_snapshot"
 
 module Ace
   module TestRunner
@@ -27,6 +28,7 @@ module Ace
           files = groups.flat_map { |group| group.fetch(:files) }.uniq
           evidence = Molecules::ExecutionEvidence.for_invocation(@scope.root,
             package: @scope.entry.fetch("name"), lineage: @options[:lineage])
+          resume = resume_context(evidence)
           config = Dir.chdir(@scope.root) { Molecules::ConfigLoader.new.load(@options[:config_path]) }
           context = configuration(config)
           context.validate!
@@ -42,6 +44,7 @@ module Ace
               save_logs(observation, folder)
             end
           end
+          verify_resume_inputs(resume, outcome)
           result = build_result(outcome, started)
           issues = []
           if folder
@@ -50,7 +53,7 @@ module Ace
               repository: @repository.root, package: @scope.entry.fetch("name"), package_path: @scope.root,
               target: @scope.target, engine: "javascript", runtime: outcome.fetch(:runtime),
               groups: groups, completed_groups: outcome.fetch(:groups), lineage: evidence.lineage,
-              filtered_cases: outcome.fetch(:filtered_cases, [])
+              filtered_cases: outcome.fetch(:filtered_cases, []), resume: resume
             })
             report.environment[:working_directory] = @scope.root
             storage.save_report(report, report_dir: folder)
@@ -73,6 +76,37 @@ module Ace
         end
 
         private
+
+        def resume_context(evidence)
+          return if ENV[Molecules::ExecutionEvidence::CHANNEL] || !@options.fetch(:save_reports, true)
+
+          metadata = @scope.entry.slice("name", "path", "javascript")
+          metadata["entry_id"] = evidence.entry_id
+          metadata["selectors"] = @options[:files] if @options[:files]
+          metadata["native_cases"] = @options[:native_cases] if @options[:native_cases]
+          metadata["slot"] = Molecules::InputSnapshot.slot(metadata, @scope.target)
+          request = @options.transform_keys(&:to_s).slice(*Molecules::InputSnapshot::REQUEST_KEYS)
+          request["target"] = @scope.target
+          @inputs = Molecules::InputSnapshot.new(@repository.root, @repository.packages)
+          policy = Models::EnvironmentPolicy.new
+          metadata["fingerprint"] = @inputs.fingerprint(metadata, request, policy)
+          {repository: @repository.root, target: @scope.target, request: request,
+           fixture_policy: Digest::SHA256.hexdigest(policy.channel_payload), groups: [metadata]}
+        end
+
+        def verify_resume_inputs(context, outcome)
+          return unless context
+
+          group = context.fetch(:groups).first
+          expected = group["fingerprint"]
+          return unless expected
+          return if @inputs.fingerprint(group, context.fetch(:request), Models::EnvironmentPolicy.new) == expected
+
+          group["fingerprint"] = nil
+          outcome[:exit_code] = 2 unless outcome[:exit_code] == 130
+          outcome.fetch(:incomplete) << {kind: "execution", files: [],
+                                        reason: "Group inputs changed between selection and completion"}
+        end
 
         def configuration(config)
           base = config.fetch(:defaults).fetch(:report_dir, ".ace-local/test/reports")

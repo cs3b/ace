@@ -75,10 +75,10 @@ module Ace
           packages.each do |package|
             paths = package["selectors"]
             describe(@options.merge(restored_options.transform_keys(&:to_sym))
-              .merge(package_dir: package.fetch("path"), files: paths), package)
+              .merge(package_dir: package.fetch("path"), files: paths, native_cases: package["native_cases"]), package)
           end
           source_lineage = selection.source.summary["lineage"] || {}
-          lineage = {kind: "resume", run: selection.source.identity, base: source_lineage["base"]}
+          lineage = {kind: "resume", run: selection.source.identity, base: source_lineage["base"], deferred: source_lineage["deferred"]}
           suite = @repository.suite_config&.fetch("test_suite") || {}
           suite = suite.merge("test_options" => (suite["test_options"] || {}).merge(restored_options))
           run_suite(suite, packages, restored_options.fetch("target"), lineage: lineage)
@@ -88,12 +88,8 @@ module Ace
           if %i[failed issue files target package_dir list module filter].any? { |key| @options[key] }
             raise Error, "--affected selects the full affected Fast scope. Remove the other selection."
           end
-          if @repository.javascript.packages.any?
-            raise Error, "Affected JavaScript scope requires JavaScript input tracking. Request an explicit package and target."
-          end
-
-          require_relative "../molecules/ruby_impact"
-          impact = Molecules::RubyImpact.new(@repository, requested_base: @options[:base])
+          require_relative "../molecules/package_impact"
+          impact = Molecules::PackageImpact.new(@repository, requested_base: @options[:base])
           ready, deferred = impact.packages.partition { |package| package["fast"] != false }
           deferred = deferred.map do |package|
             {package: package.fetch("name"), target: package.fetch("fast_skip_target", "feat"),
@@ -108,14 +104,40 @@ module Ace
             description.merge(reasons: package.fetch("reasons"))
           end
           details = {base: impact.git.base, changes: impact.changes, deferred: deferred, removed_packages: impact.removed_packages}
-          return write_plan(entries, impact.excluded, details: details) if @options[:plan]
+          if @options[:plan]
+            reusable = affected_reuse(impact.git.base, ready)
+            entries.each do |description|
+              receipt = reusable[description.fetch(:path)]
+              description[:resume_available] = receipt if receipt
+              description[:execution] = "fresh Fast"
+            end
+            return write_plan(entries, impact.excluded, details: details)
+          end
           if ready.empty?
             raise Error, "No runnable affected Fast checks. Use --affected --plan to inspect the scope."
           end
 
           suite = @repository.suite_config&.fetch("test_suite") || {}
           lineage = details.merge(kind: "affected")
+          verify_javascript_installations(ready)
           run_suite(suite, ready, "fast", lineage: lineage)
+        end
+
+        def affected_reuse(base, packages)
+          report_root = @options[:report_dir] || File.join(@repository.root, ".ace-local/test/reports")
+          storage = Molecules::ReportStorage.new(base_dir: report_root)
+          prior = storage.saved_summaries.select do |item|
+            item["target"] == "fast" && item.dig("lineage", "base") == base && item["repository"] == @repository.root &&
+              item["phase"] != "running" && Array(item["groups"]).map { |group| group.fetch("path") }.sort == packages.map { |group| group.fetch("path") }.sort
+          end.max_by { |item| item["timestamp"].to_s }
+          return {} unless prior
+
+          require_relative "../molecules/resume_selection"
+          selection = Molecules::ResumeSelection.new(@repository, @options.merge(resume: prior.fetch("execution_id")))
+          groups, = selection.reconcile
+          groups.select { |group| group.key?("reuse") }.to_h { |group| [group.fetch("path"), prior.fetch("execution_id")] }
+        rescue Error, KeyError
+          {}
         end
 
         def repeat_failures
@@ -236,12 +258,16 @@ module Ace
           return write_plan(entries, excluded) if @options[:plan]
           raise Error, "No Fast packages selected" if packages.empty?
 
+          verify_javascript_installations(packages)
+          run_suite(@repository.suite_config&.fetch("test_suite") || {}, packages, "fast")
+        end
+
+        def verify_javascript_installations(packages)
           packages.select { |package| package["javascript"] }.each do |package|
-            scope = javascript_scope(package, @options.merge(package_dir: package.fetch("path")))
+            scope = javascript_scope(package, @options.merge(package_dir: package.fetch("path"), target: "fast"))
             scope.select!
             scope.verify_local_installation!
           end
-          run_suite(@repository.suite_config&.fetch("test_suite") || {}, packages, "fast")
         end
 
         def standalone_javascript?
