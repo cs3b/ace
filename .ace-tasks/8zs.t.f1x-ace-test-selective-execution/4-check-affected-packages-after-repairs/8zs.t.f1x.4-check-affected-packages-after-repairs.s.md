@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.4
 title: Check affected packages after repairs
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:31"
 estimate: TBD
@@ -29,10 +29,10 @@ Compare the final working tree with its merge base against local `origin/main`. 
 
 ## Success criteria
 
-- [ ] A changed helper shared by two packages selects both affected Fast sets and leaves an independent third package untouched. Each common case runs once.
-- [ ] A new test and consumers of a removed dependency remain visible. Editing two packages together selects the union of their obligations.
-- [ ] A confirmed empty diff yields an informational plan without execution proof. An empty execution request exits 2.
-- [ ] Unknown ownership, missing base or unbounded cross-package impact cannot produce an unjustified green result. Give the blocking input and an explicit next action.
+- [x] A changed helper shared by two packages selects both affected Fast sets and leaves an independent third package untouched. Each common case runs once.
+- [x] A new test and consumers of a removed dependency remain visible. Editing two packages together selects the union of their obligations.
+- [x] A confirmed empty diff yields an informational plan without execution proof. An empty execution request exits 2.
+- [x] Unknown ownership, missing base or unbounded cross-package impact cannot produce an unjustified green result. Give the blocking input and an explicit next action.
 
 ## Vertical slice and resolved questions
 

@@ -27,6 +27,10 @@ module Ace
             raise Error, "Test module name must not be empty"
           end
 
+          if @options[:base] && !@options[:affected]
+            raise Error, "--base requires --affected"
+          end
+          return check_affected if @options[:affected]
           if @options[:failed]
             return repeat_failures
           elsif @options[:issue]
@@ -48,6 +52,37 @@ module Ace
         end
 
         private
+
+        def check_affected
+          if %i[failed issue files target package_dir list module filter].any? { |key| @options[key] }
+            raise Error, "--affected selects the full affected Fast scope. Remove the other selection."
+          end
+
+          require_relative "../molecules/ruby_impact"
+          impact = Molecules::RubyImpact.new(@repository, requested_base: @options[:base])
+          ready, deferred = impact.packages.partition { |package| package["fast"] != false }
+          deferred = deferred.map do |package|
+            {package: package.fetch("name"), target: package.fetch("fast_skip_target", "feat"),
+             reason: package.fetch("fast_skip_reason")}
+          end
+          entries = ready.map do |package|
+            request = @options.merge(package_dir: package.fetch("path"), target: "fast", with_deferred: true)
+            description = describe(request, package)
+            description.fetch(:deferred).each do |target|
+              deferred << target.merge(package: package.fetch("name"))
+            end
+            description.merge(reasons: package.fetch("reasons"))
+          end
+          details = {base: impact.git.base, changes: impact.changes, deferred: deferred, removed_packages: impact.removed_packages}
+          return write_plan(entries, impact.excluded, details: details) if @options[:plan]
+          if ready.empty?
+            raise Error, "No runnable affected Fast checks. Use --affected --plan to inspect the scope."
+          end
+
+          suite = @repository.suite_config&.fetch("test_suite") || {}
+          lineage = details.merge(kind: "affected")
+          run_suite(suite, ready, "fast", lineage: lineage)
+        end
 
         def repeat_failures
           if %i[files list plan module filter].any? { |key| @options[key] }
@@ -173,19 +208,20 @@ module Ace
         def describe(options, package = nil)
           path = options[:package_dir] || Dir.pwd
           options = options.merge(package_dir: path)
-          description = TestOrchestrator.new(options).describe_scope(list: options[:list])
+          description = TestOrchestrator.new(options).describe_scope(list: options[:list], with_deferred: options[:with_deferred])
           description.merge(path: path, package: package ? package.fetch("name") : File.basename(path))
         end
 
-        def write_plan(entries, excluded)
+        def write_plan(entries, excluded, details: {})
           base = File.expand_path(@options[:report_dir] || ".ace-local/test/reports", @repository.root)
           directory = Molecules::ReportStorage.new(base_dir: File.join(base, "plans")).reserve
           path = File.join(directory, "selection.json")
           limit = @repository.suite_config&.dig("test_suite", "max_parallel") || 1
           data = {executed: false, repository: @repository.root, packages: entries,
-            max_parallel: @options[:package_dir] ? 1 : limit, excluded: excluded}
+            max_parallel: @options[:package_dir] ? 1 : limit, excluded: excluded}.merge(details)
           File.open(path, "wx") { |file| file.write(JSON.pretty_generate(data)) }
-          heading = "#{@options[:list] ? "Inventory" : "Plan"} #{entries.size} packages, #{excluded.size} Fast exclusions"
+          exclusions = details.key?(:base) ? "excluded paths" : "Fast exclusions"
+          heading = "#{@options[:list] ? "Inventory" : "Plan"} #{entries.size} packages, #{excluded.size} #{exclusions}"
           require_relative "../formatters/compact_output"
           $stdout.write(Formatters::CompactOutput.message(heading, report: path, success: true))
           0

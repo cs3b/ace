@@ -59,7 +59,7 @@ module Ace
           @fixture_environment&.cleanup unless @result
         end
 
-        def describe_scope(list: false)
+        def describe_scope(list: false, with_deferred: false)
           Dir.chdir(@package_dir || Dir.pwd) do
             config = build_configuration(@options)
             scope = Molecules::RubyScope.new(config)
@@ -70,6 +70,12 @@ module Ace
               Molecules::SelectionResolver.resolve(selected)
               description[:files] = selected
               description[:cost] = (scope.target == "fast") ? "fast" : "explicit"
+              if with_deferred
+                description[:deferred] = (scope.resolver.available_targets - %w[fast all]).filter_map do |target|
+                  files = scope.resolver.resolve_target(target) - selected
+                  {target: target, files: files, reason: "outside Fast"} if files.any?
+                end
+              end
             end
             description
           end

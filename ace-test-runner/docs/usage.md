@@ -155,6 +155,20 @@ in the index. Use `--format progress`, `--format json` or `--profile` when you
 need more detail. `--quiet` keeps the compact format. `--no-save-reports`
 returns the same verdict without report links.
 
+## Check affected packages
+
+Use `ace-test --affected --plan` to see which packages are affected by the
+working tree, why each one is included and which checks need explicit targets.
+Use `ace-test --affected` to execute the affected Fast scopes. The runner
+checks package dependencies on both sides of the comparison and includes
+staged, unstaged, untracked, removed and renamed files.
+
+The default base is the local merge base of HEAD and `origin/main`.
+`--base SHA` selects a specific local commit. The runner does not fetch.
+An unresolved owner or dynamic dependency needs an explicit wider selection.
+A plan with zero obligations is informational. An empty execution request
+returns exit code 2.
+
 ## Repeat failed Ruby cases
 
 Use `ace-test --failed RUN` to repeat the failed methods in a saved run. Add
