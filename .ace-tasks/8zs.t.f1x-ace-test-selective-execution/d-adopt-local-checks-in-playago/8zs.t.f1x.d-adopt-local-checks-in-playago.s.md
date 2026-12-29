@@ -85,3 +85,7 @@ An isolated Tropical fixture produced one failing `color / classic`,
 `--failed <run> --issue F01` passed that row and filtered the other 97.
 The same replay request with a shared suite hook exited 2 before
 executing any case.
+
+A controlled Admin frontend run reported the exact failing
+`experience / media` row. Independent replay refused with exit 2
+and supplied the explicit file selection. It started no case.

@@ -65,8 +65,8 @@ uses the explicitly admitted route. The project still uses the original
 application stage for native coverage, five builds and both smoke checks.
 The existing Mac replay and independent references keep their prior owners.
 
-The worker locks `0.29.0.pre.f1x6` and checks its archive against SHA-256
-`8ff595723288c16088b6d65519e33fb2c35efb765dc9ff5a530ff3bff9cd70a0`.
+The worker locks `0.29.0.pre.f1x10` and checks its archive against SHA-256
+`009448deac08b79dde7ccf9d9fdb7ca7a05980e70acc7cce6ff18ba5540f5beb`.
 An offline Linux probe running the installed gem passed separate root-controller
 and UID 1001 worker checks. Synthetic receipts returned 0 for all four phases,
 1 for the asserted phase prefix, 2 for an inventory mismatch and 130 for
