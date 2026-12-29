@@ -109,3 +109,13 @@ against independently collected registrations. Twenty passed and the
 planted `experience/media` failure exported its file, suite, parameter
 and duration. The pilot formatter emitted a local file command and kept
 the planted diagnostic sentinel in the private report.
+
+An offline Linux capacity fixture used the frozen consumer bundle,
+Node 24.22.3 and the current controller at `9d929dd7`. With 9,000
+synthetic identities, the installed runner and independent controller
+accepted all four phases and 363 expected skips. The sealed job was
+3.55 MB, the private report was 4.83 MB and the controller verified
+the terminal checkpoint in 0.485 seconds. The failure prefix retained
+6,300 identities and left integration pending. A mismatched identity
+returned 2, and interruption returned 130. Both produced incomplete
+application evidence.

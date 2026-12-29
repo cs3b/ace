@@ -30,27 +30,27 @@ See the [shared contract](contract.md) and [three usage scenarios](ux/usage.md).
 
 ## Success criteria and vertical slices
 
-Each item is an ACE child with its own acceptance checks, context, dependencies and usage examples. Keep one checklist here. The references after “Requires” share the prefix `8zs.t.f1x`. Do not start a later stage on the strength of the earlier stage's design alone.
+Each item is an ACE child with its own acceptance checks, context, dependencies and usage examples. Keep one checklist here. The references after “Requires” share the prefix `8zs.t.f1x`. Do not start a later stage on the strength of the earlier stage's design alone. A checked slice has implementation and acceptance evidence on the campaign branch. Each task records its delivery status separately.
 
 ### Stage 1 · A complete Ruby and Minitest repair cycle
 
-- [ ] [8zs.t.f1x.0 · Reject empty or misleading Minitest results](0-reject-empty-or-misleading-minitest/8zs.t.f1x.0-reject-empty-or-misleading-minitest-results.s.md) — An empty scope cannot appear green. Start here.
-- [ ] [8zs.t.f1x.1 · Run global Fast or one package](1-run-global-fast-or-one/8zs.t.f1x.1-run-global-fast-or-one-package.s.md) — Bare Fast stays cheap from every directory. Requires `.0`.
-- [ ] [8zs.t.f1x.2 · Report failures within one kilobyte](2-report-failures-within-one-kilobyte/8zs.t.f1x.2-report-failures-within-one-kilobyte.s.md) — Every failure has a card even when the terminal is full. Requires `.1`.
-- [ ] [8zs.t.f1x.3 · Rerun only failed Minitest methods](3-rerun-only-failed-minitest-methods/8zs.t.f1x.3-rerun-only-failed-minitest-methods.s.md) — Agents rerun just their assigned methods. Requires `.2`.
-- [ ] [8zs.t.f1x.4 · Check affected packages after repairs](4-check-affected-packages-after-repairs/8zs.t.f1x.4-check-affected-packages-after-repairs.s.md) — Final edits select new and affected consumers. Requires `.3`.
-- [ ] [8zs.t.f1x.5 · Resume incomplete runs across packages](5-resume-incomplete-runs-across-packages/8zs.t.f1x.5-resume-incomplete-runs-across-packages.s.md) — A second attempt only repeats unresolved or invalid work. Requires `.4`.
+- [x] [8zs.t.f1x.0 · Reject empty or misleading Minitest results](0-reject-empty-or-misleading-minitest/8zs.t.f1x.0-reject-empty-or-misleading-minitest-results.s.md) — An empty scope cannot appear green. Start here.
+- [x] [8zs.t.f1x.1 · Run global Fast or one package](1-run-global-fast-or-one/8zs.t.f1x.1-run-global-fast-or-one-package.s.md) — Bare Fast stays cheap from every directory. Requires `.0`.
+- [x] [8zs.t.f1x.2 · Report failures within one kilobyte](2-report-failures-within-one-kilobyte/8zs.t.f1x.2-report-failures-within-one-kilobyte.s.md) — Every failure has a card even when the terminal is full. Requires `.1`.
+- [x] [8zs.t.f1x.3 · Rerun only failed Minitest methods](3-rerun-only-failed-minitest-methods/8zs.t.f1x.3-rerun-only-failed-minitest-methods.s.md) — Agents rerun just their assigned methods. Requires `.2`.
+- [x] [8zs.t.f1x.4 · Check affected packages after repairs](4-check-affected-packages-after-repairs/8zs.t.f1x.4-check-affected-packages-after-repairs.s.md) — Final edits select new and affected consumers. Requires `.3`.
+- [x] [8zs.t.f1x.5 · Resume incomplete runs across packages](5-resume-incomplete-runs-across-packages/8zs.t.f1x.5-resume-incomplete-runs-across-packages.s.md) — A second attempt only repeats unresolved or invalid work. Requires `.4`.
 
 **Exit condition** · Demonstrate one complete multi-package repair and recovery with real methods through the Ruby command and suite. Preserve isolation and keep aggregate output bounded. Confirm source and candidate installation separately.
 
 ### Stage 2 · Native JavaScript and TypeScript support
 
-- [ ] [8zs.t.f1x.6 · Run native Vitest cases by workspace](6-run-native-vitest-cases-by/8zs.t.f1x.6-run-native-vitest-cases-by-workspace.s.md) — JS counts come from real project cases. Requires `.5`.
-- [ ] [8zs.t.f1x.7 · Repeat exact Vitest failures by identity](7-repeat-exact-vitest-failures-by/8zs.t.f1x.7-repeat-exact-vitest-failures-by-identity.s.md) — Reordered parameters cannot select the wrong case. Requires `.6`.
-- [ ] [8zs.t.f1x.8 · Distinguish Node subtests from script checks](8-distinguish-node-subtests-from-script/8zs.t.f1x.8-distinguish-node-subtests-from-script-checks.s.md) — Native cases and script exits stay distinct. Requires `.6`.
-- [ ] [8zs.t.f1x.9 · Select Playwright cases by browser project](9-select-playwright-cases-by-browser/8zs.t.f1x.9-select-playwright-cases-by-browser-project.s.md) — Browser, project and variant remain part of the selection. Requires `.7`.
-- [ ] [8zs.t.f1x.a · Recheck mixed projects after edits](a-recheck-mixed-projects-after-edits/8zs.t.f1x.a-recheck-mixed-projects-after-edits.s.md) — A single impact plan covers all engines without repeated work. Requires `.7`, `.8`, `.9`.
-- [ ] [8zs.t.f1x.b · Qualify installed runners in protected CI](b-qualify-installed-runners-in-protected/8zs.t.f1x.b-qualify-installed-runners-in-protected-ci.s.md) — A clean installed candidate handles a protected Full job. Requires `.a`.
+- [x] [8zs.t.f1x.6 · Run native Vitest cases by workspace](6-run-native-vitest-cases-by/8zs.t.f1x.6-run-native-vitest-cases-by-workspace.s.md) — JS counts come from real project cases. Requires `.5`.
+- [x] [8zs.t.f1x.7 · Repeat exact Vitest failures by identity](7-repeat-exact-vitest-failures-by/8zs.t.f1x.7-repeat-exact-vitest-failures-by-identity.s.md) — Reordered parameters cannot select the wrong case. Requires `.6`.
+- [x] [8zs.t.f1x.8 · Distinguish Node subtests from script checks](8-distinguish-node-subtests-from-script/8zs.t.f1x.8-distinguish-node-subtests-from-script-checks.s.md) — Native cases and script exits stay distinct. Requires `.6`.
+- [x] [8zs.t.f1x.9 · Select Playwright cases by browser project](9-select-playwright-cases-by-browser/8zs.t.f1x.9-select-playwright-cases-by-browser-project.s.md) — Browser, project and variant remain part of the selection. Requires `.7`.
+- [x] [8zs.t.f1x.a · Recheck mixed projects after edits](a-recheck-mixed-projects-after-edits/8zs.t.f1x.a-recheck-mixed-projects-after-edits.s.md) — A single impact plan covers all engines without repeated work. Requires `.7`, `.8`, `.9`.
+- [x] [8zs.t.f1x.b · Qualify installed runners in protected CI](b-qualify-installed-runners-in-protected/8zs.t.f1x.b-qualify-installed-runners-in-protected-ci.s.md) — A clean installed candidate handles a protected Full job. Requires `.a`.
 
 **Exit condition** · Run a mixed fixture from an installed candidate with project-local dependencies. Confirm exact identities, fresh reruns, safe recovery, bounded output and refusal of unauthorized Full. Keep customer-specific rules outside the generic runner.
 
