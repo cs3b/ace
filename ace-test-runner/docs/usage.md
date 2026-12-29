@@ -373,6 +373,10 @@ its read-only job file. It passes a private inherited Unix socket to the runner
 and acknowledges admission and each completed group. A local `CI=1` invocation
 has no controller context and returns 2.
 
+An installed suite worker activates the same gem specifications selected by
+its invoking bundle. A shared gem cache can hold candidates for several
+checkouts without changing the workers' selected versions.
+
 The worker receives only approved fixture inputs. The controller owns lifecycle
 and the final process result. A verified local report supports diagnostics and
 resume for its original scope. Protected qualification requires the controller's

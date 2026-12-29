@@ -10,6 +10,22 @@ module Ace
   module TestRunner
     module Suite
       class ProcessMonitor
+        INSTALLED_WORKER_BOOTSTRAP = <<~'RUBY'
+          specifications = ARGV.shift(Integer(ARGV.shift)).map do |path|
+            Gem::Specification.load(path) || abort("Installed ACE worker gem specification is unavailable")
+          end
+          specifications.each(&:activate)
+          unless specifications.all? { |spec| Gem.loaded_specs[spec.name]&.loaded_from == spec.loaded_from }
+            abort("Installed ACE worker gem selection changed")
+          end
+          runner = Gem.loaded_specs.fetch("ace-test-runner")
+          executable = File.join(runner.full_gem_path, runner.bindir, "ace-test")
+          unless File.executable?(executable) && File.realpath(executable).start_with?("#{File.realpath(runner.full_gem_path)}/")
+            abort("Installed ACE worker executable is unavailable or outside its gem")
+          end
+          load executable
+        RUBY
+
         attr_reader :processes, :max_parallel, :peak_parallel
 
         def initialize(max_parallel = 10, package_timeout: nil, termination_grace_period: 1.0, clock: nil,
@@ -229,17 +245,11 @@ module Ace
         private
 
         def build_command(package, options)
-          # On an installed toolchain the suite worker is operational ACE, not
-          # a test process: launch the installed RubyGems launcher with the
-          # runtime surface the fixture environment restores (GEM_HOME/GEM_PATH/
-          # PATH). A bundler bootstrap cannot work hermetically - bundler setup
-          # would re-activate the checkout lockfile's pinned bundler version,
-          # which the sanitized child gem surface does not carry.
-          # Development mode keeps Bundler's exec entry point so switching the
-          # locked Bundler version does not drop Ruby preload setup and fail
-          # before tests start.
+          # Installed workers activate the parent's gem selection from the
+          # installed specifications. The worker's fixture strips the ambient
+          # Bundler bootstrap and RubyGems launchers can select newer versions.
           cmd_parts = if Ace::Support::Cli::Toolchain.installed?
-            [RbConfig.ruby, Ace::Support::Cli::Toolchain.executable("ace-test")]
+            installed_worker_command
           else
             [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby, ace_test_executable]
           end
@@ -276,6 +286,15 @@ module Ace
           cmd_parts.concat(Array(package["selectors"]))
 
           cmd_parts
+        end
+
+        def installed_worker_command
+          Ace::Support::Cli::Toolchain.verify_loaded!
+          # Bundler can load a default library without registering its gem.
+          # Preserve the shipped defaults as well as explicitly selected gems.
+          specifications = Gem::Specification.default_stubs.to_h { |spec| [spec.name, spec.loaded_from] }
+            .merge(Gem.loaded_specs.transform_values(&:loaded_from)).values
+          [RbConfig.ruby, "-e", INSTALLED_WORKER_BOOTSTRAP, "--", specifications.size.to_s, *specifications]
         end
 
         def ace_test_executable

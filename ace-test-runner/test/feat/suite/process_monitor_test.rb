@@ -36,23 +36,26 @@ module Ace
             "--no-save-reports", "--fail-fast", "--no-color", "--report-dir", "/tmp/reports/sample"], command
         end
 
-        def test_installed_suite_worker_command_uses_installed_launcher_without_bundler_bootstrap
+        def test_installed_suite_worker_command_preserves_selected_specifications
           skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
 
           monitor = ProcessMonitor.new
           package = {"name" => "ace-sample", "path" => "/tmp/ace-sample"}
-          launcher = File.join(Gem.dir, "bin", "ace-test")
-
           command = nil
           Ace::Support::Cli::Toolchain.stub(:installed?, true) do
-            Ace::Support::Cli::Toolchain.stub(:executable, launcher) do
+            Ace::Support::Cli::Toolchain.stub(:verify_loaded!, nil) do
               command = monitor.send(:build_command, package, {"format" => "progress"})
             end
           end
 
-          assert_equal [RbConfig.ruby, launcher, "--package", "/tmp/ace-sample",
-            "--run-in-single-batch", "--format", "progress"], command
-          refute_includes command, "-rbundler/setup"
+          assert_equal [RbConfig.ruby, "-e", ProcessMonitor::INSTALLED_WORKER_BOOTSTRAP, "--"], command.first(4)
+          count = Integer(command.fetch(4))
+          specifications = command.slice(5, count)
+          assert_empty Gem.loaded_specs.values.map(&:loaded_from) - specifications
+          default_specs = Gem::Specification.default_stubs.reject { |spec| Gem.loaded_specs.key?(spec.name) }
+          assert_empty default_specs.map(&:loaded_from) - specifications
+          assert_equal ["--package", "/tmp/ace-sample",
+            "--run-in-single-batch", "--format", "progress"], command.drop(5 + count)
         end
 
         class FakeProcessMonitor < ProcessMonitor

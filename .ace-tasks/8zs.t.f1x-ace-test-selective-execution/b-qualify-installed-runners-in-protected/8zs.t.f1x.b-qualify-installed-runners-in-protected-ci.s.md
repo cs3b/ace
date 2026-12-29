@@ -56,3 +56,16 @@ Large · Completion of the JS stage. Require an actually installed candidate. Pu
 ## Scope and references
 
 Use the shared contract and existing installed-toolchain rules. Record evidence with this task. No production credentials, live release, global toolchain replacement or changes to the two consumer repositories.
+
+## Installed worker pinning follow-up
+
+A shared cache exposed a suite worker selecting a newer runner than its
+invoking Bundler lock. Workers now activate the exact installed specifications
+selected by the supervisor along with its Ruby defaults. They check that
+the resolved executable remains inside the installed runner gem.
+
+With the intentionally failing newer `0.29.0.pre.f1x11` available, a
+two-package suite passed 2/2 on macOS with the locked
+`0.29.0.pre.f1x10`. The previous candidate selected the intentional failure.
+The installed Linux fixture passed the protected protocol on the same
+candidate with both versions available.
