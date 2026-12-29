@@ -79,3 +79,9 @@ forced a fresh group on resume. A representative PostgreSQL application
 test passed with a separate native receipt and fixture cleanup confirmed.
 The reference Mac's 20 warm one-file observations produced a wall-clock
 p95 of 4.016 seconds.
+
+An isolated Tropical fixture produced one failing `color / classic`,
+`2 mm bleed` row out of 98 real cases. After restoring the source,
+`--failed <run> --issue F01` passed that row and filtered the other 97.
+The same replay request with a shared suite hook exited 2 before
+executing any case.

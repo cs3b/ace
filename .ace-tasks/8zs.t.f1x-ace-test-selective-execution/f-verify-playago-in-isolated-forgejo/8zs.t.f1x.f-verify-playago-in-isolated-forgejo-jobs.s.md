@@ -73,6 +73,10 @@ and UID 1001 worker checks. Synthetic receipts returned 0 for all four phases,
 interruption. The project passed 13 local pilot tests and 28 audit tests.
 A representative case on PostgreSQL 16 passed with a native SQL receipt
 and verified cleanup of its disposable cluster.
+The project lock also installed offline on Linux arm64 under UID 1001
+with Ruby 3.4.8 and Bundler 2.7.2. All 64 locked archives were available
+from the sealed fixture cache. The candidate printed its pinned version
+and the lockfile remained byte-identical.
 
 The project worker image and full same-revision Mac and Forgejo comparison
 still need qualification. They require a synchronized published revision,
