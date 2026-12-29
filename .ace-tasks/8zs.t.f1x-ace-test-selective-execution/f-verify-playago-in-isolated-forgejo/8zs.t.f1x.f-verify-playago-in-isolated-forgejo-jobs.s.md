@@ -260,3 +260,22 @@ The local projection with the newer #733 at `2f3967b5` also built.
 All six Python modules matched that projected tree, and the worker
 imported the ACE controller and independent references as UID 1001.
 These probes do not authorize a dispatch.
+
+## Terminal report verification
+
+At `d58d63af3f74513cdf931c8de42c5835f11068a2`, PlayaGo draft #732
+checks the package run ID and report SHA-256 from the original controller
+before exporting results. It requires the fresh case and operation totals
+to agree at package and suite level. Before the fix, ten altered summary
+variants passed this check. All 25 pilot tests and 28 Mac audit tests
+passed after the fix. The Mac replay file stayed byte-identical to main.
+A temporary integration with #733 at `617decc7` passed 26 pilot tests.
+
+On Linux arm64 the installed `0.29.0.pre.f1x10` fixture returned 0 for
+success, 1 for the editor assertion, 2 for inventory mismatch and 130
+for interruption. Changing the native report after acknowledgement and
+losing the final controller reply each returned 2 without publishing
+case results. This fixture used synthetic inputs and the two controller
+modules from the new revision. The rebuilt image matched all five Git
+modules and still stopped at the Bubblewrap host check. The admitted
+same-revision operator comparison remains open.
