@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.b
 title: Qualify installed runners in protected CI
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:37"
 estimate: TBD
@@ -29,11 +29,11 @@ The same CLI works with the project's pinned environment locally and on an isola
 
 ## Success criteria
 
-- [ ] Install the candidate in clean Mac and Linux environments. Exercise Ruby-only and mixed fixtures with supported Node 22 and 24, project-local Vitest 4 and explicit Playwright. Record exact package, toolchain, platform and fixture versions separately from source results.
-- [ ] Use one authorized run to compare the expected inventory against engine observations and the ACE report. Zero missing, extra or double-counted cases. Include skips and retry history. Reusing an eligible group cannot grant release authority.
-- [ ] Keep the protected controller and its acknowledgements outside the untrusted test process. Exercise an authorized job with explicit fixture values and poison ambient `NODE_OPTIONS`, service tokens and project settings. Only the required fixture values reach tests. A child message alone cannot grant execution, publish a result or override a failed exit.
-- [ ] Reject missing packaged assets, changed inventory, foreign or local proofs, a lost controller acknowledgement and a worker failure after a green report. Preserve the relevant diagnosis without exposing secrets.
-- [ ] Help, packaged workflows and user documentation demonstrate the four daily actions, CI entry point, capabilities and refusal behavior. Exercise the installed help and shipped examples in the mixed fixture. Retire instructions that automatically escalate to a whole suite after a local fix.
+- [x] Install the candidate in clean Mac and Linux environments. Exercise Ruby-only and mixed fixtures with supported Node 22 and 24, project-local Vitest 4 and explicit Playwright. Record exact package, toolchain, platform and fixture versions separately from source results.
+- [x] Use one authorized run to compare the expected inventory against engine observations and the ACE report. Zero missing, extra or double-counted cases. Include skips and retry history. Reusing an eligible group cannot grant release authority.
+- [x] Keep the protected controller and its acknowledgements outside the untrusted test process. Exercise an authorized job with explicit fixture values and poison ambient `NODE_OPTIONS`, service tokens and project settings. Only the required fixture values reach tests. A child message alone cannot grant execution, publish a result or override a failed exit.
+- [x] Reject missing packaged assets, changed inventory, foreign or local proofs, a lost controller acknowledgement and a worker failure after a green report. Preserve the relevant diagnosis without exposing secrets.
+- [x] Help, packaged workflows and user documentation demonstrate the four daily actions, CI entry point, capabilities and refusal behavior. Exercise the installed help and shipped examples in the mixed fixture. Retire instructions that automatically escalate to a whole suite after a local fix.
 
 ## Vertical slice and resolved questions
 
@@ -44,6 +44,14 @@ Large · Completion of the JS stage. Require an actually installed candidate. Pu
 - Unit · Check authorization, mismatched identities and the exit/summary matrix.
 - Integration · Exercise [usage scenarios](ux/usage.md) inside disposable consumer roots, with no inherited provider configuration. Compare source and installed selections.
 - Failure · Interrupt during cleanup and attempt a replay with a different tree. No completion proof may be accepted.
+
+## Verification recorded
+
+- Installed ace-test-runner 0.28.5 and the ace-test 0.7.6 workflow package with frozen Bundler locks and no ACE source in either consumer runtime. The runner artifact SHA-256 was 7c343e70ed01ad32a086a1d28efe147dbba9cec259240a3e1909b6d30a9dd653.
+- macOS 26.7.3 arm64, Ruby 3.4.8 and Node 22.22.3 and 24.22.3 produced four mixed Fast cases on each Node version. A separate Ruby-only invocation ran with Node absent from PATH. The mixed consumer exercised installed help, exact failure replay, affected planning and execution, converged resume, an opaque operation, and Playwright 1.62.1 with Vitest 4.1.12 in the locked app.
+- A clean Ubuntu 24.04 arm64 fixture with Ruby 3.4.8, Bundler 2.6.9 and Node 24.22.3 used an unprivileged worker and a separate root controller. The authorized Full run recorded five exact cases and one operation in 4.27 s wall time, with zero skips or retries and five matching acknowledgements. Actual case and operation multiplicity matched the independent manifest. Pure Ruby passed with Node absent from PATH.
+- Poison ambient NODE_OPTIONS, a synthetic service token and a project setting stayed out of the test processes. Only approved fixture values reached the tests. Local CI, changed checkout, changed inventory, local proof and missing admission or checkpoint acknowledgement returned 2. Losing a checkpoint left three groups pending and granted no passing group result.
+- Withholding the installed Playwright reporter asset produced an incomplete result. Ten source feature cases verified the shared worker-exit and receipt contract, including nonzero exit after a passing receipt.
 
 ## Scope and references
 

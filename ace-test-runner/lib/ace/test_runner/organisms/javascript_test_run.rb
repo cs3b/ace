@@ -29,7 +29,7 @@ module Ace
           evidence = Molecules::ExecutionEvidence.for_invocation(@scope.root,
             package: @scope.entry.fetch("name"), lineage: @options[:lineage])
           resume = resume_context(evidence)
-          config = Dir.chdir(@scope.root) { Molecules::ConfigLoader.new.load(@options[:config_path]) }
+          config = Molecules::ConfigLoader.new.load_for_package(@repository.root, @scope.root, @options[:config_path])
           context = configuration(config)
           context.validate!
           policy = environment_policy(config)
@@ -66,7 +66,7 @@ module Ace
         def preflight(suite_environment:)
           @scope.select!
           @scope.verify_local_installation!
-          config = Dir.chdir(@scope.root) { Molecules::ConfigLoader.new.load(@options[:config_path]) }
+          config = Molecules::ConfigLoader.new.load_for_package(@repository.root, @scope.root, @options[:config_path])
           policy = suite_environment.merge_with(Models::EnvironmentPolicy.from_config(config[:environment]))
           outcome = execute(policy, @options[:timeout], false, preflight: true)
           return if outcome[:exit_code].zero?

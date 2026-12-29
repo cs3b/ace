@@ -30,9 +30,7 @@ module Ace
           if @options[:base] && !@options[:affected]
             raise Error, "--base requires --affected"
           end
-          if @options[:target] == "full"
-            raise Error, "Target full requires the protected project controller"
-          end
+          return run_full if @options[:target] == "full"
           if %w[system all-with-e2e].include?(@options[:target])
             raise Error, "Unsupported target: #{@options[:target]}. Use an explicit project test target."
           end
@@ -64,6 +62,65 @@ module Ace
         end
 
         private
+
+        def run_full
+          if %i[affected failed issue resume files package_dir module filter config_path report_dir list].any? { |key| @options[key] } ||
+              !@options.fetch(:save_reports, true)
+            raise Error, "Full uses the pinned project declaration. Remove the additional scope."
+          end
+          require_relative "../molecules/protected_full"
+          config = Dir.chdir(@repository.root) { Molecules::ConfigLoader.new.load }
+          declarations = config.dig(:protected_full, :groups) || []
+          unless declarations.is_a?(Array) && declarations.all? do |item|
+            item.is_a?(Hash) && %i[id package target].all? { |key| item[key].is_a?(String) && !item[key].empty? } &&
+              !%w[full system all-with-e2e].include?(item[:target])
+          end
+            raise Error, "Declare protected_full.groups with specific package and target names"
+          end
+          declarations = declarations.map { |group| group.transform_keys(&:to_s) }
+          if declarations.map { |group| group.fetch("id") }.uniq.size != declarations.size
+            raise Error, "Protected Full groups require unique IDs"
+          end
+          if !@options[:plan]
+            controller = Molecules::ProtectedFull.new(@repository, declarations)
+            raise Error, "Protected Full has no declared groups" if declarations.empty?
+          end
+
+          packages, entries = full_plan(declarations, preflight: !@options[:plan])
+          if @options[:plan]
+            missing = ["protected controller execution context"]
+            missing << "protected_full.groups declaration" if declarations.empty?
+            return write_plan(entries, [], details: {target: "full", protected: true, prerequisites: missing})
+          end
+
+          controller.begin_run
+          suite = (@repository.suite_config&.fetch("test_suite") || {}).merge(
+            "protected" => controller, "max_parallel" => 1, "environment" => controller.environment)
+          run_suite(suite, packages, "full", lineage: {kind: "protected", job: controller.job_id})
+        ensure
+          controller&.close
+        end
+
+        def full_plan(declarations, preflight:)
+          declarations.map do |definition|
+            name = definition.fetch("package")
+            path = @repository.resolver.resolve(name)
+            unless path && (path == @repository.root || path.start_with?(@repository.root + File::SEPARATOR))
+              raise Error, "Unknown protected Full package #{name}"
+            end
+            package = @repository.packages.find { |item| item["path"] == path } || {"name" => name, "path" => path}
+            target = definition.fetch("target")
+            options = @options.merge(package_dir: path, target: target, module: definition["module"])
+            description = describe(options, package)
+            if preflight && package["javascript"]
+              scope = javascript_scope(package, options)
+              scope.select!
+              scope.verify_local_installation!
+            end
+            [package.merge("target" => target, "module" => definition["module"], "protected_id" => definition.fetch("id")),
+             description.merge(group: definition.fetch("id"))]
+          end.transpose.then { |packages, entries| [packages || [], entries || []] }
+        end
 
         def resume_run
           if %i[affected failed issue files package_dir list plan module filter config_path].any? { |key| @options[key] }

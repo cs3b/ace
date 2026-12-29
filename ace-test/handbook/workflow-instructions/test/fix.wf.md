@@ -124,4 +124,4 @@ If unresolved:
 - Verification commands and outcomes are documented
 - No speculative fixes outside analyzed scope
 - No user clarification was required for fix targeting/scope in normal flow
-- Full test suite passes (or unresolved blockers are explicitly documented)
+- The requested affected checks pass and any deferred obligations are recorded

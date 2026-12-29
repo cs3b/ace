@@ -34,6 +34,20 @@ Systematically audit test suite health to identify:
 | standard | ~10 min | Performance + zombie detection + layer check |
 | deep | ~30 min | All checks + coverage + flakiness |
 
+## Daily checks and protected qualification
+
+Run `ace-test` for the repository's declared Fast scope. Use a package,
+module or file to narrow the request. Use the supported exact selector from a
+failure card with `ace-test --failed RUN --issue F01`. Use
+`ace-test --affected --plan` and `ace-test --affected` to verify combined
+changes. Use `ace-test --resume RUN` after a stopped run and repeat the original
+target when it was outside Fast. Read the concrete report path for details.
+
+`ace-test full --plan` inspects protected obligations. The project controller
+invokes `bundle exec ace-test full` in the pinned worker and acknowledges each
+verified group. Keep installation, fixtures, cleanup and qualification
+decisions with that controller.
+
 ## Workflow Steps
 
 ### Step 1: Performance Profile
@@ -62,12 +76,8 @@ ace-test-suite --profile
 
 ### Step 2: Identify Threshold Violations
 
-Parse profile output:
-
-```bash
-# Extract tests exceeding 100ms
-ace-test --profile 20 | grep -E "[0-9]+\.[1-9][0-9][0-9]s|[1-9]\.[0-9]+s"
-```
+Read the saved report named by the profile invocation and inspect the timings
+for the selected scope.
 
 For each violation, classify:
 

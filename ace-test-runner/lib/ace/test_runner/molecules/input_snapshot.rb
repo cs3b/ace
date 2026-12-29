@@ -98,7 +98,7 @@ module Ace
 
         def node_inputs(packages, environment, config_path)
           executables = packages.map do |package|
-            config = Dir.chdir(package.fetch("path")) { ConfigLoader.new.load(config_path) }
+            config = ConfigLoader.new.load_for_package(@root, package.fetch("path"), config_path)
             policy = environment.merge_with(Models::EnvironmentPolicy.from_config(config[:environment]))
             path = policy.overrides.fetch("PATH", ENV.fetch("PATH", ""))
             node = path.split(File::PATH_SEPARATOR).map { |directory| File.join(directory, "node") }

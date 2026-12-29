@@ -328,6 +328,50 @@ The plan reads declared groups and prerequisites without starting a browser or p
 
 Playwright case reports retain the browser, project and actual attempts. Declared prerequisites are recorded separately. Available traces and screenshots are linked in the private report. A serial group requires the whole project scope. Ruby scenario files continue to use `ace-test-e2e`.
 
+## Protected Full
+
+`ace-test full --plan` lists the groups in `protected_full.groups` under
+`.ace/test-runner/config.yml`. Each group names an ID, package, target and
+optional module. This command works in developer checkouts.
+
+```yaml
+protected_full:
+  groups:
+    - id: ruby-fast
+      package: core
+      target: fast
+    - id: editor-browser
+      package: "@demo/editor"
+      target: e2e
+      module: checkout-chromium
+```
+
+In the pinned worker, the project controller invokes `bundle exec ace-test full`
+with the installed toolchain. The controller provides the pinned repository,
+clean revision and required case, prerequisite and operation inventories in
+its read-only job file. It passes a private inherited Unix socket to the runner
+and acknowledges admission and each completed group. A local `CI=1` invocation
+has no controller context and returns 2.
+
+The worker receives only approved fixture inputs. The controller owns lifecycle
+and the final process result. A verified local report supports diagnostics and
+resume for its original scope. Protected qualification requires the controller's
+own acknowledgement and observation of the admitted attempt.
+
+The installed worker uses `ACE_TEST_FULL_JOB` for the controller-owned read-only
+job file and `ACE_TEST_FULL_SOCKET_FD` for its inherited Unix stream. The stream
+must have a privileged controller peer. Neither input is passed to the test
+process. The job has a version, ID, canonical repository path, pinned head,
+declared group IDs, and independent case, operation and prerequisite lists.
+Cases use repository-relative paths with their native project, suite path,
+name, parameter row and occurrence. Ruby entries include the test class.
+
+The stream carries newline-delimited JSON. The controller acknowledges
+`beforeRun` and each `checkpoint` by matching the event, job, sequence and
+job digest and returning `accepted: true`. The generic Full invocation
+requires fresh group execution. It rejects local or foreign receipts as
+substitutes. Controller-owned reuse follows the project's existing policy.
+
 ## Execution verdicts
 
 The command and suite use the same exit codes. A completed passing selection returns `0`. A confirmed

@@ -56,14 +56,20 @@ module Ace
               - models      -> Data structures (no behavior)
               - fast        -> Default isolated package test loop
               - feat        -> Deterministic feature coverage
+              - e2e         -> Explicit declared Playwright scope
+              - full        -> Complete checks under the protected controller
           DESC
 
           # Examples shown in help output
           example [
-            "                                    # All tests in current package",
+            "                                    # Global Fast checks",
             "atoms                               # Atom tests only",
             "ace-bundle molecules                # Package + target",
             "test/foo_test.rb                    # Specific test file",
+            "--failed RUN --issue F01             # Repeat an exact issue",
+            "--affected --plan                    # Inspect changed obligations",
+            "--resume RUN                         # Finish a saved request",
+            "full --plan                         # Inspect protected obligations",
             "--format progress                   # Run with progress output",
             "--profile 10                        # Profile slowest tests",
             "--fail-fast                         # Stop on first failure"

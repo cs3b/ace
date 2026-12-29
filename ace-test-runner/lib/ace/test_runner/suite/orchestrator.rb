@@ -17,6 +17,10 @@ module Ace
 
         def initialize(config)
           @config = config
+          @protected = config.dig("test_suite", "protected")
+          if @protected && !(defined?(Molecules::ProtectedFull) && @protected.is_a?(Molecules::ProtectedFull))
+            raise Error, "Protected suite execution requires the admitted controller"
+          end
           @packages = (config.dig("test_suite", "packages") || []).map do |package|
             package.merge("entry_id" => SecureRandom.uuid)
           end
@@ -66,7 +70,11 @@ module Ace
 
           # Sort by expected duration (descending), then priority (ascending)
           # This ensures slowest packages start first, preventing end-of-run bottlenecks
-          sorted_packages = @packages.sort_by { |p| [-(p["expected_duration"] || 0), p["priority"] || 999] }
+          sorted_packages = if @protected
+            @packages
+          else
+            @packages.sort_by { |p| [-(p["expected_duration"] || 0), p["priority"] || 999] }
+          end
 
           # Initialize display
           display_manager&.initialize_display
@@ -81,7 +89,8 @@ module Ace
               next
             end
 
-            process_monitor.start_package(package, test_options) do |pkg, status, output|
+            group_options = options_for(package, test_options)
+            process_monitor.start_package(package, group_options) do |pkg, status, output|
               display_manager&.update_package(pkg, status, output)
 
               if status[:status] == :running && !pkg["started"]
@@ -90,7 +99,11 @@ module Ace
               end
               if status[:completed]
                 @completed_packages << pkg
-                status = verify_group_inputs(input_snapshot, pkg, test_options, status)
+                status = verify_group_inputs(input_snapshot, pkg, group_options, status)
+                if @protected
+                  status = @protected.checkpoint(pkg, status)
+                  process_monitor.discard_queue if [2, 130].include?(status[:verdict])
+                end
                 @results[pkg["entry_id"]] = status
                 checkpoint(test_options, started_at, process_monitor)
               end
@@ -142,6 +155,10 @@ module Ace
 
         private
 
+        def options_for(package, options)
+          @protected ? options.merge(package.slice("target", "module")) : options
+        end
+
         def prepare_groups(input_snapshot, test_options)
           occurrence = Hash.new(0)
           @packages.each do |package|
@@ -150,9 +167,9 @@ module Ace
             token = JSON.generate([test_options["target"], scope])
             occurrence[token] += 1
             package["slot"] ||= Molecules::InputSnapshot.slot(package, test_options["target"], occurrence.fetch(token))
-            package["fingerprint"] = input_snapshot.fingerprint(package, test_options, environment_policy)
+            package["fingerprint"] = input_snapshot.fingerprint(package, options_for(package, test_options), environment_policy)
             lineage = @config.dig("test_suite", "lineage")
-            if %w[affected resume].include?(lineage && lineage[:kind]) && !package["fingerprint"]
+            if (@protected || %w[affected resume].include?(lineage && lineage[:kind])) && !package["fingerprint"]
               raise Error, "Cannot verify executable inputs for #{package.fetch('name')}. Inspect the checkout and its installed dependencies."
             end
             if package["reuse"] && package["reuse_fingerprint"] != package["fingerprint"]
@@ -186,7 +203,7 @@ module Ace
             exit_code: code, target: test_options.fetch("target"), repository: File.realpath(@project_root || Dir.pwd),
             fixture_policy: Digest::SHA256.hexdigest(environment_policy.channel_payload),
             lineage: @config.dig("test_suite", "lineage"), request: test_options.slice(*Molecules::InputSnapshot::REQUEST_KEYS),
-            groups: @packages.map { |package| package.slice(*Molecules::InputSnapshot::GROUP_KEYS, "entry_id", "seed", "slot", "fingerprint", "resume_reason") },
+            groups: @packages.map { |package| package.slice(*Molecules::InputSnapshot::GROUP_KEYS, "entry_id", "seed", "slot", "fingerprint", "resume_reason", "target", "protected_id") },
             peak_workers: monitor.peak_parallel, worker_limit: monitor.max_parallel,
             duration: Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at, execution_id: @execution_id,
             phase: phase, owner_pid: Process.pid,

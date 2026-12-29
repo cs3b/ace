@@ -66,6 +66,16 @@ module Ace
           raise Error, "Cannot load test configuration#{config_path ? " #{config_path}" : ""}: #{e.message}"
         end
 
+        # JavaScript installation roots may terminate the generic cascade at
+        # package.json. Preserve the owning repository's settings.
+        def load_for_package(repository, package, config_path = nil)
+          return Dir.chdir(repository) { load(config_path) } if package == repository
+
+          shared = Dir.chdir(repository) { load }
+          local = Dir.chdir(package) { load(config_path) }
+          Ace::Support::Config::Atoms::DeepMerger.merge(shared, local)
+        end
+
         def merge_with_options(config, options)
           merged = deep_copy(config)
 
@@ -129,7 +139,7 @@ module Ace
 
         def validate_config(config)
           raise Error, "Test configuration must be a mapping" unless config.is_a?(Hash)
-          %i[patterns targets defaults failure_limits execution environment allowed_skips modules javascript].each do |section|
+          %i[patterns targets defaults failure_limits execution environment allowed_skips modules javascript protected_full].each do |section|
             next unless config.key?(section)
             raise Error, "Test configuration #{section} must be a mapping" unless config[section].is_a?(Hash)
           end

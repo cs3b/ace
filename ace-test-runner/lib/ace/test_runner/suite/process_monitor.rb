@@ -179,6 +179,10 @@ module Ace
           !@processes.empty? || !@queue.empty?
         end
 
+        def discard_queue
+          @queue.clear
+        end
+
         def stop_all(reason: :interrupt)
           @queue.clear
 
