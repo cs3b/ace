@@ -128,3 +128,21 @@ socket. The root controller received verdict 130 with no case inventory
 and the summary kept `qualifiesRelease: false`. All 15 local pilot tests
 passed, including a real detached-process regression test. The shared
 Mac `pinned.py` matches the baseline byte for byte.
+
+The archived macOS B1 witness from `0b965490` let us check full-volume
+scope projection without importing tests again. The pilot converter
+kept 7,656 application registrations and left 1,043 independent cases
+outside the application phase. The retained scopes were 363 active SQL
+cases, 4,189 active and one skipped Node case, 1,437 active frontend
+cases, and 1,303 active and 363 skipped integration cases. All 363
+normal SQL skips had an active counterpart. The witness omits native
+suite and parameter metadata. The manifest generator refused it as
+input, and the structural projection used synthetic metadata only.
+
+Commit `e687487c` compares the ordered application receipt with the
+canonical release-unit list and offline context. The regression accepts
+the exact SQL, full checks, five builds and both smoke phases. It
+rejects an unrelated build in place of Admin, a scoped check in place
+of the full check, and a smoke from a different context. The focused
+installed Node run `b772cb0c` passed 6/6 and all 15 Python pilot tests
+passed. Qualification with the actual Linux manifest remains open.
