@@ -94,6 +94,7 @@ module Ace
           option :failed, type: :string, desc: "Repeat only failed cases in the saved run"
           option :issue, type: :string, desc: "Repeat only the selected issue from --failed"
           option :seed, type: :string, desc: "Use a specific Minitest seed"
+          option :resume, type: :string, desc: "Complete pending groups from a verified saved run"
           option :affected, type: :boolean, desc: "Run affected Fast packages using local sources"
           option :base, type: :string, desc: "Compare --affected against a specific local commit"
 

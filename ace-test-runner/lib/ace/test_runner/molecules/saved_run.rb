@@ -65,6 +65,29 @@ module Ace
           raise Error, "Package checkout for run #{identity} is unavailable"
         end
 
+        def resume_summary(repository_root)
+          return summary if suite?
+
+          _path, entry, report = package_report(repository_root)
+          context = report.dig("metadata", "resume")
+          unless context && context == summary["resume"]
+            raise Error, "Run #{identity} has no verified resume context"
+          end
+          self.class.expand_resume(summary, directory, entry)
+        end
+
+        def self.expand_resume(summary, directory = nil, entry = nil)
+          context = summary["resume"]
+          return summary unless context.is_a?(Hash) && context["groups"].is_a?(Array) && context["groups"].one?
+
+          request = context.fetch("groups").first
+          result = summary.slice("total", "passed", "failed", "errors", "skipped", "assertions", "duration",
+            "execution_id", "exit_code", "success")
+          result["entry_id"] = entry || request.fetch("entry_id")
+          result["report_dir"] = directory if directory
+          summary.merge(context).merge("results" => [result])
+        end
+
         def child(entry)
           unless entry.is_a?(Hash) && entry["execution_id"].is_a?(String)
             raise Error, "Suite package has no verified saved run"

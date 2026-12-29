@@ -30,6 +30,7 @@ module Ace
           if @options[:base] && !@options[:affected]
             raise Error, "--base requires --affected"
           end
+          return resume_run if @options[:resume]
           return check_affected if @options[:affected]
           if @options[:failed]
             return repeat_failures
@@ -52,6 +53,25 @@ module Ace
         end
 
         private
+
+        def resume_run
+          if %i[affected failed issue files package_dir list plan module filter config_path].any? { |key| @options[key] }
+            raise Error, "--resume preserves the saved selection. Remove the other selection."
+          end
+          require_relative "../molecules/resume_selection"
+          selection = Molecules::ResumeSelection.new(@repository, @options)
+          packages, restored_options = selection.reconcile
+          packages.each do |package|
+            paths = package["selectors"]
+            describe(@options.merge(restored_options.transform_keys(&:to_sym))
+              .merge(package_dir: package.fetch("path"), files: paths), package)
+          end
+          source_lineage = selection.source.summary["lineage"] || {}
+          lineage = {kind: "resume", run: selection.source.identity, base: source_lineage["base"]}
+          suite = @repository.suite_config&.fetch("test_suite") || {}
+          suite = suite.merge("test_options" => (suite["test_options"] || {}).merge(restored_options))
+          run_suite(suite, packages, restored_options.fetch("target"), lineage: lineage)
+        end
 
         def check_affected
           if %i[failed issue files target package_dir list module filter].any? { |key| @options[key] }
@@ -201,6 +221,7 @@ module Ace
           quiet_output = %w[compact json].include?(@options[:format])
           suite = suite.merge("packages" => packages, "max_parallel" => suite.fetch("max_parallel", 1),
             "compact" => quiet_output, "output_format" => @options[:format], "lineage" => lineage,
+            "known_packages" => @repository.packages,
             "test_options" => worker_options.merge("target" => target))
           Dir.chdir(@repository.root) { Suite.run("test_suite" => suite) }
         end

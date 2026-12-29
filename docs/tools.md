@@ -143,11 +143,13 @@ If manual execution starts and a matching skill is identified later: stop manual
 
 Always use `ace-test` instead of `bundle exec rake test` or raw `bundle exec ruby` for package tests:
 
-- `ace-test` -- run all tests in current package
-- `ace-test test/file_test.rb` -- run a single test file
-- `ace-test atoms` -- run a test group
-- `ace-test molecules --profile 10` -- profile slowest tests
-- `ace-test-suite` -- validate the entire monorepo before commits
+- `ace-test` runs the declared repository-wide Fast check.
+- `ace-test <package>` runs only that package's Fast checks.
+- `ace-test <package> feat test/file_test.rb` explicitly selects a Feat file.
+- `ace-test --failed RUN --issue F01` repeats the assigned failure from a saved run.
+- `ace-test --affected --plan` lists dependencies and deferred checks. Use `--affected` to run the eligible checks.
+- `ace-test --resume RUN` completes pending groups and reports verified reuse.
+- `ace-test-suite --target all` runs explicitly commissioned monorepo verification.
 
 ## Task Management
 
@@ -221,10 +223,10 @@ Always use `ace-test` instead of `bundle exec rake test` or raw `bundle exec rub
 
 | Tool | Purpose |
 |------|---------|
-| `ace-test` | Run all tests in current package |
+| `ace-test` | Run repository-wide Fast |
 | `ace-test atoms` | Run atom tests only |
 | `ace-test ace-bundle` | Run tests in specific package |
-| `ace-test-suite` | Run all tests across monorepo |
+| `ace-test-suite --target all` | Run explicitly commissioned monorepo verification |
 
 ### Workflow-First Guidance
 

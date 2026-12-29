@@ -7,7 +7,7 @@ module Ace
       class TestResult
         attr_accessor :passed, :failed, :skipped, :errors, :assertions,
           :duration, :start_time, :end_time, :failures_detail,
-          :deprecations, :raw_output, :stderr, :execution_success, :cases, :pending_files, :incomplete_groups
+          :deprecations, :raw_output, :stderr, :execution_success, :cases, :pending_files, :incomplete_groups, :interrupted
 
         def initialize(attributes = {})
           @passed = attributes[:passed] || 0
@@ -26,6 +26,7 @@ module Ace
           @cases = attributes.fetch(:cases, [])
           @pending_files = attributes.fetch(:pending_files, [])
           @incomplete_groups = attributes.fetch(:incomplete_groups, [])
+          @interrupted = attributes.fetch(:interrupted, false)
         end
 
         def total_tests
@@ -37,6 +38,7 @@ module Ace
         end
 
         def exit_code
+          return 130 if interrupted
           return 2 unless execution_success
 
           success? ? 0 : 1

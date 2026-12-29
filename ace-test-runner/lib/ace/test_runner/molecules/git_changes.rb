@@ -12,6 +12,14 @@ module Ace
 
         attr_reader :base
 
+        def self.current_paths(root)
+          output, _error, status = Open3.capture3(GIT_ENV, "git", "-C", root,
+            "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+          raise Error, "Cannot verify the current source inventory" unless status.success?
+
+          output.split("\0").uniq.sort
+        end
+
         def initialize(root, requested_base: nil)
           @root = root
           @base = resolve_base(requested_base)

@@ -169,6 +169,14 @@ An unresolved owner or dynamic dependency needs an explicit wider selection.
 A plan with zero obligations is informational. An empty execution request
 returns exit code 2.
 
+## Resume a run
+
+Use `ace-test --resume RUN` to complete pending groups in a saved Fast run.
+Repeat an explicit target such as `ace-test feat --resume RUN` when the saved
+scope requires it. A resumed run reports fresh and reused results separately.
+Changed inputs, missing proof and newer failures require fresh execution.
+An affected run retains its recorded comparison base when resumed.
+
 ## Repeat failed Ruby cases
 
 Use `ace-test --failed RUN` to repeat the failed methods in a saved run. Add

@@ -143,14 +143,14 @@ module Ace
             source = base ? git.read_base(file) : File.read(file)
             raise Error, "Cannot inspect dependency declarations in #{file}" unless source
 
-            dependencies(source, file).each do |gem_name|
+            self.class.dependencies(source, file).each do |gem_name|
               dependency = owner_of_gem[gem_name]
               reverse[dependency] << consumer if dependency && dependency != consumer
             end
           end
         end
 
-        def dependencies(source, file)
+        def self.dependencies(source, file)
           parsed = Prism.parse(source)
           raise Error, "Cannot inspect malformed gemspec #{file}" unless parsed.success?
 

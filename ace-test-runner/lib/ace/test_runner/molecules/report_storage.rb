@@ -12,6 +12,18 @@ module Ace
           @base_dir = base_dir
         end
 
+        def saved_summaries
+          report_directories.filter_map do |directory|
+            path = File.join(directory, "summary.json")
+            next if File.symlink?(path)
+
+            data = JSON.parse(File.read(path))
+            data if data.is_a?(Hash) && data["execution_id"] == File.basename(directory)
+          rescue JSON::ParserError, SystemCallError
+            nil
+          end
+        end
+
         def resolve_run(reference)
           unless reference.is_a?(String) && reference.match?(/\A[0-9a-f][0-9a-f-]{3,35}\z/)
             raise Error, "Specify a saved run ID or an unambiguous prefix of at least four characters"
@@ -42,7 +54,7 @@ module Ace
           case format
           when :json
             save_json_report(report, report_dir)
-            save_summary(report.result, report_dir)
+            save_summary(report.result, report_dir, metadata: report.metadata)
           when :markdown
             save_markdown_report(report, report_dir)
           when :all
@@ -71,7 +83,7 @@ module Ace
           stderr_file
         end
 
-        def save_summary(result, report_dir)
+        def save_summary(result, report_dir, metadata: {})
           ensure_directory(report_dir)
           summary_file = File.join(report_dir, "summary.json")
 
@@ -87,9 +99,11 @@ module Ace
             duration: result.duration,
             success: result.success?,
             exit_code: result.exit_code,
-            timestamp: Time.now.iso8601
+            timestamp: Time.now.utc.iso8601(6)
           }
 
+          summary_data[:resume] = metadata[:resume] if metadata[:resume]
+          summary_data[:lineage] = metadata[:lineage] if metadata[:lineage]
           index = File.join(report_dir, "issues.json")
           if File.file?(index)
             summary_data[:issues] = "issues.json"
@@ -267,7 +281,7 @@ module Ace
           files = [
             save_json_report(report, report_dir),
             save_markdown_report(report, report_dir),
-            save_summary(report.result, report_dir)
+            save_summary(report.result, report_dir, metadata: report.metadata)
           ]
 
           if report.result.has_failures?

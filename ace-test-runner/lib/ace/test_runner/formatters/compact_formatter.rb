@@ -13,7 +13,7 @@ module Ace
         end
 
         def format_stdout(result)
-          label = result.success? ? "PASS" : (result.exit_code == 2 ? "INCOMPLETE" : "FAIL")
+          label = {0 => "PASS", 1 => "FAIL", 2 => "INCOMPLETE", 130 => "INTERRUPTED"}.fetch(result.exit_code, "ERROR")
           target = options[:target] || "fast"
           counts = "#{result.passed}/#{result.total_tests} passed, #{result.failed + result.errors} failed, #{result.skipped} skipped"
           duration = format("%.2fs", result.duration)

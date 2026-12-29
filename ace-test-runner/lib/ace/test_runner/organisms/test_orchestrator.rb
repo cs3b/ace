@@ -51,6 +51,10 @@ module Ace
           setup_components unless @components_initialized
 
           run_with_package_context
+        rescue Interrupt
+          raise unless @resume_context && @running_files && !File.exist?(@execution_evidence.path)
+
+          record_interruption
         ensure
           # Restore original directory if we changed it
           Dir.chdir(@original_dir) if @package_dir && Dir.pwd != @original_dir
@@ -86,6 +90,7 @@ module Ace
 
           start_time = Time.now
           @execution_evidence = Molecules::ExecutionEvidence.for_invocation(Dir.pwd, lineage: @options[:lineage])
+          prepare_resume_context
 
           # Print package context if running in different directory
           if @package_dir && %w[progress progress-file].include?(@configuration.format)
@@ -108,6 +113,7 @@ module Ace
           end
 
           selection = Molecules::SelectionResolver.resolve(test_files)
+          @running_files = test_files
           resolve_and_set_report_dir_context(test_files)
           reserve_execution_report
 
@@ -152,6 +158,7 @@ module Ace
           # Build result object
           @result = build_result(@parsed_result, execution_result, start_time)
           cleanup_fixture
+          validate_resume_context
           test_files = execution_result.fetch(:files, test_files)
 
           analyze_failures
@@ -245,6 +252,7 @@ module Ace
           end
 
           all_files = targets.flat_map { |t| t[:files] }
+          @running_files = all_files
 
           resolve_and_set_report_dir_context(all_files)
           reserve_execution_report
@@ -288,6 +296,7 @@ module Ace
           # Build result object
           @result = build_result(@parsed_result, execution_result, start_time)
           cleanup_fixture
+          validate_resume_context
 
           analyze_failures
 
@@ -590,9 +599,64 @@ module Ace
           )
         end
 
+        def prepare_resume_context
+          return if ENV[Molecules::ExecutionEvidence::CHANNEL]
+
+          require_relative "../molecules/repository_scope"
+          require_relative "../molecules/ruby_input_snapshot"
+          repository = Molecules::RepositoryScope.new(@options[:repository_root] || Dir.pwd)
+          path = File.realpath(Dir.pwd)
+          package = repository.packages.find { |entry| entry["path"] == path } || {"name" => File.basename(path), "path" => path}
+          group = package.slice("name", "path").merge("entry_id" => @execution_evidence.entry_id)
+          group["selectors"] = @configuration.files if @configuration.files
+          group["slot"] = Molecules::RubyInputSnapshot.slot(group, @scope.target)
+          policy = Models::EnvironmentPolicy.new
+          request = @options.transform_keys(&:to_s).slice(*Molecules::RubyInputSnapshot::REQUEST_KEYS)
+          request["target"] = @scope.target
+          request["run_in_single_batch"] = @configuration.run_in_single_batch
+          @resume_inputs = Molecules::RubyInputSnapshot.new(repository.root, repository.packages)
+          group["fingerprint"] = @resume_inputs.fingerprint(group, request, policy)
+          @resume_context = {repository: repository.root, target: @scope.target, request: request,
+            fixture_policy: Digest::SHA256.hexdigest(policy.channel_payload), groups: [group]}
+        end
+
+        def validate_resume_context
+          return unless @resume_context
+
+          group = @resume_context.fetch(:groups).fetch(0)
+          expected = group["fingerprint"]
+          return unless expected
+
+          current = @resume_inputs.fingerprint(group, @resume_context.fetch(:request), Models::EnvironmentPolicy.new)
+          return if current == expected
+
+          group["fingerprint"] = nil
+          @result.execution_success = false
+          @result.stderr = [@result.stderr, "Group inputs changed during execution"].reject(&:empty?).join("\n")
+          @result.incomplete_groups << {kind: "incomplete", files: [], reason: "Group inputs changed during execution"}
+        end
+
+        def record_interruption
+          if @execution_report_dir && File.exist?(File.join(@execution_report_dir, "report.json"))
+            raise Interrupt
+          end
+
+          @result = Models::TestResult.new(execution_success: false, interrupted: true,
+            pending_files: @running_files, stderr: "Test execution interrupted",
+            incomplete_groups: [{kind: "interrupt", files: @running_files, reason: "Test execution interrupted"}])
+          cleanup_fixture
+          report = build_report(@running_files)
+          reserve_execution_report unless @execution_report_dir
+          @formatter.report_path = save_reports(report) if @configuration.save_reports
+          @execution_evidence.publish(@result, files: report.files_tested, report_dir: @execution_report_dir)
+          finish_output
+          130
+        end
+
         def build_report(files)
           report = @report_generator.generate(@result, files)
           report.metadata[:lineage] = @execution_evidence.lineage if @execution_evidence.lineage
+          report.metadata[:resume] = @resume_context if @resume_context
           report
         end
 

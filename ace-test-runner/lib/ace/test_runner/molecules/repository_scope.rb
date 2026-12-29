@@ -11,13 +11,17 @@ module Ace
       class RepositoryScope
         attr_reader :root, :suite_config
 
-        def initialize(directory = Dir.pwd)
+        def self.find_root(directory = Dir.pwd)
           path = Pathname.new(File.realpath(directory))
           git_root = path.ascend.find { |parent| parent.join(".git").exist? }
           standalone = path.ascend.find do |parent|
             parent.join(".ace/test/suite.yml").file? || parent.join("Gemfile").file?
           end
-          @root = (git_root || standalone || path).to_s
+          (git_root || standalone || path).to_s
+        end
+
+        def initialize(directory = Dir.pwd)
+          @root = self.class.find_root(directory)
           @suite_config = load_suite
         end
 

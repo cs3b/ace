@@ -81,15 +81,22 @@ Use the output section from `test/analyze-failures`:
 ## Verification Sequence
 
 ```bash
-# targeted failure
-# Run project-specific test command path/to/failing_test
+# Repeat the issue assigned to you.
+ace-test --failed RUN --issue F01
 
-# related tests
-# Run project-specific test command --related path/to/failing_test
+# Plan the combined change and verify its affected Fast scopes.
+ace-test --affected --plan
+ace-test --affected
 
-# full suite final check
-# Run project-specific test command
+# Finish the original groups after an interrupted run.
+ace-test --resume RUN
 ```
+
+For an explicitly expensive original scope, repeat its target with
+`--failed` or `--resume`. Read the concrete summary path. Open the assigned
+issue card and its private evidence only as needed. A passing diagnostic
+must still leave unrelated obligations visible in the affected plan.
+Run broader targets when the assignment or release policy requires them.
 
 ## Required Output
 

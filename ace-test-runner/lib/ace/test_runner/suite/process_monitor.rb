@@ -241,7 +241,7 @@ module Ace
           # Suite package execution intentionally bypasses grouped mode so each
           # package runs its full target scope as one batch under suite orchestration.
           cmd_parts << "--package" << package.fetch("path")
-          cmd_parts << "--run-in-single-batch"
+          cmd_parts << (options.fetch("run_in_single_batch", true) ? "--run-in-single-batch" : "--run-in-sequence")
 
           format = options.fetch("format", "progress")
           cmd_parts << "--format" << format

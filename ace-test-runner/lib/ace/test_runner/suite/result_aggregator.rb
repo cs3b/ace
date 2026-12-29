@@ -16,6 +16,8 @@ module Ace
 
           {
             total_tests: results.sum { |r| r[:total] || 0 },
+            fresh_tests: results.reject { |result| result[:reused] }.sum { |result| result[:total] || 0 },
+            reused_tests: results.select { |result| result[:reused] }.sum { |result| result[:total] || 0 },
             total_passed: results.sum { |r| r[:passed] || 0 },
             total_failed: results.sum { |r| (r[:failed] || 0) + (r[:errors] || 0) },
             total_skipped: results.sum { |r| r[:skipped] || 0 },
@@ -33,7 +35,7 @@ module Ace
           @packages.map do |package|
             runtime_result(package) || {
               package: package["name"], path: package["path"], entry_id: package["entry_id"],
-              report_dir: nil, success: false, error: "No verified execution completion evidence",
+              report_dir: nil, success: false, state: "pending", error: "No verified execution completion evidence",
               total: 0, passed: 0, failed: 0, errors: 0, assertions: 0, exit_code: 2
             }
           end
@@ -72,6 +74,10 @@ module Ace
             execution_id: results[:execution_id],
             entry_id: package["entry_id"],
             success: status[:success],
+            reused: status[:reused] == true,
+            state: status[:reused] ? "reused" : (status[:interrupted] ? "interrupted" : "completed"),
+            resume_reason: package["resume_reason"],
+            proof_entry_id: status[:proof_entry_id] || package["entry_id"],
             exit_code: results[:exit_code],
             pending_files: results[:pending_files] || [],
             error: results[:error],

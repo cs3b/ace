@@ -287,9 +287,13 @@ class ExecutionVerdictCliTest < Minitest::Test
           status = Timeout.timeout(5) { wait.value }
           output = stdout.read + stderr.read
           assert_equal 130, status.exitstatus, output
-          assert_match(/interrupted/, output)
+          assert_match(/interrupted/i, output)
         end
-        assert_equal [stale], Dir.glob(File.join(reports, "**", "summary.json"))
+        summaries = Dir.glob(File.join(reports, "**", "summary.json")).reject { |path| path == stale }
+        assert_equal 1, summaries.size
+        interrupted = JSON.parse(File.read(summaries.first))
+        assert_equal 130, interrupted.fetch("exit_code")
+        assert_equal false, interrupted.fetch("success")
         assert_equal original, File.binread(stale)
       end
     end

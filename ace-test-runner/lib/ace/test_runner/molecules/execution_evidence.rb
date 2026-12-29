@@ -72,9 +72,9 @@ module Ace
             [true, false].include?(data["success"]) && data["duration"].is_a?(Numeric) &&
             data["duration"].finite? && data["duration"] >= 0 &&
             data["total"] == data.values_at("passed", "failed", "errors", "skipped").sum &&
-            [0, 1, 2].include?(data["exit_code"]) && data["success"] == data["exit_code"].zero? &&
+            [0, 1, 2, 130].include?(data["exit_code"]) && data["success"] == data["exit_code"].zero? &&
             (!data["selected_files"].empty? || data["total"] == 0) &&
-            (data["exit_code"] == 2 || valid_test_verdict?(data))
+            ([2, 130].include?(data["exit_code"]) || valid_test_verdict?(data))
           raise Error, "Invalid or mismatched execution completion evidence" unless valid
 
           if save_reports

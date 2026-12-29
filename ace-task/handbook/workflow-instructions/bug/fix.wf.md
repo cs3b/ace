@@ -182,11 +182,13 @@ git checkout -b fix/[bug-description]
    ace-test test/[layer]/[component]_test.rb
    ```
 
-3. **Run full test suite:**
+3. **Check affected Fast scopes**
    ```bash
-   # Verify no regressions
-   ace-test
+   ace-test --affected --plan
+   ace-test --affected
    ```
+   Read the plan's deferred obligations. Run the required explicit targets
+   when the task or release workflow calls for them.
 
 4. **Manual verification:**
    - Execute the original reproduction steps
