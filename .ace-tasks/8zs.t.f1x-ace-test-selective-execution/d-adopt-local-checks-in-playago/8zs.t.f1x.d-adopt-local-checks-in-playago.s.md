@@ -204,3 +204,20 @@ The gate then stopped because the older local dependency installation was
 missing Web's locked Vite React plugin. A clean `npm ci` restored the
 lockfile's dependency set, and `npm run typecheck:live` passed. The full
 branch gate remains required.
+
+## Verified adoption draft
+
+Queue job 775 passed `mise run verify:app` at
+`4d57d4d4c72036ff776454471198baee3c8caa1a` on
+`d73d2ca7cfe3f61f648c97e8480ddec9192fbfdf` with the locked npm
+dependencies restored. It waited 426.053 seconds for admission and ran
+for 1,875.715 seconds. The dependency audit, lint, live type checks,
+inventory and public isolation passed. The native counts were 363 SQL,
+4,189 Node, 1,437 frontend and 1,303 ordinary integration passes. The
+ordinary run reported 363 SQL skips and one platform skip. All five
+builds and both browser smokes passed.
+
+[Draft PR #731](https://github.com/cs3b/st-playago-travel/pull/731) is open
+against main. The remote identities, title and full body matched the
+recorded intent. Assignment `8zsijm` records the successful gate and
+draft delivery. The earlier failed attempts remain recorded above.
