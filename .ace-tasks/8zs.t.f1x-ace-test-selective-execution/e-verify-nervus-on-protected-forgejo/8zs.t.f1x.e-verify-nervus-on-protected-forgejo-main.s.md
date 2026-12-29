@@ -260,5 +260,50 @@ The Nervus operator started one Forgejo pilot at 18:59:41 UTC on
 2026-12-29 using workflow `c8d0a97fcc63b24ff41f4fe117e8ff423fb563a5`
 and image `b63601cdd5b7f2eb49ec75c1611bce21d904b6a1662ad124694cb69060ed3be5`.
 The changed environment authorized zero checkpoints from task 592.
-The published revision and tree match the pilot reference. Linux
-qualification still depends on the operator's terminal evidence.
+The published revision and tree match the pilot reference.
+
+## Forgejo task 604 · verified Vitest results
+
+[Run 7](https://forgejo.tail6c0887.ts.net/mo/nervus-ci-pilot/actions/runs/7)
+completed successfully in 28 minutes 41 seconds after approximately
+four seconds in the queue. Both installed Full commands exited 0.
+The worker used environment
+`eedf3d7165cfebe79ead86f966c3a012fd444576cb67e1edc721188928e728f8`
+for both passes. The supervisor admitted the second pass after the first
+one completed. No deployment was eligible.
+
+| Pass | Wall time | Executed | Reused | Lock wait | Databases removed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold | 1,292.666 s | 4,727 | 0 | 82 ms | 22 |
+| Warm | 410.659 s | 0 | 4,727 | 37 ms | 17 |
+
+| Pass | ACE execution | Native execution |
+| --- | --- | --- |
+| Cold | `f74a10ac-bec1-443c-b0a7-d743b3395135` | `7f94a8a49a194719a7826068a4b53685` |
+| Warm | `7296852e-aeb2-4657-9e08-39ad2c5d59bf` | `807c154237474f5e935fa841971a2b0d` |
+
+The independent readback verified all 1,690 archive checksums, both
+native summaries, 31 checkpoint payloads and their source identities.
+Both selections matched the required 31 groups. The 412 file paths and
+4,727 case titles including multiplicity matched the independent reference.
+Every warm decision referenced the cold native run. All 37 publication
+and 29 discussion cases passed, with no overlapping PostgreSQL client
+use or transport errors. The last observed memory peak was 2,899,185,664
+bytes. No OOM was recorded. The runner stopped and removed the container
+after successful command exit.
+
+The observed ACE success lines measured 242 and 241 bytes including the
+newline. They report one script operation and `0/0` direct tests. Read
+native counts from the controller report. The warm pass saved 882.007 s
+(68.23%) in this one pair. Discovery consumed 342.125 s (83.31% of warm
+time), led by server core unit (56.656 s) and integration (49.168 s).
+One shared 22.942 s collection validated the 50 cases in six mini apps.
+
+The Linux job selected Vitest only. Its required script and browser
+lists were empty. The same-tree Mac check covered supplemental scripts,
+380 Chromium passes, one expected remote AI skip and one WebKit voice
+pass with no retries. It reused the unchanged CLI baseline. Linux
+evidence for the other obligations and live fallback remains open.
+Task 604 verified complete reuse on matching inputs and zero grants
+from the invalidated run. Selective recovery after a controlled
+interruption on unchanged inputs still has offline evidence only.
