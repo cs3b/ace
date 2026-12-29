@@ -1,0 +1,41 @@
+# frozen_string_literal: true
+
+require "pathname"
+require_relative "base_formatter"
+require_relative "compact_output"
+
+module Ace
+  module TestRunner
+    module Formatters
+      class CompactFormatter < BaseFormatter
+        def on_finish(result)
+          $stdout.write(format_stdout(result))
+        end
+
+        def format_stdout(result)
+          label = result.success? ? "PASS" : (result.exit_code == 2 ? "INCOMPLETE" : "FAIL")
+          target = options[:target] || "fast"
+          counts = "#{result.passed}/#{result.total_tests} passed, #{result.failed + result.errors} failed, #{result.skipped} skipped"
+          duration = format("%.2fs", result.duration)
+          heading = "#{label} #{target} #{counts} #{duration} run #{options[:execution_id]}"
+          heading += " #{result.pending_files.size} files pending" if result.pending_files.any?
+          heading += " (no saved report)" unless report_path
+          files = if report_path
+            [File.join(report_path, "summary.json"), options[:completion_path]].compact.flat_map { |path| path_aliases(path) }
+          end
+          max_issues = [options.fetch(:max_failures_to_display, 3), 3].min.clamp(0, 3)
+          issues = Array(options[:issues]).take(max_issues).map { |issue| "#{issue[:id]} #{issue[:title]}" }
+          CompactOutput.message(heading, report: files, issues: issues, success: result.success?)
+        end
+
+        private
+
+        def path_aliases(path)
+          absolute = Pathname.new(path)
+          relative = absolute.relative_path_from(Pathname.new(options[:invocation_dir] || Dir.pwd))
+          [relative.to_s, absolute.to_s].sort_by(&:bytesize)
+        end
+      end
+    end
+  end
+end

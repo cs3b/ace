@@ -8,16 +8,28 @@ module Ace
       module MinitestVerdict
         module_function
 
-        def apply(result, observation, options)
+        def apply(result, observation, options, files:)
           cases = observation.fetch(:cases)
           status = result.fetch(:status)
           if status.respond_to?(:termsig) && status.termsig == Signal.list.fetch("INT")
             raise Interrupt
           end
           expected_exit = cases.any? { |entry| %w[failed error].include?(entry[:status]) } ? 1 : 0
-          reason = incomplete_reason(observation, status, expected_exit, options)
+          reason = if result[:timed_out]
+            "Test execution timed out"
+          else
+            incomplete_reason(observation, status, expected_exit, options)
+          end
           exit_code = reason ? 2 : expected_exit
-          result.merge(cases: cases, exit_code: exit_code, success: exit_code.zero?,
+          groups = if reason
+            selection = options[:selection_plan]
+            [{kind: result[:timed_out] ? "timeout" : "incomplete", files: files,
+              identities: selection&.qualified? ? selection.identities : nil,
+              reason: reason, diagnostic: result[:stderr].to_s.lines.first.to_s.strip}]
+          else
+            []
+          end
+          result.merge(cases: cases, exit_code: exit_code, success: exit_code.zero?, incomplete_groups: groups,
             stderr: [result[:stderr], reason].compact.reject(&:empty?).join("\n"))
         end
 
@@ -48,7 +60,9 @@ module Ace
 
             file, line = entry.values_at(:file, :line)
             trace = entry.fetch(:backtrace, [])
-            location = trace.filter_map { |frame| /\A(.+\.rb):(\d+)/.match(frame) }.first
+            location = trace.filter_map { |frame| /\A(.+\.rb):(\d+)/.match(frame) }.find do |frame|
+              frame[1] == file || (frame[1].start_with?(Dir.pwd + "/") && !frame[1].include?("/.ace-local/"))
+            end
             if location
               file, line = location[1], location[2].to_i
             end

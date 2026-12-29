@@ -120,7 +120,8 @@ class SuiteExecutionEvidenceTest < Minitest::Test
         storage.save_report(report, format: :all, report_dir: directory)
       end
       evidence.publish(result, files: ['test/a_test.rb'], report_dir: directory)
-      File.write(#{File.join(root, 'ready').inspect}, evidence.identity)
+      File.write(#{File.join(root, 'ready.tmp').inspect}, evidence.identity)
+      File.rename(#{File.join(root, 'ready.tmp').inspect}, #{File.join(root, 'ready').inspect})
       if #{barrier}
         sleep 0.01 until File.exist?(#{File.join(root, 'release').inspect})
       end
@@ -255,8 +256,15 @@ class SuiteExecutionEvidenceTest < Minitest::Test
             end
           else
             assert summaries.all? { |result| result[:report_dir].nil? }
-            assert_equal [stale_directory], Dir.children(File.join(root, "reports")).reject { |name| name == "latest" }
-              .map { |name| File.realpath(File.join(root, "reports", name)) }
+            child_directories = Dir.children(File.join(root, "reports")).reject { |name| %w[latest suite].include?(name) }
+            assert_equal [stale_directory], child_directories.map { |name| File.realpath(File.join(root, "reports", name)) }
+            suite_summaries = Dir.glob(File.join(root, "reports/suite/*/summary.json"))
+            if save_reports
+              assert_equal 1, suite_summaries.size
+              assert_equal 2, JSON.parse(File.read(suite_summaries.first)).fetch("exit_code")
+            else
+              assert_empty suite_summaries
+            end
             assert_includes output, "no saved report"
           end
           # Both displays retain distinct state and counts for identical labels.

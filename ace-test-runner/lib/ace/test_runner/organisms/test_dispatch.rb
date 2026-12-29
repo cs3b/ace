@@ -98,7 +98,9 @@ module Ace
           %w[config_path report_dir].each do |key|
             worker_options[key] = File.expand_path(worker_options[key], @repository.root) if worker_options[key]
           end
+          quiet_output = %w[compact json].include?(@options[:format])
           suite = suite.merge("packages" => packages, "max_parallel" => suite.fetch("max_parallel", 1),
+            "compact" => quiet_output, "output_format" => @options[:format],
             "test_options" => worker_options.merge("target" => "fast"))
           Dir.chdir(@repository.root) { Suite.run("test_suite" => suite) }
         end
@@ -118,7 +120,9 @@ module Ace
           data = {executed: false, repository: @repository.root, packages: entries,
             max_parallel: @options[:package_dir] ? 1 : limit, excluded: excluded}
           File.open(path, "wx") { |file| file.write(JSON.pretty_generate(data)) }
-          puts "#{@options[:list] ? "Inventory" : "Plan"} #{entries.size} packages, #{excluded.size} Fast exclusions. Details: #{path}"
+          heading = "#{@options[:list] ? "Inventory" : "Plan"} #{entries.size} packages, #{excluded.size} Fast exclusions"
+          require_relative "../formatters/compact_output"
+          $stdout.write(Formatters::CompactOutput.message(heading, report: path, success: true))
           0
         end
       end

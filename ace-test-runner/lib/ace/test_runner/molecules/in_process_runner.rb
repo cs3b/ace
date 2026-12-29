@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "stringio"
+require "tempfile"
 require "timeout"
 require "ostruct"
 require "minitest"
@@ -33,21 +33,29 @@ module Ace
         def execute_tests(files, options = {})
           return empty_result if files.empty?
 
+          Tempfile.create("ace-test-stdout") do |stdout_io|
+            Tempfile.create("ace-test-stderr") do |stderr_io|
+              execute_captured(files, options, stdout_io, stderr_io)
+            end
+          end
+        end
+
+        def execute_captured(files, options, stdout_io, stderr_io)
           start_time = Time.now
           observation = MinitestObservation.new
-
-          # Capture stdout/stderr
           original_stdout = $stdout
           original_stderr = $stderr
-          stdout_io = StringIO.new
-          stderr_io = StringIO.new
+          stdout_fd = STDOUT.dup
+          stderr_fd = STDERR.dup
 
           # Store original verbose setting
           original_verbose = $VERBOSE
 
           begin
-            $stdout = stdout_io
-            $stderr = stderr_io
+            STDOUT.reopen(stdout_io)
+            STDERR.reopen(stderr_io)
+            $stdout = STDOUT
+            $stderr = STDERR
             $VERBOSE = nil if options[:suppress_warnings]
 
             # Apply the hermetic fixture environment for the duration of the run:
@@ -151,6 +159,10 @@ module Ace
             success = false
             exit_code = 2
           ensure
+            STDOUT.reopen(stdout_fd)
+            STDERR.reopen(stderr_fd)
+            stdout_fd.close
+            stderr_fd.close
             $stdout = original_stdout
             $stderr = original_stderr
             $VERBOSE = original_verbose
@@ -161,10 +173,12 @@ module Ace
           end
 
           end_time = Time.now
+          stdout_io.rewind
+          stderr_io.rewind
 
           result = {
-            stdout: stdout_io.string,
-            stderr: stderr_io.string,
+            stdout: stdout_io.read,
+            stderr: stderr_io.read,
             status: OpenStruct.new(success?: success, exitstatus: if exit_code.is_a?(Integer)
                                                                     exit_code
                                                                   else
@@ -176,8 +190,11 @@ module Ace
             duration: end_time - start_time,
             success: success
           }
-          MinitestVerdict.apply(result, observation.snapshot, options)
+          result[:timed_out] = exit_code == 124
+          MinitestVerdict.apply(result, observation.snapshot, options, files: files)
         end
+
+        private :execute_captured
 
         def execute_single_file(file, options = {})
           execute_tests([file], options)

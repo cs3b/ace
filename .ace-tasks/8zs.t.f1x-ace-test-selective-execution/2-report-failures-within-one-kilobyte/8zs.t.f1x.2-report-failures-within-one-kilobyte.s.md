@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.2
 title: Report failures within one kilobyte
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:29"
 estimate: TBD
@@ -29,10 +29,10 @@ By default `bin/ace-test` and `bin/ace-test-suite` emit one line on success and 
 
 ## Success criteria
 
-- [ ] With stopping thresholds and fail-fast disabled, one hundred independent failures produce 100 reachable cards despite console truncation or `--max-display`. Every index link resolves.
-- [ ] Forty cases blocked by one failed setup produce one cause with affected IDs and distinct unexecuted counts. Unrelated timeouts remain separate.
-- [ ] No progress animation, child output, raw stacks, terminal control sequences or fixture secrets leak into the default result. Redact sensitive details before sharing cards.
-- [ ] An explicitly unsaved run (`--no-save-reports`) reports that limitation without dangling links. Failure to save a required report exits 2.
+- [x] With stopping thresholds and fail-fast disabled, one hundred independent failures produce 100 reachable cards despite console truncation or `--max-display`. Every index link resolves.
+- [x] Forty cases blocked by one failed setup produce one cause with affected IDs and distinct unexecuted counts. Unrelated timeouts remain separate.
+- [x] No progress animation, child output, raw stacks, terminal control sequences or fixture secrets leak into the default result. Redact sensitive details before sharing cards.
+- [x] An explicitly unsaved run (`--no-save-reports`) reports that limitation without dangling links. Failure to save a required report exits 2.
 
 ## Vertical slice and resolved questions
 

@@ -53,7 +53,7 @@ a `fast_skip_target` when the explicit target differs from `feat`.
 
 ### Global and execution options
 
-- `-f`, `--format FORMAT` (`progress`, `progress-file`, `json`)
+- `-f`, `--format FORMAT` (`compact`, `progress`, `progress-file`, `json`)
 - `--report-dir DIR`: root directory for saved reports
 - `--save-reports`: persist full reports (default: true)
 - `--fail-fast`: stop on first failure
@@ -141,6 +141,19 @@ ace-test-suite --config .ace/test/suite.yml --timeout 1200
 - Invalid, missing, dynamic, or ambiguous selections fail before selected files are loaded. A changed source or a loaded identity that differs from the selection fails before test bodies run.
 - Whole-file selectors and line selectors cannot be mixed in one invocation; use separate invocations. Unqualified file runs keep their whole-file behavior.
 - Package defaults and user config are merged with CLI options.
+
+## Compact output and issue cards
+
+The default for both commands is one line on success and at most five lines on
+failure, within 1,024 UTF-8 bytes across both output streams. Open the exact
+summary path for case identities, counts and the issue index. Share one issue
+card when assigning a repair. Full output and stack traces stay in the private
+run directory.
+
+`--max-display` limits the issues printed on screen. Every saved issue remains
+in the index. Use `--format progress`, `--format json` or `--profile` when you
+need more detail. `--quiet` keeps the compact format. `--no-save-reports`
+returns the same verdict without report links.
 
 ## Execution verdicts
 

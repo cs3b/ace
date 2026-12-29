@@ -178,6 +178,7 @@ module Ace
             },
             files: all_files.uniq,
             cases: all_results.flat_map { |result| result.fetch(:cases) },
+            incomplete_groups: all_results.flat_map { |result| result.fetch(:incomplete_groups, []) },
             exit_code: all_results.map { |result| result.fetch(:exit_code) }.max || 2,
             pending_files: all_results.flat_map { |result| result.fetch(:pending_files, []) } + pending,
             stopped_at_target: stopped

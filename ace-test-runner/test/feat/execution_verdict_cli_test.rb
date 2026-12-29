@@ -64,7 +64,7 @@ class ExecutionVerdictCliTest < Minitest::Test
     assert_equal false, summary["success"], output
     assert_equal 0, summary["errors"], output
     assert_empty report.dig("result", "failures"), output
-    assert_match(/execution/i, output)
+    assert_match(/INCOMPLETE|execution/i, output)
     summary
   end
 

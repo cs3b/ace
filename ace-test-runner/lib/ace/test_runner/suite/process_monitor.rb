@@ -243,9 +243,7 @@ module Ace
           cmd_parts << "--package" << package.fetch("path")
           cmd_parts << "--run-in-single-batch"
 
-          # Add format (use progress if compact is specified since ace-test doesn't have compact format)
-          format = options["format"] || "progress"
-          format = "progress" if format == "compact"  # Handle legacy compact format
+          format = options.fetch("format", "progress")
           cmd_parts << "--format" << format
 
           # Add other options

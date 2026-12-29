@@ -82,7 +82,7 @@ module Ace
           @execution_evidence = Molecules::ExecutionEvidence.for_invocation(Dir.pwd)
 
           # Print package context if running in different directory
-          if @package_dir
+          if @package_dir && %w[progress progress-file].include?(@configuration.format)
             puts "Running tests in #{File.basename(@package_dir)}..."
           end
 
@@ -163,11 +163,10 @@ module Ace
           # Publish completion only after all optional report files are written.
           @execution_evidence.publish(@result, files: report.files_tested, report_dir: @execution_report_dir)
 
-          # Output to stdout
-          @formatter.on_finish(@result)
+          finish_output
 
           # Display profile results if requested
-          if @configuration.profile && @parsed_result[:test_times] && !@parsed_result[:test_times].empty?
+          if @configuration.format != "compact" && @configuration.profile && @parsed_result[:test_times] && !@parsed_result[:test_times].empty?
             display_profile(@parsed_result[:test_times], @configuration.profile)
           end
 
@@ -297,16 +296,15 @@ module Ace
           # Publish completion only after all optional report files are written.
           @execution_evidence.publish(@result, files: report.files_tested, report_dir: @execution_report_dir)
 
-          # Output to stdout
-          @formatter.on_finish(@result)
+          finish_output
 
           # Display profile results if requested
-          if @configuration.profile && @parsed_result[:test_times] && !@parsed_result[:test_times].empty?
+          if @configuration.format != "compact" && @configuration.profile && @parsed_result[:test_times] && !@parsed_result[:test_times].empty?
             display_profile(@parsed_result[:test_times], @configuration.profile)
           end
 
           # Show stopped message if execution was stopped
-          if execution_result[:stopped_at_target]
+          if execution_result[:stopped_at_target] && %w[progress progress-file].include?(@configuration.format)
             puts "\nSTOPPED: Target '#{execution_result[:stopped_at_target]}' failed (--fail-fast enabled)"
           end
 
@@ -477,6 +475,7 @@ module Ace
         rescue SystemCallError => e
           @result.execution_success = false
           @result.stderr = [@result.stderr, "Fixture cleanup failed: #{e.message}"].reject(&:empty?).join("\n")
+          @result.incomplete_groups << {kind: "cleanup", files: [], reason: "Fixture cleanup failed"}
         end
 
         def build_result(parsed_result, execution_result, start_time)
@@ -492,6 +491,7 @@ module Ace
             assertions: summary.fetch(:assertions),
             cases: cases,
             pending_files: execution_result.fetch(:pending_files, []),
+            incomplete_groups: execution_result.fetch(:incomplete_groups, []),
             duration: parsed_result[:duration] || execution_result[:duration],
             start_time: start_time,
             end_time: Time.now,
@@ -587,6 +587,11 @@ module Ace
 
         def save_reports(report)
           storage = @report_storage
+          require_relative "../molecules/failure_cards"
+          if @result.has_failures?
+            @issues = Molecules::FailureCards.new(@execution_report_dir, @execution_evidence,
+              target: @scope.target, environment: @environment_policy).save(@result)
+          end
 
           # Save in appropriate format
           report_path = case @configuration.format
@@ -606,17 +611,19 @@ module Ace
           if @result.has_failures? && @configuration.format != "json"
             markdown_formatter_class = Atoms::LazyLoader.load_formatter("markdown")
             markdown_formatter = markdown_formatter_class.new(@configuration.to_h)
-            max_display = @configuration.failure_limits ? @configuration.failure_limits[:max_display] : nil
-            storage.save_individual_failure_reports(
-              @result.failures_detail,
-              report_path,
-              markdown_formatter,
-              max_display: max_display
-            )
+            storage.save_individual_failure_reports(@result.failures_detail, report_path, markdown_formatter)
           end
 
           report.report_path = report_path
           report_path
+        end
+
+        def finish_output
+          @formatter.options[:execution_id] = @execution_evidence.identity
+          @formatter.options[:completion_path] = @execution_evidence.path
+          @formatter.options[:invocation_dir] = @original_dir
+          @formatter.options[:issues] = @issues || []
+          @formatter.on_finish(@result)
         end
 
         def display_profile(test_times, count)

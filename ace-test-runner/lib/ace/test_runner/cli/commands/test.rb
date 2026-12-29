@@ -43,8 +43,8 @@ module Ace
               Can also use .ace/test-runner.yml for project-level config
 
             OUTPUT:
-              By default, shows progress bar with summary
-              Use --format json for structured output
+              By default, prints a compact verdict and report location
+              Use --format progress or --format json for explicit detail
               Reports saved to .ace-local/test/reports/<package>/ by default
               Exit codes: 0 (pass), 1 (fail), 2 (error)
 
@@ -70,7 +70,7 @@ module Ace
           ]
 
           # Output format options
-          option :format, type: :string, aliases: %w[-f], desc: "Output format: progress (default), progress-file, json"
+          option :format, type: :string, aliases: %w[-f], desc: "Output format: compact (default), progress, progress-file, json"
           option :report_dir, type: :string, aliases: %w[-d], desc: "Report root directory (default: .ace-local/test/reports)"
           option :save_reports, type: :boolean, desc: "Skip saving detailed reports"
 
@@ -134,12 +134,16 @@ module Ace
 
             # Build test options with defaults
             test_options = build_test_options(options).merge(explicit_options: options.keys)
+            if options[:quiet] || !(options[:format] || options[:verbose] || options[:profile])
+              test_options[:format] = "compact"
+            end
+            test_options[:verbose] = false if options[:quiet]
             %i[config_path report_dir].each do |key|
               test_options[key] = File.expand_path(test_options[key]) if test_options[key]
             end
 
             # Display config summary
-            display_config_summary(test_options)
+            display_config_summary(test_options) if %w[progress progress-file].include?(test_options[:format])
 
             # Handle special modes first
             result = handle_special_modes(args, test_options)
@@ -171,7 +175,7 @@ module Ace
             # Label the execution mode: package tests are always deterministic
             # (hermetic fixture environment). Live integration runs only through
             # the E2E entrypoints with explicit target configuration.
-            display_deterministic_mode(test_options)
+            display_deterministic_mode(test_options) if %w[progress progress-file].include?(test_options[:format])
 
             # Run tests with special exit! handling for Minitest compatibility
             run_tests_with_exit_handling(test_options)

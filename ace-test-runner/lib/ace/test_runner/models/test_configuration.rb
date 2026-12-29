@@ -39,12 +39,12 @@ module Ace
         end
 
         def valid_format?
-          %w[json progress progress-file].include?(format)
+          %w[compact json progress progress-file].include?(format)
         end
 
         def validate!
           unless valid_format?
-            raise ArgumentError, "Unknown format '#{format}'. Valid formats: progress, progress-file, json"
+            raise ArgumentError, "Unknown format '#{format}'. Valid formats: compact, progress, progress-file, json"
           end
 
           if save_reports && !writable_directory?(report_dir)

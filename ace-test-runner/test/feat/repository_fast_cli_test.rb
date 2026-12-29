@@ -72,7 +72,8 @@ class RepositoryFastCliTest < Minitest::Test
         code, output = cli(root, *args, from: cwd)
         assert_equal 0, code, output
         assert_equal expected, markers(root)
-        assert_includes output, "Package workers: 1 peak / 1 allowed"
+        assert_includes output, "workers 1/1"
+        assert_equal 1, output.lines.size
         File.unlink(File.join(root, "executed"))
       end
     end

@@ -14,7 +14,7 @@ module Ace
         def reserve(execution_id = SecureRandom.uuid)
           ensure_base_directory
           directory = File.join(File.expand_path(@base_dir), execution_id)
-          Dir.mkdir(directory)
+          Dir.mkdir(directory, 0o700)
           directory
         end
 
@@ -75,6 +75,7 @@ module Ace
             timestamp: Time.now.iso8601
           }
 
+          summary_data[:issues] = "issues.json" if File.file?(File.join(report_dir, "issues.json"))
           File.open(summary_file, "wx") { |file| file.write(JSON.pretty_generate(summary_data)) }
           summary_file
         end
@@ -90,17 +91,14 @@ module Ace
           failures_file
         end
 
-        def save_individual_failure_reports(failures, report_dir, formatter, max_display: nil)
+        def save_individual_failure_reports(failures, report_dir, formatter)
           return [] if failures.empty?
 
           failures_dir = File.join(report_dir, "failures")
           ensure_directory(failures_dir)
 
-          # Limit number of individual .md files to max_display if specified
-          failures_to_save = max_display ? failures.take(max_display) : failures
-
           report_files = []
-          failures_to_save.each_with_index do |failure, index|
+          failures.each_with_index do |failure, index|
             filename = generate_failure_filename(failure, index + 1)
             filepath = File.join(failures_dir, filename)
 

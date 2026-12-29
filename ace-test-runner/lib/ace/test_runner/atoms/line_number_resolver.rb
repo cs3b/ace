@@ -47,6 +47,20 @@ module Ace
           raise SelectionError, "Cannot read test selector #{selector}: #{error.class}"
         end
 
+        def known_identities(file)
+          parsed = Prism.parse(File.read(file))
+          return [] unless parsed.success?
+
+          declarations = []
+          scopes = Hash.new(0)
+          collect(parsed.value, [], false, true, declarations, scopes)
+          declarations.select { |entry| entry[:supported] && scopes[entry[:class_name]] == 1 }.map do |entry|
+            {class_name: entry[:class_name], name: entry[:name], file: file, line: entry[:method_line]}
+          end
+        rescue SystemCallError
+          []
+        end
+
         def collect(node, namespace, in_class, supported, declarations, scopes)
           return unless node
           case node

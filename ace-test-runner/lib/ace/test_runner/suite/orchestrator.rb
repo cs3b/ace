@@ -2,6 +2,8 @@
 
 require "open3"
 require "pathname"
+require_relative "../formatters/compact_output"
+require_relative "../molecules/report_storage"
 
 module Ace
   module TestRunner
@@ -30,13 +32,15 @@ module Ace
 
         def run
           validate_packages!
-          puts "Test mode: deterministic (hermetic environment)"
+          started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          compact = @config.dig("test_suite", "compact")
+          puts "Test mode: deterministic (hermetic environment)" unless compact
 
           test_options = (@config.dig("test_suite", "test_options") || {}).dup
           report_root = normalize_report_root(test_options["report_dir"])
           test_options["report_dir"] = report_root if report_root
 
-          display_manager = create_display_manager
+          display_manager = create_display_manager unless compact
           process_monitor = ProcessMonitor.new(
             @config.dig("test_suite", "max_parallel") || 1,
             package_timeout: @config.dig("test_suite", "timeout"),
@@ -52,12 +56,12 @@ module Ace
           sorted_packages = @packages.sort_by { |p| [-(p["expected_duration"] || 0), p["priority"] || 999] }
 
           # Initialize display
-          display_manager.initialize_display
+          display_manager&.initialize_display
 
           # Start processes
           sorted_packages.each do |package|
             process_monitor.start_package(package, test_options) do |pkg, status, output|
-              display_manager.update_package(pkg, status, output)
+              display_manager&.update_package(pkg, status, output)
 
               if status[:completed]
                 @completed_packages << pkg
@@ -69,22 +73,33 @@ module Ace
           # Wait for all processes to complete
           while process_monitor.running?
             process_monitor.check_processes
-            display_manager.refresh
+            display_manager&.refresh
             sleep(@config.dig("test_suite", "display", "update_interval") || 0.1)
           end
 
           # Final display
-          display_manager.show_final_results
+          display_manager&.show_final_results
 
           # Aggregate results
           aggregator = ResultAggregator.new(@packages, runtime_results: @results)
           summary = aggregator.aggregate
 
-          display_manager.show_summary(summary)
-          puts "Package workers: #{process_monitor.peak_parallel} peak / #{process_monitor.max_parallel} allowed"
-
-          # Return exit code based on results
-          @packages.map { |package| @results.dig(package.fetch("entry_id"), :verdict) || 2 }.max || 2
+          code = @packages.map { |package| @results.dig(package.fetch("entry_id"), :verdict) || 2 }.max || 2
+          summary[:exit_code] = code
+          summary[:target] = test_options["target"] || "fast"
+          summary[:peak_workers] = process_monitor.peak_parallel
+          summary[:worker_limit] = process_monitor.max_parallel
+          summary[:duration] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
+          summary[:execution_id] = SecureRandom.uuid
+          report, issues = save_summary(summary, report_root) if test_options.fetch("save_reports", true)
+          if compact
+            print_compact(summary, report, issues, max_display: test_options.fetch("max_display", 3))
+          else
+            display_manager.show_summary(summary)
+            puts "Package workers: #{process_monitor.peak_parallel} peak / #{process_monitor.max_parallel} allowed"
+            puts "Details: #{report}" if report
+          end
+          code
         rescue Interrupt
           process_monitor&.stop_all(reason: :interrupt)
           raise
@@ -94,6 +109,35 @@ module Ace
         end
 
         private
+
+        def save_summary(summary, report_root)
+          report_root ||= File.expand_path(".ace-local/test/reports", @project_root)
+          storage = Molecules::ReportStorage.new(base_dir: File.join(report_root, "suite"))
+          directory = storage.reserve(summary.fetch(:execution_id))
+          require_relative "../molecules/suite_issue_index"
+          issues = Molecules::SuiteIssueIndex.new(directory).save(summary)
+          summary[:issues] = "issues.json" if issues.any?
+          report = File.join(directory, "summary.json")
+          File.open(report, "wx") { |file| file.write(JSON.pretty_generate(summary)) }
+          [report, issues]
+        end
+
+        def print_compact(summary, report, issues, max_display:)
+          if @config.dig("test_suite", "output_format") == "json"
+            puts JSON.pretty_generate(summary.merge(report: report))
+            return
+          end
+
+          code = summary.fetch(:exit_code)
+          label = code.zero? ? "PASS" : (code == 2 ? "INCOMPLETE" : "FAIL")
+          counts = "#{summary[:total_passed]}/#{summary[:total_tests]} passed, #{summary[:total_failed]} failed, #{summary[:total_skipped]} skipped"
+          duration = format("%.2fs", summary[:duration])
+          header = "#{label} #{summary[:target]} #{counts} #{duration} run #{summary[:execution_id]}"
+          header += " workers #{summary[:peak_workers]}/#{summary[:worker_limit]}"
+          header += " (no saved report)" unless report
+          visible = Array(issues).take(max_display.to_i.clamp(0, 3)).map { |issue| "#{issue[:id]} #{issue[:package]} #{issue[:title]}" }
+          $stdout.write(Formatters::CompactOutput.message(header, report: report, issues: visible, success: code.zero?))
+        end
 
         # Hermetic environment policy from suite configuration
         # (test_suite.environment: preserve/overrides/require).

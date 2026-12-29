@@ -26,7 +26,7 @@ module Ace
             path = File.join(dir, "cases.json")
             command = @command_builder.build_test_command(files, options.merge(observation_path: path))
             result = execute_command(command)
-            MinitestVerdict.apply(result, MinitestObservation.read(path), options)
+            MinitestVerdict.apply(result, MinitestObservation.read(path), options, files: files)
           end
         end
 
@@ -58,6 +58,7 @@ module Ace
             end
           rescue Timeout::Error
             stderr = "Test execution timed out after #{@timeout} seconds"
+            timed_out = true
             status = OpenStruct.new(success?: false, exitstatus: 124)
           end
 
@@ -71,6 +72,7 @@ module Ace
             start_time: start_time,
             end_time: end_time,
             duration: end_time - start_time,
+            timed_out: timed_out == true,
             success: status.success?
           }
         end
@@ -153,6 +155,7 @@ module Ace
         def self.merge_file_results(results, files)
           merged = {
             cases: results.flat_map { |result| result.fetch(:cases) },
+            incomplete_groups: results.flat_map { |result| result.fetch(:incomplete_groups, []) },
             exit_code: results.map { |result| result.fetch(:exit_code) }.max || 2,
             files: files.take(results.size),
             pending_files: files.drop(results.size),
