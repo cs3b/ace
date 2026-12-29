@@ -30,10 +30,10 @@ Run `mise exec -- bundle exec ace-test` for global Fast. Append `@playago/admin 
 ## Success criteria
 
 - [ ] Wire the installed candidate into PlayaGo’s project configuration. After parity replace `test/javascript` adapters and their `.ace/test-runner/config.yml` bindings. Retire the `next` adapter only once `--affected --plan` also preserves its next action, queue and audit diagnostics. Record the consumer change, locked version and tested fallback.
-- [ ] The locked runner on Node 24 identifies actual Vitest cases, including dataseed. Compare exact identities against the current native inventory. Historical Admin counts were 301 Node, 538 frontend and 59 integration. Print had 139 integrations and zero Fast cases.
+- [x] The locked runner on Node 24 identifies actual Vitest cases, including dataseed. Compare exact identities against the current native inventory. Historical Admin counts were 301 Node, 538 frontend and 59 integration. Print had 139 integrations and zero Fast cases.
 - [ ] A filtered behavioral pass never satisfies global V8 coverage. Ordinary SQL skips never count as database passes. Real SQL runs retain cluster isolation and cleanup.
-- [ ] Diagnostic case selection remains distinct from independent reuse. Respect shared hooks, clean-checkout requirements and original execution owners. Re-evaluate outside-package inputs before reuse. Prove that a shared edit requiring a manual refresh with native `--modules` cannot silently reuse stale results through ACE. Preserve the queue and audit holds.
-- [ ] Use at least 20 comparable observations for each of the two cheap local scenarios. Compare p95 with proposed targets of 60 seconds global and 10 seconds for a small warm edit. Report misses and preserve every full-suite obligation.
+- [x] Diagnostic case selection remains distinct from independent reuse. Respect shared hooks, clean-checkout requirements and original execution owners. Re-evaluate outside-package inputs before reuse. Prove that a shared edit requiring a manual refresh with native `--modules` cannot silently reuse stale results through ACE. Preserve the queue and audit holds.
+- [x] Use at least 20 comparable observations for each of the two cheap local scenarios. Compare p95 with proposed targets of 60 seconds global and 10 seconds for a small warm edit. Report misses and preserve every full-suite obligation.
 
 ## Vertical slice and resolved questions
 
@@ -90,3 +90,13 @@ executing any case.
 A controlled Admin frontend run reported the exact failing
 `experience / media` row. Independent replay refused with exit 2
 and supplied the explicit file selection. It started no case.
+
+## Final candidate timings
+
+Consumer commit `9907cd075` pins `0.29.0.pre.f1x10`. On the reference
+MacBookPro18,2 (arm64, 64 GiB), 20 global Fast observations passed all
+61 cases with nearest-rank wall-clock p95 of 35.299 seconds, median
+29.677 seconds and maximum 36.155 seconds. In 20 warm checks of one
+Admin file the p95 was 3.835 seconds and maximum 3.840 seconds. The
+global and warm targets were 60 and 10 seconds. The peak observed sum
+of child-tree RSS was 909552 and 337072 KiB in the two series.
