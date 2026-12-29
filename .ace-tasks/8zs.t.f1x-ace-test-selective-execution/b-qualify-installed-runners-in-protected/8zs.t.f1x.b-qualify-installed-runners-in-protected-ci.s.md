@@ -69,3 +69,13 @@ two-package suite passed 2/2 on macOS with the locked
 `0.29.0.pre.f1x10`. The previous candidate selected the intentional failure.
 The installed Linux fixture passed the protected protocol on the same
 candidate with both versions available.
+
+## Installed help and workspace examples
+
+The documentation candidate `0.29.0.pre.f1x12` showed the default Fast
+scope, explicit targets and report options in installed help. In a Vitest 4
+workspace, `@demo/editor --list` discovered both projects and
+`@demo/editor frontend --plan` selected only the UI project. Both reports
+recorded `executed: false`. Selecting one Fast file and running bare
+`ace-test` from the nested package each passed 1/1. The workspace's
+explicit UI target contained a deliberately failing test body.

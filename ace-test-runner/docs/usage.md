@@ -17,14 +17,19 @@ ace-docs:
 ace-test [PACKAGE] [TARGET] [options] [files...]
 ```
 
-- `PACKAGE` (optional): package name (`ace-bundle`, `ace-search`) or path (`./ace-nav`, `/abs/path`).
-- `TARGET` (optional): `atoms`, `molecules`, `organisms`, `models`, `fast`, `feat`, `all`, `quick`.
-- `files` (optional): one or more `.rb` files or `file.rb:line` entries.
+- `PACKAGE` accepts a name such as `ace-bundle` or `@demo/editor`, or a package path.
+- `TARGET` defaults to `fast`. Use `--list` to find available targets.
+- File arguments narrow the selected scope. Use paths relative to the selected package and add a line where the engine supports exact selection.
 
 File arguments narrow the chosen target. Without an explicit target, a file must belong to Fast.
 Use `ace-test <package> feat path/to/test.rb` for a file admitted by Feat.
 
-The default `fast` target includes every `test/fast/**/*_test.rb`, including new category directories and `test/fast/edge`, plus the existing legacy category paths. Default `all` adds feature and legacy edge tests; deterministic E2E remains separate. Explicit target overrides retain their selected scope. Overlapping patterns execute each file once in both sequential and single-batch modes. After target fail-fast, reports list only dispatched groups, not later groups that never ran.
+The Ruby default `fast` target includes every `test/fast/**/*_test.rb`,
+including category directories and `test/fast/edge`, plus the existing
+legacy category paths. Ruby `all` adds feature and legacy edge tests.
+JavaScript package scopes follow their declarations. Overlapping patterns
+execute each selected file once. After a fail-fast stop, reports identify
+the groups that started and any pending scope.
 
 ### Repository and package selection
 
@@ -59,7 +64,7 @@ a `fast_skip_target` when the explicit target differs from `feat`.
 - `--fail-fast`: stop on first failure
 - `--fix-deprecations`: patch deprecated test patterns when possible
 - `--filter PATTERN`: run tests matching a name pattern
-- `-g`, `--target TARGET`: force a target (`fast`, `feat`, `all`)
+- `-g`, `--target TARGET` selects an explicit target from `--list`
 - `--color` / `--no-color`
 - `-c`, `--config-path FILE`: explicit configuration file
 - `--timeout SEC`: execution timeout in seconds
@@ -132,10 +137,11 @@ ace-test-suite --config .ace/test/suite.yml --timeout 1200
 - `ace-test-suite --timeout` is enforced at the suite layer and terminates the timed-out package process group before continuing with queued packages.
 - Bare `ace-test <package>` resolves to the `fast` target.
 - `feat` is the deterministic feature layer with controlled local IO.
-- Scenario E2E is run with `ace-test-e2e <package>`, not `ace-test <package> e2e`.
+- Use `ace-test-e2e <package>` for ACE scenario E2E. Use
+  `ace-test <package> e2e` for a declared Playwright scope.
 - Canonical `ace-test-runner` scenario E2E invocation is `ace-test-e2e ace-test-runner`.
 - For suite E2E coverage, prefer explicit config + target (`--config .ace/test/suite.yml`, optional `--target fast`) rather than fallback command branching.
-- Explicit test files (`.rb` and `file.rb:line`) must belong to the selected target.
+- Explicit test files and exact line selectors must belong to the selected target.
 - A `file.rb:line` selector must fall within one supported test declaration, its body, or its closing `end`. Static instance `def test_*` methods and literal `test "description" do` declarations are supported.
 - Multiple line selectors select the deduplicated union of exact class/method identities. Similar method names and inherited methods do not expand that selection.
 - Invalid, missing, dynamic, or ambiguous selections fail before selected files are loaded. A changed source or a loaded identity that differs from the selection fails before test bodies run.

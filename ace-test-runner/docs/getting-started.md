@@ -27,25 +27,25 @@ If the command resolves and prints help, your setup is ready.
 
 ## Running your first tests
 
-Run the default fast scope in the current package:
+Run the repository's declared Fast checks from its root or a nested directory.
 
 ```bash
 ace-test
 ```
 
-Run only atom tests:
+Run only the Ruby atom tests.
 
 ```bash
 ace-test atoms
 ```
 
-Run fast tests in `ace-test-runner` from repo root:
+Select the Fast checks in one package.
 
 ```bash
 ace-test ace-test-runner fast
 ```
 
-## Test Groups
+## Ruby test groups
 
 | Group | Meaning |
 | --- | --- |
@@ -60,7 +60,7 @@ ace-test ace-test-runner fast
 
 ## Cross-package execution
 
-Target any package directly from the monorepo root:
+Use a package name to select just that package.
 
 ```bash
 ace-test ace-bundle quick
@@ -68,24 +68,34 @@ ace-test ace-search fast
 ace-test ace-nav atoms
 ```
 
-## Reading test reports
-
-Run reports are stored in `.ace-local/test/reports` by default and linked by package.
+In a configured JavaScript workspace, find its declared targets and
+preview a scoped run.
 
 ```bash
-ls .ace-local/test/reports
-tree .ace-local/test/reports/test-runner
+ace-test @demo/editor --list
+ace-test @demo/editor frontend --plan
+ace-test @demo/editor fast src/unit/editor.test.ts
 ```
+
+The first two commands print paths to the inventory and plan. The file
+run prints a compact verdict and report path. If a target is missing,
+inspect the package's inventory for its declared targets.
+
+## Reading test reports
+
+Open the exact report path printed by the command. Reports normally live in
+`.ace-local/test/reports`. Use the run ID and issue ID from the same
+report with `ace-test --failed RUN --issue F01`. Include the original
+target when the failing case came from an explicit scope.
 
 ## Configuration basics
 
-`ace-test` reads cascade config and command-line overrides in this order:
+`ace-test` layers the gem defaults, user configuration, project
+configuration and explicit overrides. Declare project targets in
+`.ace/test-runner/config.yml`. The cascade also reads
+`.ace/test/runner.yml`.
 
-- `~/.ace/test/runner.yml`
-- `.ace/test/runner.yml`
-- `ace-test-runner/.ace-defaults/test-runner/config.yml`
-
-Use an explicit path when needed:
+Use an explicit path to add an override.
 
 ```bash
 ace-test --config-path /path/to/custom/config.yml
@@ -95,7 +105,8 @@ ace-test --config-path /path/to/custom/config.yml
 
 | Command | Purpose |
 | --- | --- |
-| `ace-test` | Run the default `fast` scope in current package |
+| `ace-test` | Run the repository's declared Fast checks |
+| `ace-test --list` | Find packages, targets and modules |
 | `ace-test atoms` | Run atom tests |
 | `ace-test ace-bundle fast` | Run package + target |
 | `ace-test ace-bundle feat` | Run package feature tests |

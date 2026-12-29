@@ -15,82 +15,69 @@ module Ace
           include Ace::Support::Cli::Base
 
           desc <<~DESC.strip
-            Run tests with flexible package, target, and file selection
+            Run the repository's declared Fast checks by default.
 
             SYNTAX:
               ace-test [PACKAGE] [TARGET] [options] [files...]
 
-            PACKAGE (optional):
-              ace-*         Run tests in specified package (e.g., ace-bundle, ace-nav)
-              ./path        Run tests in package at relative path
-              /path         Run tests in package at absolute path
+            SELECTION:
+              PACKAGE can be a package name (ace-bundle, @demo/editor) or a path.
+              Specify PACKAGE to run only its Fast checks.
+              File paths narrow the chosen target and are relative to the package.
+              Use --list to find packages, targets and modules.
+              Use --plan to inspect a selection without running tests.
 
             TARGETS:
-              atoms       Run atom tests only
-              molecules   Run molecule tests only
-              organisms   Run organism tests only
-              models      Run model tests only
-              fast        Run the default isolated fast loop
-              feat        Run deterministic feature tests with controlled IO
-              all         Run fast then feat
-              quick       Run quick tests (atoms + molecules)
+              fast        Default isolated checks
+              feat        Explicit deterministic feature checks
+              e2e         Explicit browser checks when declared
+              all         The project's explicit deterministic package scope
+              full        Complete checks under a protected controller
+              Ruby targets also include atoms, molecules, organisms, models and quick.
+              Projects may declare additional targets. Choose them explicitly.
 
             CONFIGURATION:
-              Global config:  ~/.ace/test-runner/config.yml
-              Project config: .ace/test-runner/config.yml
-              Example:        ace-test-runner/.ace-defaults/test-runner/config.yml
-
-              Can also use .ace/test-runner.yml for project-level config
+              Project configuration: .ace/test-runner/config.yml
+              The cascade also reads .ace/test/runner.yml.
+              Use --config-path to add an explicit override.
 
             OUTPUT:
-              By default, prints a compact verdict and report location
-              Use --format progress or --format json for explicit detail
-              Reports saved to .ace-local/test/reports/<package>/ by default
-              Exit codes: 0 (pass), 1 (fail), 2 (error)
-
-            TEST HIERARCHY:
-              ATOM Architecture Test Layers:
-              - atoms       -> Pure functions (no side effects)
-              - molecules   -> Composed operations (controlled side effects)
-              - organisms   -> Business logic with stubbed boundaries
-              - models      -> Data structures (no behavior)
-              - fast        -> Default isolated package test loop
-              - feat        -> Deterministic feature coverage
-              - e2e         -> Explicit declared Playwright scope
-              - full        -> Complete checks under the protected controller
+              The default output is a compact verdict and report path.
+              Use --format progress or --format json for details.
+              Exit codes: 0 (pass or informational), 1 (confirmed failure),
+                          2 (invalid or incomplete), 130 (interrupted).
           DESC
 
           # Examples shown in help output
           example [
-            "                                    # Global Fast checks",
-            "atoms                               # Atom tests only",
-            "ace-bundle molecules                # Package + target",
-            "test/foo_test.rb                    # Specific test file",
-            "--failed RUN --issue F01             # Repeat an exact issue",
-            "--affected --plan                    # Inspect changed obligations",
-            "--resume RUN                         # Finish a saved request",
-            "full --plan                         # Inspect protected obligations",
-            "--format progress                   # Run with progress output",
-            "--profile 10                        # Profile slowest tests",
-            "--fail-fast                         # Stop on first failure"
+            "                                    # Repository Fast",
+            "ace-bundle molecules                # One Ruby package and target",
+            "@demo/editor --list                 # Discover workspace targets",
+            "@demo/editor frontend --plan        # Preview an explicit target",
+            "@demo/editor fast src/unit/editor.test.ts # Run one Fast file",
+            "--failed RUN --issue F01            # Repeat an exact Fast issue",
+            "frontend --failed RUN --issue F01   # Repeat an explicit target",
+            "--affected --plan                   # Inspect changed obligations",
+            "--resume RUN                        # Finish a saved request",
+            "full --plan                         # Inspect protected obligations"
           ]
 
           # Output format options
           option :format, type: :string, aliases: %w[-f], desc: "Output format: compact (default), progress, progress-file, json"
           option :report_dir, type: :string, aliases: %w[-d], desc: "Report root directory (default: .ace-local/test/reports)"
-          option :save_reports, type: :boolean, desc: "Skip saving detailed reports"
+          option :save_reports, type: :boolean, desc: "Save detailed reports (default: enabled)"
 
           # Test execution options
           option :fail_fast, type: :boolean, desc: "Stop execution on first failure"
           option :fix_deprecations, type: :boolean, desc: "Auto-fix deprecated test patterns"
           option :filter, type: :string, desc: "Run only tests matching pattern"
-          option :target, type: :string, aliases: %w[-g], desc: "Run specific test target (fast, feat, all)"
+          option :target, type: :string, aliases: %w[-g], desc: "Select an explicit target from --list"
           option :color, type: :boolean, desc: "Enable/disable colored output (default: enabled)"
-          option :config_path, type: :string, aliases: %w[-c], desc: "Configuration file path (default: .ace/test-runner.yml)"
+          option :config_path, type: :string, aliases: %w[-c], desc: "Load an explicit configuration override"
 
           # Type conversion options (ace-support-cli returns strings, need to convert to integers)
           option :timeout, type: :string, desc: "Timeout for test execution in seconds"
-          option :max_display, type: :string, desc: "Maximum failures to display (default: 7)"
+          option :max_display, type: :string, desc: "Limit displayed issues (up to three in compact output)"
           option :profile, type: :string, desc: "Show N slowest tests (default: 10)"
 
           option :package, type: :string, desc: "Run only the named package or repository-relative package path"
