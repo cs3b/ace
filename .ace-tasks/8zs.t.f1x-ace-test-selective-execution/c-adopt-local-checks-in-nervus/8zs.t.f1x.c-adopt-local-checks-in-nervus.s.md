@@ -93,3 +93,7 @@ On that pin Goals Feat passed 227 cases again. Goals E2E passed all four
 Chromium cases with the installed browser cache supplied through the
 documented `PLAYWRIGHT_BROWSERS_PATH` fixture setting. Without the browser
 cache path the isolated launch refused with exit 2.
+
+The first global Fast observation on the final pin passed all 2,763 cases
+in 236.919 seconds. That observation exceeded the proposed 60-second
+target. The 20-observation series remains active, so it has no p95 yet.
