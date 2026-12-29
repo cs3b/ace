@@ -50,6 +50,9 @@ module Ace
           if global && @repository.packages.any? && !standalone_javascript?
             return inspect_or_run_suite
           end
+          if !global && !@options[:package_dir] && @options[:module] && @repository.javascript.packages.any?
+            return run_named_module
+          end
 
           @options[:package_dir] ||= @repository.root if global
           @options[:package_dir] ||= @repository.root if @repository.javascript.find(@repository.root)
@@ -329,6 +332,30 @@ module Ace
 
         def standalone_javascript?
           !@repository.suite_config && @repository.packages.one? && @repository.javascript.find(@repository.root)
+        end
+
+        def run_named_module
+          name = @options.fetch(:module).to_sym
+          target = @options.fetch(:target)
+          packages = @repository.javascript.packages.select do |entry|
+            policy = entry["policy"] || {}
+            policy.fetch(:modules, {}).key?(name) && policy.fetch(:targets, {}).key?(target.to_sym)
+          end
+          raise Error, "Unknown JavaScript module #{name} in target #{target.inspect}" if packages.empty?
+
+          entries = packages.map { |package| describe(@options.merge(package_dir: package.fetch("path")), package) }
+          return write_plan(entries, []) if @options[:plan] || @options[:list]
+          if packages.one?
+            @options[:package_dir] = packages.first.fetch("path")
+            return run_javascript
+          end
+
+          packages.each do |package|
+            scope = javascript_scope(package, @options.merge(package_dir: package.fetch("path")))
+            scope.select!
+            scope.verify_local_installation!
+          end
+          run_suite(@repository.suite_config&.fetch("test_suite") || {}, packages, target)
         end
 
         def run_suite(suite, packages, target, lineage: nil)

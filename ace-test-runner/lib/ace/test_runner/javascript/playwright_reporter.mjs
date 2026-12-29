@@ -9,7 +9,7 @@ function description(test) {
     if (parent._parallelMode === "serial") serial = true;
   }
   return {
-    engine_id: test.id, project: project.name, browser: project.use.browserName ?? "chromium",
+    engine_id: test.id, project: project.name, browser: project.use.browserName ?? project.use.defaultBrowserType ?? "chromium",
     file: test.location.file, line: test.location.line, column: test.location.column,
     suite_path: path, name: test.title, variant: test.repeatEachIndex ?? 0,
     expected: test.expectedStatus, retries: test.retries, serial,

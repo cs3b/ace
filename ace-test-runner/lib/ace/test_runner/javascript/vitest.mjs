@@ -37,6 +37,8 @@ function projectKey(project, file) {
   return JSON.stringify([project, file]);
 }
 
+const identities = (items) => items.map((item) => JSON.stringify([item.engine_id, caseIdentity(item), item.occurrence])).sort();
+
 function casesIn(module, group) {
   const occurrences = new Map();
   const cases = Array.from(module.children.allTests(), (test) => {
@@ -113,6 +115,8 @@ function readNative(result, group) {
 }
 
 async function prepare(createVitest, group) {
+  const workers = group.lines || group.native_cases ? 1 : (group.workers ?? 1);
+  const workerOptions = workers === 1 ? { fileParallelism: false } : {};
   const context = await createVitest("test", {
     root: request.root,
     config: group.config ?? undefined,
@@ -121,9 +125,9 @@ async function prepare(createVitest, group) {
     watch: false,
     ui: false,
     api: false,
-    maxWorkers: 1,
+    maxWorkers: workers,
     maxConcurrency: 1,
-    fileParallelism: false,
+    ...workerOptions,
     allowOnly: false,
     update: false,
     includeTaskLocation: true,
@@ -189,24 +193,36 @@ try {
   }
   // Collect only admitted Vitest modules. No test body starts before all
   // runtime owners and required native cases in this package are validated.
-  for (const item of prepared) {
+  for (const [index, item] of prepared.entries()) {
     active = item.group;
+    if (request.collected_inventory) {
+      const observed = request.collected_inventory[index];
+      if (!Array.isArray(observed) || !observed.length || active.lines || active.native_cases || request.preflight) {
+        throw new Error("Cannot use the project fixture's separate Vitest collection");
+      }
+      item.selection = { specs: item.specs };
+      item.inventory = observed;
+      continue;
+    }
     item.cases = readNative(await item.context.collectTests(item.specs), active);
     if (active.expected_cases != null && item.cases.length !== active.expected_cases) {
       throw new Error(`Expected ${active.expected_cases} Vitest cases, collected ${item.cases.length}`);
     }
     item.selection = selectExact(item.specs, item.cases, active);
+    item.inventory = identities(item.cases);
   }
-  result.selected_count = prepared.reduce((count, item) => count + item.selection.selected.length, 0);
-  for (const [index, { context, group, cases, selection }] of (request.preflight ? [] : prepared).entries()) {
+  if (request.preflight) {
+    result.selected_count = prepared.reduce((count, item) => count + item.selection.selected.length, 0);
+    result.collected_inventory = prepared.map((item) => item.inventory);
+  }
+  for (const [index, { context, group, inventory, selection }] of (request.preflight ? [] : prepared).entries()) {
     active = group;
     phase = "execution";
     const observed = readNative(await context.runTestSpecifications(selection.specs), group);
-    const identities = (items) => items.map((item) => JSON.stringify([item.engine_id, caseIdentity(item), item.occurrence])).sort();
-    if (JSON.stringify(identities(observed)) !== JSON.stringify(identities(cases))) {
+    if (JSON.stringify(identities(observed)) !== JSON.stringify(inventory)) {
       throw new Error("Vitest cases changed between collection and execution");
     }
-    const selectedIds = new Set(selection.selected.map((test) => test.engine_id));
+    const selectedIds = new Set((selection.selected ?? observed).map((test) => test.engine_id));
     const completed = observed.filter((test) => selectedIds.has(test.engine_id));
     const filtered = observed.filter((test) => !selectedIds.has(test.engine_id));
     if (filtered.some((test) => !["skipped", "todo"].includes(test.status) || test.duration != null)) {

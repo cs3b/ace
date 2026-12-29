@@ -27,8 +27,8 @@ module Ace
 
         def initialize(directory = Dir.pwd, config_path: nil)
           @root = self.class.find_root(directory)
-          @suite_config = load_suite
           @javascript = JavaScriptInventory.new(root, config_path: config_path)
+          @suite_config = load_suite
           @packages = (suite_config&.dig("test_suite", "packages") || []).dup
           javascript.packages.each do |entry|
             conflict = @packages.find { |package| package["name"] == entry["name"] || package["path"] == entry["path"] }
@@ -74,7 +74,7 @@ module Ace
           config = YAML.safe_load_file(source, aliases: true)
           suite = config["test_suite"] if config.is_a?(Hash)
           packages = suite["packages"] if suite.is_a?(Hash)
-          unless packages.is_a?(Array) && packages.any?
+          unless packages.is_a?(Array) && (packages.any? || javascript.packages.any?)
             raise Error, "No package inventory in #{source}"
           end
           packages.each { |entry| validate_entry!(entry) }

@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.c
 title: Adopt local checks in Nervus
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:37"
 estimate: TBD
@@ -50,3 +50,28 @@ From the Nervus root use `mise exec -- bundle exec ace-test`. Add `fast --module
 Read Nervus `guide://nervus/technical-architecture`, `docs/ops/development.md`, `scripts/delivery-preparation.mjs` and `scripts/feedback-scope.mjs`. Protected execution belongs to `8zs.t.f1x.e`.
 
 [Usage scenarios](ux/usage.md)
+
+## Installed candidate evidence
+
+The Nervus worktree started from `1dbd6dd5d4d58ca55bd45b80eb0f628bd0bd3fe2`.
+Bundler locked the package built from this slice at `0.29.0.pre.f1x2`.
+Its SHA-256 is `5b7b9e709280bbb7eeb1c2d4faea397fe495a80d55b521dacc6692e290413cae`.
+The candidate was installed in a separate gem directory without changing the
+shared Ruby installation. Node reported 22.22.3.
+
+- Goals Fast worked before CLI dependencies were installed. It selected 11
+  files and 178 cases (16 Goals, 162 shared contracts). The native feedback
+  reports matched the full title/filename multiset, including three duplicate
+  title occurrences. The previous command actually executed and its
+  verification reports remained alongside the ACE reports.
+- Missing CLI dependencies refused the CLI target with exit 2. After
+  installation, the three CLI `.test.mjs` files produced nine passing cases
+  in the local Vitest runner. An unknown Fast module refused with exit 2.
+- Goals Feat passed 227 cases using independent collection and execution
+  Postgres clones. The fixture summary recorded removal of the template and
+  both clones. The first isolated macOS attempt discovered the missing Docker
+  Compose plugin in the fixture HOME, and the launcher now finds the
+  installed standalone launcher when the Docker CLI plugin is unavailable.
+- A controlled fail in one Goals test produced one F01 out of two cases.
+  After restoring the test, issue replay executed only the failure and listed
+  the sibling as filtered in the programmatic report.

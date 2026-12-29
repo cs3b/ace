@@ -145,6 +145,22 @@ module Ace
           end
         end
 
+        def launcher
+          relative = @policy[:launcher]
+          return unless relative
+
+          unless relative.is_a?(String) && !Pathname.new(relative).absolute?
+            raise Error, "JavaScript launcher must be repository-relative for #{entry.fetch('name')}"
+          end
+          path = File.realpath(File.expand_path(relative, @repository.root))
+          unless path.start_with?(@repository.root + File::SEPARATOR) && File.file?(path)
+            raise Error, "JavaScript launcher must stay inside the repository: #{relative}"
+          end
+          path
+        rescue SystemCallError
+          raise Error, "JavaScript launcher is unavailable: #{relative}"
+        end
+
         private
 
         def targets
@@ -182,9 +198,13 @@ module Ace
               !group[:project].match?(/[?*\[\]{}]/) && group[:environment].is_a?(String) && !group[:environment].empty?
             raise Error, "JavaScript target #{target.inspect} requires a declared Vitest engine, exact project and environment"
           end
-          group.merge(test_policy(group), config: group[:config] && owned_file(group[:config]),
+          workers = group.fetch(:workers, 1)
+          unless workers.is_a?(Integer) && workers.between?(1, 8)
+            raise Error, "Vitest workers must be an integer between 1 and 8"
+          end
+          group.merge(test_policy(group), workers: workers, config: group[:config] && owned_file(group[:config]),
             files: expand_patterns(group[:files])).slice(:engine, :project, :environment, :files, :config,
-              :expected_cases, :allowed_skips, :case_selection)
+              :expected_cases, :allowed_skips, :case_selection, :workers)
         end
 
         def resolve_node(group)

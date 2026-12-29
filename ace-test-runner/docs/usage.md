@@ -236,6 +236,8 @@ javascript:
 
 The named Vitest projects must each admit the files assigned to them. Use `project: ""` for an unnamed standalone Vitest project. The project configuration must match the declared environment. A group may include `expected_cases` when it has a maintained native case count. `allowed_skips` can list native case IDs for that group and environment. At least one selected case must execute.
 
+Vitest groups use one worker by default. A group can set `workers` to an integer from 1 to 8. Projects that disable file parallelism remain serial, and exact case replays use one worker.
+
 An integration-only package can declare `fast: false`, a `fast_skip_reason`,
 and its `fast_skip_target`. Its broader target must still be requested explicitly.
 

@@ -48,7 +48,8 @@ module Ace
           scratch = File.join(@fixture.root, "#{phase}-#{index}")
           Dir.mkdir(scratch, 0o700)
           request = {root: @scope.root, repository: @repository.root, package: @scope.entry.fetch("name"),
-                     scratch: scratch, groups: groups, fail_fast: @fail_fast, preflight: preflight, artifacts: artifacts}
+                     target: @scope.target, scratch: scratch, groups: groups, fail_fast: @fail_fast,
+                     preflight: preflight, artifacts: artifacts}
           request_path = File.join(scratch, "request.json")
           completion_path = File.join(scratch, "result.json")
           File.write(request_path, JSON.generate(request), mode: "wx", perm: 0o600)
@@ -56,6 +57,9 @@ module Ace
           stdout = File.join(scratch, "stdout")
           stderr = File.join(scratch, "stderr")
           status = launch(script, request_path, completion_path, stdout, stderr)
+          if status.exitstatus == 130 || status.termsig == Signal.list.fetch("INT")
+            return incomplete("JavaScript execution interrupted", stdout, stderr, kind: "interrupted", exit_code: 130)
+          end
           observation = JSON.parse(File.read(completion_path), symbolize_names: true)
           unless valid?(observation, status, groups, preflight: preflight)
             raise Error, "Mismatched JavaScript engine completion evidence"
@@ -84,7 +88,9 @@ module Ace
           # A suite owns its worker's process group. Keep Node under that
           # group's cleanup, and own a group when the command runs directly.
           @own_group = !ENV.key?(ExecutionEvidence::CHANNEL)
-          @pid = Process.spawn(@fixture.env, "node", script, request, completion,
+          launcher = @scope.launcher
+          command = [launcher, script, request, completion].compact
+          @pid = Process.spawn(@fixture.env, "node", *command,
             chdir: @scope.root, in: File::NULL, out: stdout, err: stderr,
             unsetenv_others: true, pgroup: @own_group)
           status = Timeout.timeout(@timeout) { Process.wait2(@pid).last }
@@ -95,7 +101,7 @@ module Ace
         def terminate
           target = @own_group ? -@pid : @pid
           Process.kill("TERM", target)
-          Timeout.timeout(1) { Process.wait(@pid) }
+          Timeout.timeout(@scope.launcher ? 30 : 1) { Process.wait(@pid) }
         rescue Timeout::Error
           Process.kill("KILL", target)
           Process.wait(@pid)
