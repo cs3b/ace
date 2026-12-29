@@ -143,3 +143,9 @@ selection acquired no project verification queue slot. Fingerprinting
 inputs before and after the run took 4,330 ms combined out of 5,006 ms.
 The compact formatter emitted 205 bytes. This run is separate from
 the 20-observation warm timing series.
+
+A separate warm trace attributed 1.151 of the 2.592 seconds spent in
+both fingerprints to the two installation tree scans. The 1,604
+source file digests took 0.137 seconds. Trial scans preserved the same
+digest. Warm timings overlapped across the existing glob, a simpler
+path filter and a traversal that prunes cache directories.

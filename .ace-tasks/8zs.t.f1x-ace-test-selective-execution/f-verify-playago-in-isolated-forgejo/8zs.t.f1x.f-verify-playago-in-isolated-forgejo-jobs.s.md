@@ -103,3 +103,9 @@ the four phases, including the three approved editor labels. The
 standalone frontend configuration and a prior real PostgreSQL receipt
 matched the collected identities. The complete Linux collection and
 operator dispatch remain pending.
+
+A controlled native editor run on `9d929dd7` matched all 21 cases
+against independently collected registrations. Twenty passed and the
+planted `experience/media` failure exported its file, suite, parameter
+and duration. The pilot formatter emitted a local file command and kept
+the planted diagnostic sentinel in the private report.

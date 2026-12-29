@@ -100,3 +100,25 @@ Installed Full plan `298abca7` recorded the browser matrix, conditional
 CLI check and supplemental checks as controller obligations. A local
 `CI=1` execution request on the same pin refused with exit 2 before
 creating a run.
+
+## Joint pilot ownership
+
+The [Nervus Forgejo workstream](codex://threads/01a28bce-17fd-7831-8c5e-9aff0c75a25c)
+owns the Linux runner, PostgreSQL fixture, independent native inventory
+and native feedback optimizations. This task owns installed ACE and the
+`io.feedback` adapter. Both workstreams agreed to preserve the existing
+feedback invocation, group keys and checkpoint protocol through the
+native collection optimization.
+
+The Forgejo workstream confirmed an available runner with one job slot
+and archived job #5 under Nervus's
+`.ace-wt/.ace-local/evidence/forgejo-09-job5/`. The five evidence files
+matched the recorded SHA-256 sums. Job #5 supplies the earlier native
+timing and exact 50-case comparison on `1dbd6dd5`.
+
+The local preflight packet records the candidate tree, frozen lock and
+archive digests, the two controller channels, independent obligations and
+required timing and process observations. The workstreams will use one
+shared pilot after approval of the synchronized published revision
+containing the adapter. The current published source remains
+`1dbd6dd5`; the local implementation is `03fe7d52`.
