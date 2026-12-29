@@ -179,3 +179,28 @@ next step. The plan digest is
 Commit `a09bf1ea` changes the two user guides to point to
 `--affected --plan`. The inventory and parity evidence belong to
 `0b965490`.
+
+## PostgreSQL fixture timezone
+
+On the owned adoption checkout, `mise run verify:app` queue job 772
+passed 362 of 363 SQL cases. The native MCP grants test saw an expiry
+3,601 seconds below the 90-day limit when the private PostgreSQL server
+inherited `Atlantic/Canary` and the interval crossed daylight saving.
+The case and its implementation were identical to the published base.
+The scoped native supervisor passed all eight cases in the file with
+`TZ=UTC`.
+
+The adoption commit `4d57d4d4` and the corresponding pilot commit
+`63cabd1f` pin UTC in the private fixture, matching the protected audit
+environment. The same file passed all eight cases again with a regional
+timezone in the caller. PostgreSQL reported UTC, the native case
+inventory matched and the temporary fixture was removed. The test
+conditions and production code stayed the same.
+
+The PostgreSQL stage of the repeated application gate, queue job 773 at
+`4d57d4d4`, passed all 363 cases in 70 files. The phase finished in
+528.26 seconds.
+The gate then stopped because the older local dependency installation was
+missing Web's locked Vite React plugin. A clean `npm ci` restored the
+lockfile's dependency set, and `npm run typecheck:live` passed. The full
+branch gate remains required.
