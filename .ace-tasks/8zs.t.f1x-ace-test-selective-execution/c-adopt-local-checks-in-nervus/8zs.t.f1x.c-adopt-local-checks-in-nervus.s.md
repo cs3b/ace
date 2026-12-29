@@ -87,3 +87,9 @@ shared Ruby installation. Node reported 22.22.3.
 - A controlled rename returned both old and new paths in the affected plan.
   The plan kept browser obligations deferred. A missing database prerequisite
   for explicit Goals Feat exited 2 before test execution.
+
+The final consumer pin is `0.29.0.pre.f1x10` in commit `03fe7d52`.
+On that pin Goals Feat passed 227 cases again. Goals E2E passed all four
+Chromium cases with the installed browser cache supplied through the
+documented `PLAYWRIGHT_BROWSERS_PATH` fixture setting. Without the browser
+cache path the isolated launch refused with exit 2.
