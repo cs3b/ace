@@ -59,7 +59,9 @@ module Ace
             skipped: result.skipped, assertions: result.assertions, duration: result.duration,
             success: result.success?, exit_code: result.exit_code, error: result.execution_error,
             pending_files: result.pending_files, lineage: lineage,
-            cases_digest: Digest::SHA256.hexdigest(JSON.generate(result.cases))
+            cases_digest: Digest::SHA256.hexdigest(JSON.generate(result.cases)),
+            operations: result.operations.size, operation_failures: result.operation_failures,
+            operations_digest: Digest::SHA256.hexdigest(JSON.generate(result.operations))
           }
           if report_dir && File.file?(File.join(report_dir, "issues.json"))
             data[:issues_digest] = Digest::SHA256.file(File.join(report_dir, "issues.json")).hexdigest
@@ -81,6 +83,7 @@ module Ace
             data["package"] == package && data["package_path"] == package_path && data["pid"] == pid &&
             data["selected_files"].is_a?(Array) && data["selected_files"].all? { |file| file.is_a?(String) } &&
             COUNTS.all? { |key| data[key].is_a?(Integer) && data[key] >= 0 } &&
+            valid_operation_counts?(data) &&
             [true, false].include?(data["success"]) && data["duration"].is_a?(Numeric) &&
             data["duration"].finite? && data["duration"] >= 0 &&
             data["total"] == data.values_at("passed", "failed", "errors", "skipped").sum &&
@@ -102,9 +105,25 @@ module Ace
         private
 
         def valid_test_verdict?(data)
-          return false if data["selected_files"].empty? || data["total"] <= data["skipped"]
+          return false if data["selected_files"].empty? || data["total"] <= data["skipped"] && data.fetch("operations", 0).zero?
 
-          (data["exit_code"] == 1) == (data["failed"] + data["errors"] > 0)
+          (data["exit_code"] == 1) == (data["failed"] + data["errors"] + data.fetch("operation_failures", 0) > 0)
+        end
+
+        def valid_operation_counts?(data)
+          size = data.fetch("operations", 0)
+          failed = data.fetch("operation_failures", 0)
+          size.is_a?(Integer) && failed.is_a?(Integer) && failed.between?(0, size)
+        end
+
+        def valid_operations?(data, summary, report)
+          records = report.dig("result", "operations")
+          return records.nil? unless data.key?("operations_digest")
+
+          records.is_a?(Array) && records.size == data["operations"] &&
+            records.count { |item| item["status"] == "failed" } == data["operation_failures"] &&
+            Digest::SHA256.hexdigest(JSON.generate(records)) == data["operations_digest"] &&
+            summary["operations"] == data["operations"] && summary["operation_failures"] == data["operation_failures"]
         end
 
         def validate_report!(data)
@@ -119,6 +138,7 @@ module Ace
             report["report_path"] == directory && report["files_tested"] == data["selected_files"] &&
             report.dig("result", "total_tests") == data["total"] &&
             Digest::SHA256.hexdigest(JSON.generate(report.dig("result", "cases"))) == data["cases_digest"] &&
+            valid_operations?(data, summary, report) &&
             summary["issues_digest"] == data["issues_digest"] &&
             COUNTS.all? { |key| summary[key] == data[key] } && summary["success"] == data["success"] &&
             summary["duration"] == data["duration"] && summary["exit_code"] == data["exit_code"] &&

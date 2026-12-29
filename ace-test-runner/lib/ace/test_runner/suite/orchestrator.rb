@@ -202,6 +202,7 @@ module Ace
           label = {0 => "PASS", 1 => "FAIL", 2 => "INCOMPLETE", 130 => "INTERRUPTED"}.fetch(code, "ERROR")
           counts = "#{summary[:total_passed]}/#{summary[:total_tests]} passed, #{summary[:total_failed]} failed, #{summary[:total_skipped]} skipped"
           duration = format("%.2fs", summary[:duration])
+          counts += ", #{summary[:operations]} operations (#{summary[:operation_failures]} failed)" if summary[:operations].positive?
           header = "#{label} #{summary[:target]} #{counts} #{duration} run #{summary[:execution_id]}"
           header += " fresh #{summary[:fresh_tests]} reused #{summary[:reused_tests]}"
           header += " workers #{summary[:peak_workers]}/#{summary[:worker_limit]}"

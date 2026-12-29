@@ -21,6 +21,8 @@ module Ace
             total_passed: results.sum { |r| r[:passed] || 0 },
             total_failed: results.sum { |r| (r[:failed] || 0) + (r[:errors] || 0) },
             total_skipped: results.sum { |r| r[:skipped] || 0 },
+            operations: results.sum { |result| result.fetch(:operations, 0) },
+            operation_failures: results.sum { |result| result.fetch(:operation_failures, 0) },
             total_assertions: results.sum { |result| result[:assertions] || 0 },
             assertions_failed: 0,
             total_duration: results.map { |r| r[:duration] || 0 }.max,
@@ -86,6 +88,8 @@ module Ace
             failed: failures,
             errors: errors,
             skipped: skipped,
+            operations: results.fetch(:operations, 0),
+            operation_failures: results.fetch(:operation_failures, 0),
             duration: results[:duration] || status[:elapsed] || 0,
             assertions: results[:assertions] || 0
           }

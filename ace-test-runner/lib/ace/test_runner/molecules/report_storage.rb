@@ -95,6 +95,8 @@ module Ace
             errors: result.errors,
             skipped: result.skipped,
             total: result.total_tests,
+            operations: result.operations.size,
+            operation_failures: result.operation_failures,
             pass_rate: result.pass_rate,
             duration: result.duration,
             success: result.success?,

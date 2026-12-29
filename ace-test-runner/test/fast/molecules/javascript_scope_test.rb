@@ -56,6 +56,22 @@ class JavaScriptScopeTest < Minitest::Test
     end
   end
 
+  def test_a_file_cannot_have_both_vitest_and_node_owners
+    with_workspace do |root|
+      config = File.join(root, ".ace/test-runner/config.yml")
+      data = YAML.safe_load_file(config, aliases: true)
+      targets = data.fetch("javascript").fetch("packages").fetch("@demo/editor").fetch("targets")
+      targets.fetch("fast") << {"engine" => "node", "files" => ["tests/unit.test.ts"]}
+      File.write(config, YAML.dump(data))
+
+      repository = Ace::TestRunner::Molecules::RepositoryScope.new(root)
+      package = repository.javascript.find(repository.resolver.resolve("@demo/editor"))
+      scope = Ace::TestRunner::Molecules::JavaScriptScope.new(repository, package, {})
+      assert_match(/Conflicting JavaScript engines for.*unit\.test\.ts/,
+        assert_raises(Ace::TestRunner::Error) { scope.select! }.message)
+    end
+  end
+
   private
 
   def with_workspace

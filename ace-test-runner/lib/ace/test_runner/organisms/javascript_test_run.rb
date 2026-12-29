@@ -48,7 +48,7 @@ module Ace
             issues = Molecules::FailureCards.new(folder, evidence, target: @scope.target, environment: policy).save(result)
             report = Models::TestReport.new(result: result, configuration: context, files_tested: files, metadata: {
               repository: @repository.root, package: @scope.entry.fetch("name"), package_path: @scope.root,
-              target: @scope.target, engine: "vitest", runtime: outcome.fetch(:runtime),
+              target: @scope.target, engine: "javascript", runtime: outcome.fetch(:runtime),
               groups: groups, completed_groups: outcome.fetch(:groups), lineage: evidence.lineage,
               filtered_cases: outcome.fetch(:filtered_cases, [])
             })
@@ -69,7 +69,7 @@ module Ace
           return if outcome[:exit_code].zero?
 
           diagnostic = outcome[:refusal] || outcome.fetch(:incomplete).first&.values_at(:reason, :diagnostic)&.compact&.join(". ")
-          raise Error, "Cannot repeat Vitest cases in #{@scope.entry.fetch('name')}. #{diagnostic}"
+          raise Error, "Cannot repeat native cases in #{@scope.entry.fetch('name')}. #{diagnostic}"
         end
 
         private
@@ -105,8 +105,12 @@ module Ace
 
         def save_logs(outcome, folder)
           {stdout: "raw_output.txt", stderr: "raw_stderr.txt"}.each do |stream, file|
-            source = outcome[stream]
-            FileUtils.copy_file(source, File.join(folder, file)) if source && File.file?(source)
+            sources = Array(outcome[stream]).select { |source| File.file?(source) }
+            next if sources.empty?
+
+            File.open(File.join(folder, file), "wb") do |destination|
+              sources.each { |source| IO.copy_stream(source, destination) }
+            end
           end
         end
 
@@ -131,7 +135,7 @@ module Ace
           Models::TestResult.new(passed: counts.fetch("passed", 0), failed: counts.fetch("failed", 0),
             skipped: counts.fetch("skipped", 0) + counts.fetch("todo", 0),
             execution_success: [0, 1].include?(outcome.fetch(:exit_code)), interrupted: outcome.fetch(:exit_code) == 130,
-            cases: cases, failures_detail: failures, incomplete_groups: incomplete,
+            cases: cases, operations: outcome.fetch(:operations, []), failures_detail: failures, incomplete_groups: incomplete,
             pending_files: (incomplete.flat_map { |group| group.fetch(:files) } + outcome.fetch(:pending_files, [])).uniq,
             stderr: incomplete.first&.fetch(:reason), start_time: started, end_time: finished, duration: finished - started)
         end

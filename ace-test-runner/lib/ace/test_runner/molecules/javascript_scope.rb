@@ -55,11 +55,14 @@ module Ace
           files = selected.map { |selector| selector.fetch(:file) }.uniq
           native = @options[:native_cases]
           by_module = module_files
-          all_groups = declarations.map { |declaration| resolve_vitest(declaration) }
+          all_groups = declarations.map { |declaration| resolve_group(declaration) }
           claims = all_groups.flat_map do |group|
             group.fetch(:files).map { |file| group.values_at(:engine, :project) + [file] }
           end
           raise Error, "Conflicting test ownership in #{entry.fetch('name')} / #{target}" unless claims.uniq == claims
+          owners = claims.group_by(&:last)
+          conflict = owners.find { |_file, entries| entries.map(&:first).uniq.length > 1 }
+          raise Error, "Conflicting JavaScript engines for #{conflict.first}" if conflict
 
           @groups = all_groups.filter_map do |group|
             original = group.fetch(:files)
@@ -67,7 +70,7 @@ module Ace
             admitted &= files if files.any?
             if native
               cases = native.select do |item|
-                item.values_at("project", "environment") == group.values_at(:project, :environment) &&
+                item.values_at("engine", "project", "environment") == group.values_at(:engine, :project, :environment) &&
                   admitted.include?(item["file"])
               end
               admitted &= cases.map { |item| item.fetch("file") }
@@ -77,7 +80,7 @@ module Ace
             lines = selected.select { |selector| selector[:line] && admitted.include?(selector.fetch(:file)) }
             if (lines.any? || cases&.any?) && !group[:case_selection]
               sample = admitted.first
-              raise Error, "Vitest selection is indivisible in #{group.fetch(:project).inspect}. Run ace-test --package #{entry.fetch('name')} #{target} #{sample} explicitly."
+              raise Error, "Selection is indivisible in #{group.fetch(:project).inspect}. Run ace-test --package #{entry.fetch('name')} #{target} #{sample} explicitly."
             end
 
             count = group[:expected_cases] if original == admitted && lines.empty? && !cases
@@ -91,12 +94,12 @@ module Ace
             raise Error, "Test file is outside #{entry.fetch('name')} / #{target}: #{unknown.first}"
           end
           if native && native.tally != @groups.flat_map { |group| group.fetch(:native_cases, []) }.tally
-            raise Error, "A saved Vitest case no longer belongs to #{entry.fetch('name')} / #{target}"
+            raise Error, "A saved JavaScript case no longer belongs to #{entry.fetch('name')} / #{target}"
           end
           selected.select { |selector| selector[:line] }.each do |selector|
             matches = @groups.count { |group| group.fetch(:files).include?(selector.fetch(:file)) }
             if matches != 1
-              raise Error, "Vitest line selector belongs to #{matches} projects: #{selector.values_at(:file, :line).join(':')}. Use an exact run issue."
+              raise Error, "Line selector belongs to #{matches} projects: #{selector.values_at(:file, :line).join(':')}. Use an exact run issue."
             end
           end
           raise Error, "No test files in #{entry.fetch('name')} / #{target}" if @groups.empty?
@@ -105,13 +108,12 @@ module Ace
         end
 
         def verify_local_installation!
-          return unless groups.any? { |group| group.fetch(:engine) == "vitest" }
-
           node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).any? do |directory|
             path = File.join(directory, "node")
             File.file?(path) && File.executable?(path)
           end
           raise Error, "Missing Node runtime for #{entry.fetch('name')}. Select the project's pinned toolchain." unless node
+          return unless groups.any? { |group| group.fetch(:engine) == "vitest" }
 
           manifest = Pathname.new(root).ascend.take_while do |path|
             path.to_s == @repository.root || path.to_s.start_with?(@repository.root + File::SEPARATOR)
@@ -138,25 +140,58 @@ module Ace
           value
         end
 
+        def resolve_group(group)
+          case group.is_a?(Hash) && group[:engine]
+          when "vitest" then resolve_vitest(group)
+          when "node" then resolve_node(group)
+          when "script" then resolve_script(group)
+          else
+            raise Error, "Declare a supported JavaScript engine in #{entry.fetch('name')} / #{target}"
+          end
+        end
+
         def resolve_vitest(group)
           unless group.is_a?(Hash) && group[:engine] == "vitest" && group[:project].is_a?(String) &&
               !group[:project].match?(/[?*\[\]{}]/) && group[:environment].is_a?(String) && !group[:environment].empty?
             raise Error, "JavaScript target #{target.inspect} requires a declared Vitest engine, exact project and environment"
           end
+          group.merge(test_policy(group), config: group[:config] && owned_file(group[:config]),
+            files: expand_patterns(group[:files])).slice(:engine, :project, :environment, :files, :config,
+              :expected_cases, :allowed_skips, :case_selection)
+        end
+
+        def resolve_node(group)
+          project = group.fetch(:project, "node")
+          unless project.is_a?(String) && !project.empty?
+            raise Error, "Node test group requires a project name"
+          end
+          test_policy(group).merge(engine: "node", project: project, environment: "node",
+            files: expand_patterns(group[:files]))
+        end
+
+        def resolve_script(group)
+          operation = group[:operation]
+          args = group.fetch(:args, [])
+          unless operation.is_a?(String) && !operation.empty? && args.is_a?(Array) && args.all? { |arg| arg.is_a?(String) }
+            raise Error, "Script group requires an operation name and an argument list"
+          end
+          file = owned_file(group[:script])
+          {engine: "script", project: operation, environment: "node", files: [file], args: args}
+        end
+
+        def test_policy(group)
           count = group[:expected_cases]
           if count && !(count.is_a?(Integer) && count.positive?)
             raise Error, "expected_cases must be a positive integer in #{entry.fetch('name')} / #{target}"
           end
-          config = owned_file(group[:config]) if group[:config]
           case_selection = group.fetch(:case_selection, false)
-          raise Error, "Vitest case_selection must be boolean" unless [true, false].include?(case_selection)
+          raise Error, "case_selection must be boolean" unless [true, false].include?(case_selection)
 
           allowed = group.fetch(:allowed_skips, [])
           unless allowed.is_a?(Array) && allowed.all? { |item| item.is_a?(String) && !item.empty? }
-            raise Error, "allowed_skips must list native Vitest test IDs"
+            raise Error, "allowed_skips must list native test IDs"
           end
-          {engine: "vitest", config: config, project: group.fetch(:project), environment: group.fetch(:environment),
-           files: expand_patterns(group[:files]), expected_cases: count, allowed_skips: allowed, case_selection: case_selection}
+          {expected_cases: count, allowed_skips: allowed, case_selection: case_selection}
         end
 
         def selectors
@@ -165,7 +200,7 @@ module Ace
             selection.merge(file: owned_file(selection.fetch(:file), absolute: true))
           end.uniq
           if selected.any? { |selector| selector[:line] } && selected.any? { |selector| selector[:line].nil? }
-            raise Error, "Choose whole Vitest files or exact file:line selectors"
+            raise Error, "Choose whole files or exact file:line selectors"
           end
           selected
         end

@@ -72,14 +72,14 @@ module Ace
 
           target = @options[:target] || "fast"
           original_target = report.dig("configuration", "target") || "fast"
-          javascript = report.dig("metadata", "engine") == "vitest"
+          javascript = failed.any? { |item| item["engine"] }
           if (target != "fast" || javascript) && original_target != target
             raise Error, "Original run used #{original_target.inspect}. Repeat that target explicitly."
           end
           if javascript
-            validate_vitest_cases!(failed, cases, path, target)
+            validate_native_cases!(failed, cases, path, target)
             return {package_dir: path, target: target, files: failed.map { |item| item.fetch("file") }.uniq,
-                    native_cases: failed.map { |item| item.slice("project", "environment", "file", "suite_path", "name", "parameter_row") },
+                    native_cases: failed.map { |item| item.slice("engine", "project", "environment", "file", "suite_path", "name", "parameter_row") },
                     source_entry: entry_id, source_package_run: run.identity, original_target: original_target}
           end
           selectors = reconcile(failed, path)
@@ -90,23 +90,23 @@ module Ace
         end
 
         def same_case?(left, right)
-          if left["engine"] == "vitest"
+          if left["engine"]
             return right.is_a?(Hash) && %w[engine package project environment file engine_id].all? { |key| left[key] == right[key] }
           end
 
           right.is_a?(Hash) && %w[class_name name file line].all? { |key| left[key] == right[key] }
         end
 
-        def validate_vitest_cases!(failed, original, path, target)
-          key = %w[project environment file suite_path name parameter_row]
+        def validate_native_cases!(failed, original, path, target)
+          key = %w[engine project environment file suite_path name parameter_row]
           counts = original.map { |item| item.values_at(*key) }.tally
           failed.each do |item|
             file = item["file"]
-            unless item["engine"] == "vitest" && file.is_a?(String) && file.start_with?(path + File::SEPARATOR)
+            unless %w[vitest node].include?(item["engine"]) && file.is_a?(String) && file.start_with?(path + File::SEPARATOR)
               raise Error, "Invalid native case identity in saved run #{source.identity}"
             end
             unless item["independently_selectable"] && counts.fetch(item.values_at(*key)) == 1
-              raise Error, "Saved Vitest case has no unique independent identity. Run ace-test --package #{item['package']} #{target} #{file} explicitly."
+              raise Error, "Saved case has no unique independent identity. Run ace-test --package #{item['package']} #{target} #{file} explicitly."
             end
           end
         end

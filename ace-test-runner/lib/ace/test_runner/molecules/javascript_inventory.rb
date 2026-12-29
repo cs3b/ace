@@ -88,6 +88,10 @@ module Ace
 
         def add_candidate(path, manifest)
           engines = %w[dependencies devDependencies].flat_map { |kind| manifest.fetch(kind, {}).keys } & ENGINE_DEPENDENCIES
+          scripts = manifest.fetch("scripts", {})
+          if scripts.values.any? { |command| command.is_a?(String) && command.match?(/\Anode\s+--test(?:\s|\z)/) }
+            engines << "node"
+          end
           return if engines.empty?
 
           name = manifest["name"]

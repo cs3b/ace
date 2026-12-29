@@ -9,6 +9,7 @@ module Ace
       # Starts one local Node supervisor and keeps both streams on disk.
       class JavaScriptWorker
         COMPLETION_VERSION = 1
+        ADAPTERS = {"vitest" => "vitest", "node" => "node", "script" => "node"}.freeze
 
         def initialize(scope, repository, fixture, timeout:, fail_fast:)
           @scope = scope
@@ -19,17 +20,44 @@ module Ace
         end
 
         def run(preflight: false)
+          batches = @scope.groups.chunk_while { |left, right| adapter(left) == adapter(right) }.to_a
+          if !preflight && batches.size > 1 && @scope.groups.any? { |group| group[:native_cases] || group[:lines] }
+            outcome = run(preflight: true)
+            return outcome unless outcome.fetch(:exit_code).zero?
+          end
+          observations = []
+          batches.each_with_index do |groups, index|
+            outcome = observe(groups, preflight: preflight, index: index)
+            observations << outcome
+            if outcome[:refusal] || [2, 130].include?(outcome[:exit_code]) || (@fail_fast && outcome[:exit_code] == 1)
+              outcome[:pending_files] = Array(outcome[:pending_files]) + batches.drop(index + 1).flatten.flat_map { |group| group.fetch(:files) }
+              break
+            end
+          end
+          combine(observations)
+        end
+
+        private
+
+        def adapter(group)
+          ADAPTERS.fetch(group.fetch(:engine))
+        end
+
+        def observe(groups, preflight:, index:)
+          phase = preflight ? "prepare" : "execute"
+          scratch = File.join(@fixture.root, "#{phase}-#{index}")
+          Dir.mkdir(scratch, 0o700)
           request = {root: @scope.root, repository: @repository.root, package: @scope.entry.fetch("name"),
-                     scratch: @fixture.root, groups: @scope.groups, fail_fast: @fail_fast, preflight: preflight}
-          request_path = File.join(@fixture.root, "request.json")
-          completion_path = File.join(@fixture.root, "result.json")
+                     scratch: scratch, groups: groups, fail_fast: @fail_fast, preflight: preflight}
+          request_path = File.join(scratch, "request.json")
+          completion_path = File.join(scratch, "result.json")
           File.write(request_path, JSON.generate(request), mode: "wx", perm: 0o600)
-          script = File.expand_path("../javascript/vitest.mjs", __dir__)
-          stdout = File.join(@fixture.root, "stdout")
-          stderr = File.join(@fixture.root, "stderr")
+          script = File.expand_path("../javascript/#{adapter(groups.first)}.mjs", __dir__)
+          stdout = File.join(scratch, "stdout")
+          stderr = File.join(scratch, "stderr")
           status = launch(script, request_path, completion_path, stdout, stderr)
           observation = JSON.parse(File.read(completion_path), symbolize_names: true)
-          unless valid?(observation, status, preflight: preflight)
+          unless valid?(observation, status, groups, preflight: preflight)
             raise Error, "Mismatched JavaScript engine completion evidence"
           end
           observation.merge(stdout: stdout, stderr: stderr)
@@ -43,7 +71,14 @@ module Ace
           terminate if @pid
         end
 
-        private
+        def combine(observations)
+          keys = %i[cases filtered_cases groups incomplete pending_files operations stdout stderr]
+          keys.to_h { |key| [key, observations.flat_map { |item| Array(item[key]) }] }.merge(
+            exit_code: observations.map { |item| item.fetch(:exit_code) }.max,
+            refusal: observations.filter_map { |item| item[:refusal] }.first,
+            runtime: observations.reduce({}) { |runtime, item| runtime.merge(item.fetch(:runtime, {})) }
+          )
+        end
 
         def launch(script, request, completion, stdout, stderr)
           # A suite owns its worker's process group. Keep Node under that
@@ -70,24 +105,32 @@ module Ace
           @pid = nil
         end
 
-        def valid?(data, status, preflight:)
+        def valid?(data, status, groups, preflight:)
           data.is_a?(Hash) && data[:version] == COMPLETION_VERSION && data[:completed] == true &&
             [0, 1, 2].include?(data[:exit_code]) && status.exitstatus == data[:exit_code] &&
-            data[:cases].is_a?(Array) && data[:cases].all? { |test| valid_case?(test) } &&
+            data[:cases].is_a?(Array) && data[:cases].all? { |test| valid_case?(test, groups) } &&
             data[:groups].is_a?(Array) && data[:incomplete].is_a?(Array) &&
-            (data[:exit_code] == 2 || (preflight ? data[:selected_count].to_i.positive? : data[:cases].any?)) &&
+            valid_operations?(data.fetch(:operations, []), groups) &&
+            (data[:exit_code] == 2 || (preflight ? data[:selected_count].to_i.positive? : data[:cases].any? || data.fetch(:operations, []).any?)) &&
             (data[:exit_code] == 2) == data[:incomplete].any? &&
-            (data[:exit_code] == 2 || (data[:exit_code] == 1) == data[:cases].any? { |test| test[:status] == "failed" })
+            (data[:exit_code] == 2 || (data[:exit_code] == 1) == (data[:cases] + data.fetch(:operations, [])).any? { |trial| trial[:status] == "failed" })
         end
 
-        def valid_case?(test)
+        def valid_case?(test, groups)
           test.is_a?(Hash) && test[:package] == @scope.entry.fetch("name") &&
-            %w[passed failed skipped todo pending].include?(test[:status]) &&
+            %w[passed failed skipped todo pending cancelled].include?(test[:status]) &&
             test[:engine_id].is_a?(String) && test[:name].is_a?(String) &&
-            @scope.groups.any? do |group|
+            groups.any? do |group|
               test.values_at(:engine, :project, :environment) == group.values_at(:engine, :project, :environment) &&
                 group.fetch(:files).include?(test[:file])
             end
+        end
+
+        def valid_operations?(operations, groups)
+          operations.is_a?(Array) && operations.all? do |operation|
+            operation.is_a?(Hash) && %w[passed failed unavailable].include?(operation[:status]) &&
+              groups.any? { |group| group[:engine] == "script" && group[:project] == operation[:name] && group[:files] == [operation[:file]] }
+          end
         end
 
         def incomplete(reason, stdout, stderr, diagnostic: nil, kind: "incomplete", exit_code: 2)

@@ -21,7 +21,7 @@ module Ace
         end
 
         def save(result)
-          entries = case_entries(result) + incomplete_entries(result)
+          entries = case_entries(result) + operation_entries(result) + incomplete_entries(result)
           return [] if entries.empty?
 
           FileUtils.mkdir_p(File.join(@directory, "issues"))
@@ -89,6 +89,17 @@ module Ace
           end
         end
 
+        def operation_entries(result)
+          result.operations.filter_map do |operation|
+            next unless operation.fetch(:status) == "failed"
+
+            path = operation.fetch(:file)
+            {kind: "operation", title: tidy("Operation #{operation.fetch(:name)} failed"),
+             diagnostic: "Process exited #{operation.fetch(:exit)}", cases: [], files: [path], blocked_count: 0,
+             reproduction: ["ace-test", "--package", @evidence.package, @target, path]}
+          end
+        end
+
         def reproduction(identity)
           return unless identity[:file] && identity[:line].to_i.positive?
 
@@ -109,7 +120,7 @@ module Ace
           unless entry.fetch(:diagnostic).empty?
             lines.concat(["", markdown_text(entry.fetch(:diagnostic))])
           end
-          if entry.fetch(:kind) != "case"
+          if entry.fetch(:kind) != "case" && entry.fetch(:kind) != "operation"
             lines.concat(["", "Known blocked cases: #{entry.fetch(:blocked_count)}. Dynamic cases may require scoped collection."])
           end
           if entry[:files]&.any?

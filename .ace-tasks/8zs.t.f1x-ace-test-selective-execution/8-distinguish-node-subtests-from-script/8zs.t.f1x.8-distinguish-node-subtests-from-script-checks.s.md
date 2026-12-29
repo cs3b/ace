@@ -1,7 +1,7 @@
 ---
 id: 8zs.t.f1x.8
 title: Distinguish Node subtests from script checks
-status: pending
+status: in-progress
 priority: medium
 created_at: "2026-12-29 10:02:34"
 estimate: TBD
@@ -31,10 +31,10 @@ A project may also expose an ordinary JavaScript verification script as a named 
 
 ## Success criteria
 
-- [ ] A fixture containing Vitest and Node files with identical extensions routes each once to its owner. Conflicting declarations stop before either suite starts.
-- [ ] Two suites contain a child called “save”. Where the engine supports independent nested selection, a qualified rerun reaches only the failed child. Otherwise refuse with exit 2 before any test body starts and suggest the smallest safe explicit scope. Preserve parent context, skip, todo, cancellation and hook outcomes.
-- [ ] A dynamic or duplicated name that cannot be targeted independently triggers refusal without widening execution. A child process lost before completion has no passing proof.
-- [ ] A declared script can pass as one operation. Report its actual failed check separately from a missing executable or infrastructure error. No arbitrary script names or commands from prior reports are executed.
+- [x] A fixture containing Vitest and Node files with identical extensions routes each once to its owner. Conflicting declarations stop before either suite starts.
+- [x] Two suites contain a child called “save”. Where the engine supports independent nested selection, a qualified rerun reaches only the failed child. Otherwise refuse with exit 2 before any test body starts and suggest the smallest safe explicit scope. Preserve parent context, skip, todo, cancellation and hook outcomes.
+- [x] A dynamic or duplicated name that cannot be targeted independently triggers refusal without widening execution. A child process lost before completion has no passing proof.
+- [x] A declared script can pass as one operation. Report its actual failed check separately from a missing executable or infrastructure error. No arbitrary script names or commands from prior reports are executed.
 
 ## Vertical slice and resolved questions
 
@@ -45,6 +45,14 @@ Medium subtask. Builds on `8zs.t.f1x.6`. Script-only checks require explicit sco
 - Unit · Check owner conflicts, nested failures and ambiguous names.
 - Real CLI · On Node 22 and 24, exercise `mise exec -- bundle exec ace-test fast scripts/routes.test.mjs` in an isolated fixture. Verify exact execution markers and issue detail.
 - Failure · Exercise both supported and unavailable nested selection. Repeat with misleading output and a terminated child. Neither can manufacture a pass.
+
+## Verification recorded
+
+- Node 22.22.3 and 24.18.0 each reported one independent failure for the private suite's save case. Exact replay after repair ran only that case. Dynamic registration refused before a body ran. The verified exact selector uses local TypeScript to check literal declarations. Other cases remain available at file scope.
+- Vitest and Node each ran one .test.mjs file in a mixed Fast request. Assigning the Vitest file to both engines refused before either emitted a body marker.
+- A Node skip and todo were recorded separately. A failed shared hook and a signal-terminated Node test worker both returned 2 without a passing result.
+- An opaque script that printed a fabricated test count recorded zero test cases and one operation. The passed, failed and signal-terminated operation paths returned 0, 1 and 2. A fixture PATH without Node returned 2 before script launch.
+- Package Fast passed 215 cases, including the dual-owner regression.
 
 ## Scope and references
 

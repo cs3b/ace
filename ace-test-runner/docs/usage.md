@@ -248,6 +248,42 @@ mise exec -- bundle exec ace-test @demo/editor frontend src/ui/editor/toolbar.te
 
 Take `RUN` and the issue ID from the saved report. Repeat the original target explicitly when it was outside Fast. A line must identify a single current declaration. Use the issue ID for a uniquely named parameter row. If any requested case has disappeared, become ambiguous, or depends on a failed shared setup, ACE refuses the whole diagnostic and gives an explicit scope to inspect. Reports record the freshly executed cases separately from siblings excluded by the native filter.
 
+### Node tests and script operations
+
+The same package can declare several engines. ACE assigns files through the configured groups. A `.test.mjs` suffix is valid for both Vitest and Node.
+
+```yaml
+javascript:
+  packages:
+    "@demo/editor":
+      root: packages/editor
+      targets:
+        fast:
+          - engine: node
+            project: routes
+            files: [scripts/routes.test.mjs]
+            case_selection: true
+          - engine: vitest
+            project: unit
+            environment: node
+            files: [test/editor.test.mjs]
+        assets:
+          - engine: script
+            operation: assets
+            script: scripts/check-assets.mjs
+            args: [--check]
+```
+
+```sh
+mise exec -- bundle exec ace-test @demo/editor fast scripts/routes.test.mjs
+mise exec -- bundle exec ace-test --failed "$RUN" --issue F01
+mise exec -- bundle exec ace-test @demo/editor assets
+```
+
+Node results preserve nested suite names, skips, todos and cancellations. Parent outcomes are available in the private report beside the individual cases. Exact selection on Node 22 and 24 requires `case_selection: true`, a local TypeScript installation for parsing, and literal declarations that ACE can check before running the file. Dynamic registrations, unsupported imports or ambiguous names still support an explicit whole-file check.
+
+An `engine: script` operation runs the declared local JavaScript file with the selected Node executable and configured arguments. Exit 0 records a passed operation. Exit 1 records a failed check. Missing or interrupted execution returns 2. Operation output goes to the private log and contributes zero test cases. Rerun a script by requesting the declared target again.
+
 ## Execution verdicts
 
 The command and suite use the same exit codes. A completed passing selection returns `0`. A confirmed
