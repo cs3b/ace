@@ -79,3 +79,22 @@ workspace, `@demo/editor --list` discovered both projects and
 recorded `executed: false`. Selecting one Fast file and running bare
 `ace-test` from the nested package each passed 1/1. The workspace's
 explicit UI target contained a deliberately failing test body.
+
+## Dependency selection in installed workers
+
+Commit `23806cdb2` activates each selected dependency before its
+dependents. With two copies of the same version available, the worker
+now loads the selected path. An already activated conflicting copy
+still stops the worker. Both nested subprocess tests also run from
+source using an isolated copy of the selected CLI library.
+
+At `d5389a389`, Fast passed 219/219 and Feat passed 132/132 with no
+skips. The local candidate `0.29.0.pre.f1x15` had SHA-256
+`27a3534eceea9ee6c4d357916dd5ce6ebacd289c2aade4fd0f74d091525bc0e4`.
+All 169 tracked runner files matched the build inputs except the
+prerelease version override. Each frozen bundle used Ruby 3.4.8 and
+Bundler 2.7.2. The installed subprocess checks passed 2/2 with 30
+assertions on macOS (`5ce07d2d-552a-4540-ad0e-9fafe91d92ae`) and on
+network-disabled Linux arm64 as UID 1001
+(`49225d55-7354-46dd-bc2a-98a8efc0c196`). The consumer pilots remain
+pinned to `0.29.0.pre.f1x10`.

@@ -57,3 +57,19 @@ Medium subtask. Builds on `8zs.t.f1x.6`. Script-only checks require explicit sco
 ## Scope and references
 
 Generic Node repositories and declared operations. Follow the [shared contract](../contract.md) and [usage scenarios](ux/usage.md).
+
+## Script counts and replay diagnostics
+
+The Nervus pilot exposed a misleading `0/0` for a successful script.
+Commit `d5389a389` reports operations alone when ACE observes no cases.
+For a mixed run, the summary keeps the native test counts separate.
+Resuming a single package now retains its operation counts.
+
+The installed `0.29.0.pre.f1x15` fixture on macOS with Node 22.22.3
+and Linux arm64 with Node 24.22.3 ran two Fast operations. A script
+printed a fabricated count of 4,727 tests. Both reports retained zero
+test cases. A mixed target ran one native case and one operation.
+Both resumes on each platform used zero workers and left the execution
+marker unchanged. On macOS a failed operation returned 1 and
+`--failed 23e7d0bf --issue F01` returned 2 with the diagnostic card
+path. It launched no broader target.
