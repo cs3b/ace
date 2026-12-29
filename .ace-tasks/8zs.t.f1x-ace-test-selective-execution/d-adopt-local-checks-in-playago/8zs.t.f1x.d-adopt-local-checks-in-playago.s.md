@@ -161,3 +161,21 @@ the current inventory is missing or invalid. Collection is available
 when only detached jobs remain. All 15 focused planner tests passed on
 installed ACE. Job 771 passed, and the audit hold was absent after it
 finished.
+
+## Current inventory and plan parity
+
+The native collector verified commit `0b965490` against published main
+`d73d2ca7c`. It registered 8,336 normal cases with 364 expected skips,
+plus 363 SQL cases. It accounted for 742 application files, 86
+independent files and 301 controls. The collection witness used key
+`5ad99f2a75505a45ae76a5df8ecd2d82cbc2f3c25b8b2b540dcd6a30a718a979`.
+
+Installed ACE plan `4483ec97` matched the full native JSON, including
+55 phases, 828 groups, 8,335 selected cases, 123 retained case results
+and the exact queue snapshot. The audit hold was absent before and
+after planning. Both planners showed the application gate plan as the
+next step. The plan digest is
+`535e5760b681cc413988f4c2e53196034b46d1e493a20313dbbb09cde97775eb`.
+Commit `a09bf1ea` changes the two user guides to point to
+`--affected --plan`. The inventory and parity evidence belong to
+`0b965490`.

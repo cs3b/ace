@@ -153,7 +153,13 @@ corresponding lock holds of 112.813 and 79.900 seconds. Keep the full
 observed wall time in the series and report the contention alongside it.
 
 The thirteenth run `7ba9f8a9` passed the same 2,763 cases in 341.434
-seconds. The other workstream's final two lock windows fell across
+seconds. Two more lock windows from the other workstream fell across
 the CLI and root scripts stages. The complete app, CLI and scripts
 durations were 202.017, 68.539 and 63.768 seconds. The wall time stays
 in the series, with the lock windows recorded separately.
+
+The fourteenth run `74f5d058` passed 2,763 cases in 398.788 seconds of
+wall time. Its CLI and scripts stages took 150.084 and 30.843 seconds.
+The Forgejo workstream recorded lock holds of 109.840 and 26.979 seconds
+during those stages while verifying its draft review fix. Keep those
+durations alongside the wall time.

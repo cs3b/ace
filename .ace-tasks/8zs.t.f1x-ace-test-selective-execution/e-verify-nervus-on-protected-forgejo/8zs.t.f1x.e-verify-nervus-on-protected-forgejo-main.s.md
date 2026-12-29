@@ -144,3 +144,9 @@ in synthetic run `ca148db4`. The pinned image recipe, probe and result
 are in the handoff's `x64-preflight` directory. The previous Forgejo
 image uses Ruby 3.1. The target image still needs the pinned runtime,
 the final published source and an operator-observed qualification.
+
+On the native optimization draft PR 333 at `4775c361`, the Forgejo
+workstream reported 119 passing focused cases and retained all 50
+reference identities after its review fix. The adapter callback,
+group keys and acknowledgement protocol still match the joint pilot
+contract.
