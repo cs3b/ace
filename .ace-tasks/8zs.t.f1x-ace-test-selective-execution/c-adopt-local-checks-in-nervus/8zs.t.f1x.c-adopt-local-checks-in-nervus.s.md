@@ -31,7 +31,7 @@ From the Nervus root use `mise exec -- bundle exec ace-test`. Add `fast --module
 
 - [ ] Replace the empty default selection with maintained package and module targets in `.ace/test-runner/config.yml`. Reuse the Nervus selector and its verification lock. Record the consumer change, locked ACE candidate, matched native results and a tested way back to the previous commands.
 - [x] The locked runner on Node 22 recognizes separate app and CLI installations. The three historical CLI script tests ending in `.test.mjs` use Vitest with `NERVUS_DISABLE_PROJECT=1`. Actual Node tests use `node:test`. Correct the extension-only routing in `scripts/delivery-preparation.mjs` and prove that the local command and delivery preparation agree.
-- [ ] Compare exact file and case inventories on a pinned revision, including duplicate titles, new files, renames and removed importers. The historical Goals Fast example combined 16 client and 162 contract cases. Recompute current expectations.
+- [x] Compare exact file and case inventories on a pinned revision, including duplicate titles, new files, renames and removed importers. The historical Goals Fast example combined 16 client and 162 contract cases. Recompute current expectations.
 - [ ] Keep the project’s PostgreSQL guard active during Fast discovery and execution. A Goals Fast check must work without the optional CLI installation. Selecting a CLI scope with missing dependencies must fail visibly. Explicit feature and browser checks honor the project lock, isolated databases, cleanup and retry policy.
 - [ ] Use at least 20 comparable observations for each of the two cheap local scenarios. Compare p95 with proposed targets of 60 seconds global and 10 seconds for a warm small edit. Report misses without trimming coverage.
 
@@ -106,3 +106,11 @@ root `.test.mjs` invocation uses Node and a listed CLI `.test.mjs`
 invocation uses the package's Vitest command. The focused run took
 147.86 seconds while queued behind an existing invocation. It is
 excluded from the controlled warm-edit timing series.
+
+A disposable checkout of `03fe7d52` exercised a removed Goals importer,
+a surviving consumer and a new test file. Native graph discovery retained
+the removed import edges from the committed fixture. Affected plan
+`b19d2e31` listed the new test and surviving consumer under Fast and
+deferred feature and browser checks. A focused native collection matched
+both project, file and title identities in installed ACE run `d708417e`.
+Both cases passed. The native collection recorded no database attempt.
