@@ -29,7 +29,7 @@ Run `mise exec -- bundle exec ace-test` for global Fast. Append `@playago/admin 
 
 ## Success criteria
 
-- [ ] Wire the installed candidate into PlayaGo’s project configuration. After parity replace `test/javascript` adapters and their `.ace/test-runner/config.yml` bindings. Retire the `next` adapter only once `--affected --plan` also preserves its next action, queue and audit diagnostics. Record the consumer change, locked version and tested fallback.
+- [x] Wire the installed candidate into PlayaGo’s project configuration. After parity replace `test/javascript` adapters and their `.ace/test-runner/config.yml` bindings. Retire the `next` adapter only once `--affected --plan` also preserves its next action, queue and audit diagnostics. Record the consumer change, locked version and tested fallback.
 - [x] The locked runner on Node 24 identifies actual Vitest cases, including dataseed. Compare exact identities against the current native inventory. Historical Admin counts were 301 Node, 538 frontend and 59 integration. Print had 139 integrations and zero Fast cases.
 - [ ] A filtered behavioral pass never satisfies global V8 coverage. Ordinary SQL skips never count as database passes. Real SQL runs retain cluster isolation and cleanup.
 - [x] Diagnostic case selection remains distinct from independent reuse. Respect shared hooks, clean-checkout requirements and original execution owners. Re-evaluate outside-package inputs before reuse. Prove that a shared edit requiring a manual refresh with native `--modules` cannot silently reuse stale results through ACE. Preserve the queue and audit holds.
@@ -100,3 +100,22 @@ MacBookPro18,2 (arm64, 64 GiB), 20 global Fast observations passed all
 Admin file the p95 was 3.835 seconds and maximum 3.840 seconds. The
 global and warm targets were 60 and 10 seconds. The peak observed sum
 of child-tree RSS was 909552 and 337072 KiB in the two series.
+
+## Legacy adapter retirement
+
+On candidate commit `9a0e325a3` with baseline `c0baea8e3`, a disposable
+checkout used the exact native registration witness. The structured
+`ace-test --affected --plan` report equaled the native plan, including
+55 phases, 828 groups, 8,334 runnable case identities, the next action,
+queue snapshot and full-required hold. The former Ruby next adapter
+reported the same plan digest and passed its assertion. Installed
+`ace-test next` returned a passing script operation.
+
+Commit `52588255a` retired the wrappers. Live discovery removed only
+four aliases from the captured inventory, with the exact Vitest ownership
+and all 55 required audit phases and identities preserved. The two
+inventory and next-plan files passed 24 cases, and the previous npm Node
+command passed all five cases in the scoped Admin file. When live
+PlayaGo main advanced to `d73d2ca7c`, ACE recorded the two distinct
+baselines, the live queue and the full-required hold in its unavailable
+diagnostic without starting work.
