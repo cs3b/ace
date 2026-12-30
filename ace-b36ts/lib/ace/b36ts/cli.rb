@@ -48,6 +48,59 @@ module Ace
       register "decode", Commands::Decode
       register "config", Commands::Config
 
+      # Compiled builds (the pilot's entry, .ace-bin/spinel-aot/entry_full.rb)
+      # resolve a command by name and dispatch on a command CLASS, never
+      # through the runtime Registry: a registry module that reaches a Parser
+      # through a Class-or-instance value is mis-compiled (fault C in
+      # .ace-bin/spinel-aot/results/baseline.md), and the class
+      # HelpCommand.build makes on main does not compile (Class.new with a
+      # block that captures outer locals). Three static classes stand in for
+      # the compiled entry; CRuby keeps the registry below and never
+      # dispatches them.
+      class SpinVersion < Ace::Support::Cli::Command
+        desc "Show version information"
+
+        def call(**_params)
+          puts "ace-b36ts #{Ace::B36ts::VERSION}"
+          0
+        end
+      end
+
+      class SpinHelp < Ace::Support::Cli::Command
+        desc "Show top-level help"
+        argument :args, type: :array, required: false
+
+        def call(**_params)
+          cmd = Ace::Support::Cli::HelpCommand.build(
+            program_name: PROGRAM_NAME,
+            version: Ace::B36ts::VERSION,
+            commands: REGISTERED_COMMANDS,
+            examples: HELP_EXAMPLES
+          )
+          puts cmd.render
+          0
+        end
+      end
+
+      # Root `--help` page in the Usage renderer's exact format, rendered
+      # from local constants (the generic Usage class asks the registry for
+      # const_defined? at run time: the same fault C). CRuby keeps Help::Usage.
+      class SpinUsage < Ace::Support::Cli::Command
+        desc "Show usage"
+
+        def call(**_params)
+          parts = ["Usage: #{PROGRAM_NAME} [COMMAND]", "", "COMMANDS"]
+          REGISTERED_COMMANDS.sort_by { |name, _desc| name }.each do |name, desc|
+            parts << "  #{name}".ljust(34) + " # #{desc}"
+          end
+          parts << ""
+          parts << "EXAMPLES"
+          HELP_EXAMPLES.each { |entry| parts << "  #{entry}" }
+          puts parts.join("\n")
+          0
+        end
+      end
+
       # Version command
       version_cmd = Ace::Support::Cli::VersionCommand.build(
         gem_name: "ace-b36ts",
