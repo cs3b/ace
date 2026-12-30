@@ -1,0 +1,14 @@
+{
+  "presets": [
+    "test-correctness"
+  ],
+  "description": "ACE Test Minitest execution, native observation, orchestration and verdicts",
+  "file_patterns": {
+    "include": [
+      "ace-test-runner/**/{command_builder,lazy_loader,test_result,in_process_runner,minitest_observation,minitest_verdict}.rb",
+      "ace-test-runner/**/{test_executor,sequential_target_executor,test_orchestrator}.rb",
+      "ace-test-runner/test/**/{execution_verdict,execution_verdict_cli}_test.rb",
+      ".ace-tasks/**/contract.md"
+    ]
+  }
+}

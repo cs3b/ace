@@ -1,0 +1,15 @@
+{
+  "presets": [
+    "test-correctness"
+  ],
+  "description": "ACE Test reporting, affected scope, saved run identities and failure replay",
+  "file_patterns": {
+    "include": [
+      "ace-test-runner/lib/ace/test_runner/formatters/**",
+      "ace-test-runner/**/{affected_diagnostics,git_changes,package_impact,package_inputs}.rb",
+      "ace-test-runner/**/{failed_selection,failure_cards,report_storage,saved_run,suite_issue_index}.rb",
+      "ace-test-runner/test/**/{compact_output,affected_selection_cli,compact_reporting_cli,failed_selection_cli}_test.rb",
+      ".ace-tasks/**/contract.md"
+    ]
+  }
+}
