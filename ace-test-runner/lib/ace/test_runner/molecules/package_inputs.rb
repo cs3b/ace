@@ -36,8 +36,12 @@ module Ace
           return [] unless source
 
           data = JSON.parse(source)
+          raise Error, "Cannot verify npm dependency mapping" unless data.is_a?(Hash)
+
           %w[dependencies devDependencies peerDependencies optionalDependencies].flat_map do |section|
-            mapping = data.fetch(section, {})
+            mapping = data[section]
+            next [] if mapping.nil?
+
             raise Error, "Invalid npm dependency mapping in #{section}" unless mapping.is_a?(Hash)
 
             mapping.keys

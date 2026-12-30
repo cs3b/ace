@@ -2,8 +2,8 @@
 doc-type: reference
 purpose: Quick CLI tool reference for ace-* commands. Used by agents to discover available tools and correct invocation patterns.
 ace-docs:
-  last-updated: '2026-10-17'
-  last-checked: '2026-10-17'
+  last-updated: '2026-12-29'
+  last-checked: '2026-12-29'
 ---
 
 # ACE CLI Tools Reference
@@ -77,7 +77,7 @@ checkpoint changes sequencing, not the user's required end state or quality gate
 | Skill / slash command | Chat | `/as-` | `/as-task-work 121` |
 | CLI tool | Terminal | `ace-` | `ace-task show 121` |
 
-Examples: `/as-task-work 148`, `/as-git-commit`, `/as-review-pr 90`, `ace-task show 148`, `ace-git-commit --staged`, `ace-review --preset pr`, `ace-test atoms`.
+Examples: `/as-task-work 148`, `/as-git-commit`, `/as-review-pr 90`, `ace-task show 148`, `ace-git-commit --staged`, `ace-review --preset pr`, `ace-test ace-test-runner atoms`.
 
 ### Bundle shortcuts
 
@@ -224,7 +224,7 @@ Always use `ace-test` instead of `bundle exec rake test` or raw `bundle exec rub
 | Tool | Purpose |
 |------|---------|
 | `ace-test` | Run repository-wide Fast |
-| `ace-test atoms` | Run atom tests only |
+| `ace-test ace-test-runner atoms` | Run atom tests only |
 | `ace-test ace-bundle` | Run tests in specific package |
 | `ace-test-suite --target all` | Run explicitly commissioned monorepo verification |
 

@@ -2,6 +2,7 @@
 
 require "digest"
 require "json"
+require "open3"
 require "socket"
 require "timeout"
 require_relative "git_changes"
@@ -18,7 +19,7 @@ module Ace
         ACK_SECONDS = 10
         attr_reader :job_id, :environment
 
-        def initialize(repository, declarations)
+        def initialize(repository, declarations, report_root:)
           @repository = repository
           @channel = controller_socket
           unless Ace::Support::Cli::Toolchain.installed?
@@ -39,7 +40,7 @@ module Ace
           Models::EnvironmentPolicy.from_config(@environment)
           @requirements = @job.fetch("groups")
           verify_groups!(declarations)
-          @storage = ReportStorage.new(base_dir: File.join(repository.root, ".ace-local/test/reports"))
+          @storage = ReportStorage.new(base_dir: report_root)
           @sequence = 0
         rescue JSON::ParserError, KeyError, TypeError
           close

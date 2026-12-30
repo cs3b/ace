@@ -6,7 +6,10 @@ function description(test) {
   let serial = false;
   for (let parent = test.parent; parent; parent = parent.parent) {
     if (parent.type === "describe") path.unshift(parent.title);
-    if (parent._parallelMode === "serial") serial = true;
+    // Playwright exposes serial mode only on its native suite. A reporter
+    // schema change must not silently turn a serial group into single cases.
+    if (!["none", "default", "parallel", "serial"].includes(parent._parallelMode) ||
+        parent._parallelMode === "serial") serial = true;
   }
   return {
     engine_id: test.id, project: project.name, browser: project.use.browserName ?? project.use.defaultBrowserType ?? "chromium",

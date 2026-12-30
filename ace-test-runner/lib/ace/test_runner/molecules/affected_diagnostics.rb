@@ -39,9 +39,14 @@ module Ace
           if pid
             begin
               Process.kill("KILL", -pid)
-              Process.wait(pid)
-            rescue Errno::ESRCH, Errno::ECHILD
-              nil
+            rescue Errno::ESRCH
+              # The process group can disappear just before the deadline.
+            ensure
+              begin
+                Process.wait(pid)
+              rescue Errno::ECHILD
+                # Already reaped by the normal wait.
+              end
             end
           end
           fixture&.cleanup

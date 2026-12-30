@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require "minitest/mock"
 require "ace/bundle/atoms/preset_validator"
 require "ace/bundle/molecules/preset_manager"
 

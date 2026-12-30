@@ -158,6 +158,7 @@ module Ace
               exit_status = status.exitstatus
               process_info[:terminated_by] = :interrupt if status.termsig == Signal.list.fetch("INT") || exit_status == 130
 
+              reap_descendants(process_info)
               collect_remaining_output(process_info)
               close_streams(process_info)
               begin
@@ -329,6 +330,25 @@ module Ace
             terminate_process_group(process_info, signal: "KILL", reason: :timeout)
             process_info[:terminate_at] = nil
           end
+        end
+
+        # A package leader may exit before a timed-out child or its engine
+        # workers. Close the owned group before reading inherited pipes to EOF.
+        def reap_descendants(process_info)
+          pgid = process_info.fetch(:pgid)
+          return unless pgid.is_a?(Integer) && pgid > 1 && pgid != Process.getpgrp
+
+          Process.kill("TERM", -pgid)
+          deadline = now + @termination_grace_period
+          while now < deadline
+            Process.kill(0, -pgid)
+            sleep 0.02
+          end
+          Process.kill("KILL", -pgid)
+        rescue Errno::ESRCH
+          nil
+        rescue Errno::EPERM
+          process_info[:cleanup_error] = "Could not terminate remaining package processes"
         end
 
         def terminate_process_group(process_info, signal:, reason:)

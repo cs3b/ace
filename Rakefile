@@ -35,7 +35,7 @@ namespace :test do
     end
 
     warn "WARNING: `rake test:package[#{package}]` is deprecated. Use `ace-test` instead:"
-    warn "         ace-test --package ./#{package}"
+    warn "         bin/ace-test --package #{File.expand_path(package)}"
     warn ""
 
     unless Dir.exist?(package)
@@ -43,7 +43,10 @@ namespace :test do
       exit 1
     end
 
-    system("ace-test", "--package", File.expand_path(package)) || exit($?&.exitstatus || 2)
+    runner = File.expand_path("bin/ace-test", __dir__)
+    result = system(runner, "--package", File.expand_path(package))
+    warn "Unable to start #{runner}" if result.nil?
+    exit($?&.exitstatus || 2) unless result
   end
 
   desc "Run tests in CI mode"

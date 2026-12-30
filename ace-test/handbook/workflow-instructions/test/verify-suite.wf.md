@@ -1,10 +1,13 @@
 ---
+name: test-verify-suite
+description: Audit test coverage, isolation and execution time for selected packages
+allowed-tools: Read, Edit, Write, Bash, Grep, Glob
 doc-type: workflow
 title: Verify Test Suite Workflow
 purpose: Maintain healthy test suites through systematic verification
 ace-docs:
-  last-updated: 2026-02-22
-  last-checked: 2026-03-21
+  last-updated: 2026-12-29
+  last-checked: 2026-12-29
 ---
 
 # Verify Test Suite Workflow
@@ -55,11 +58,8 @@ decisions with that controller.
 Run tests with profiling:
 
 ```bash
-# Single package
-ace-test <package> --profile 20
-
-# Full monorepo
-ace-test-suite --profile
+# Choose one package and target for each requested profile.
+ace-test <package> fast --profile 20
 ```
 
 **Collect**:
@@ -168,11 +168,7 @@ For each test file, verify it's at the correct layer:
 
 ### Step 5: Coverage Analysis (deep)
 
-Generate coverage report:
-
-```bash
-COVERAGE=true ace-test-suite
-```
+Use the documented project coverage target only when the deep audit explicitly requests it. Record the package and report location.
 
 **Analyze**:
 - Overall coverage percentage
@@ -187,12 +183,12 @@ COVERAGE=true ace-test-suite
 
 ### Step 6: Flakiness Detection (deep)
 
-Run tests multiple times:
+Run the selected package and target five times only for an explicit deep
+audit. Keep the report path and verdict from each invocation. Compare
+individual test identities across those reports.
 
 ```bash
-for i in {1..5}; do
-  ace-test-suite --quiet 2>&1 | grep -E "FAIL|ERROR" >> flaky-check.txt
-done
+ace-test <package> fast
 ```
 
 **Identify**:
@@ -308,28 +304,24 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run audit
         run: |
-          # Quick audit in CI
-          ace-test-suite --profile > audit.txt
-          # Post to issue or Slack
+          bundle exec ace-test ace-test-runner fast --profile 20
 ```
 
 ### Pre-merge Check
 
+Use the saved report to compare timings against the project thresholds.
+A passing test invocation alone does not establish a performance verdict.
+
 ```yaml
 # In PR workflow
 - name: Performance regression check
-  run: |
-    ace-test --profile 20 > profile.txt
-    if grep -E "[0-9]+\.[2-9][0-9][0-9]s|[1-9]\.[0-9]+s" profile.txt; then
-      echo "::error::Performance regression detected"
-      exit 1
-    fi
+  run: bundle exec ace-test ace-test-runner fast --profile 20
 ```
 
 ## Checklist
 
 ### Quick Audit
-- [ ] Run `ace-test-suite --profile`
+- [ ] Profile each selected package with `ace-test <package> fast --profile 20`
 - [ ] Identify tests >100ms
 - [ ] Note critical violations
 

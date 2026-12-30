@@ -143,7 +143,7 @@ module Ace
         private
 
         def valid_test_verdict?(data)
-          return false if data["selected_files"].empty? || data["total"] <= data["skipped"] && data.fetch("operations", 0).zero?
+          return false if data["selected_files"].empty? || (data["total"] <= data["skipped"] && data.fetch("operations", 0).zero?)
 
           (data["exit_code"] == 1) == (data["failed"] + data["errors"] + data.fetch("operation_failures", 0) > 0)
         end

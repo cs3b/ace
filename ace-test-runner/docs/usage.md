@@ -3,8 +3,8 @@ doc-type: user
 title: Ace::TestRunner Usage Reference
 purpose: Complete CLI reference for ace-test and ace-test-suite
 ace-docs:
-  last-updated: 2026-03-22
-  last-checked: 2026-03-22
+  last-updated: 2026-12-29
+  last-checked: 2026-12-29
 ---
 
 # ace-test Usage Reference
@@ -67,7 +67,7 @@ a `fast_skip_target` when the explicit target differs from `feat`.
 - `-g`, `--target TARGET` selects an explicit target from `--list`
 - `--color` / `--no-color`
 - `-c`, `--config-path FILE`: explicit configuration file
-- `--timeout SEC`: execution timeout in seconds
+- `--timeout SEC`: positive execution timeout in seconds. A suite applies it to each package, subject to any shorter configured deadline. Parallel runs stay within the project worker limit.
 - `--max-display N`: max failures shown
 - `--profile [N]`: show N slowest tests
 - `--parallel`: run tests in parallel
@@ -95,12 +95,12 @@ a `fast_skip_target` when the explicit target differs from `feat`.
 
 ```bash
 ace-test
-ace-test atoms
+ace-test ace-test-runner atoms
 ace-test ace-bundle fast
 ace-test ace-support-core feat
-ace-test ace-support-core test/fast/atoms/some_test.rb
-ace-test ace-support-core test/fast/atoms/some_test.rb:42
-ace-test --format json --filter auth
+ace-test ace-test-runner test/fast/atoms/line_number_resolver_test.rb
+ace-test ace-test-runner test/fast/atoms/line_number_resolver_test.rb:17
+ace-test ace-test-runner --format json --filter nested_syntax
 ace-test --cleanup-reports
 ace-test --set-default-rake
 ace-test --check-rake-status
@@ -150,6 +150,16 @@ ace-test-suite --config .ace/test/suite.yml --timeout 1200
 
 ## Compact output and issue cards
 
+Use `--format json` to read the complete plan or inventory on stdout.
+`--quiet` preserves this explicit format. With `--no-save-reports`, the JSON
+contains `saved: false` and no report path. The default compact view prints
+only a count and indicates that saving is disabled.
+
+A Git checkout uses its repository root for global Fast. Nested package
+configuration narrows that inventory. In Rake, request non-Fast work
+explicitly with `TESTOPTS="--target feat" bundle exec rake test` or set
+the task's `options` to `["--target", "feat"]`.
+
 The default for both commands is one line on success and at most five lines on
 failure, within 1,024 UTF-8 bytes across both output streams. Open the exact
 summary path for case identities, counts and the issue index. Share one issue
@@ -163,6 +173,13 @@ in the private run directory.
 in the index. Use `--format progress`, `--format json` or `--profile` when you
 need more detail. `--quiet` keeps the compact format. `--no-save-reports`
 returns the same verdict without report links.
+
+A package summary records `exit_code` and `operations` separately from test
+counts. A suite summary also records `phase`, `groups`, `lineage`, `fixture_policy`
+and `owner_pid`. Read the recorded verdict and phase before interpreting
+counts. Use the run ID for retries. A plan under `reports/plans/` has no
+execution summary. The report cleanup command leaves those selection
+files in place. Remove obsolete plans separately when no one needs them.
 
 ## Check affected packages
 
@@ -262,7 +279,12 @@ to package targets. Package-scoped invocations still use that package's own
 target. A project can declare a local `.mjs` adapter in
 `javascript.affected_diagnostics` to include additional read-only planning
 evidence. The result is available in the plan JSON and supplies no execution
-proof. Set `clean_reuse: true` on a package when both the original and the
+proof. The planner runs project code in a fresh fixture with a 30-second
+limit. Configure only a trusted repository-owned module. It receives the base
+revision and an output path. Return JSON with `executed: false` and the same
+`ace_base`. Invalid or unavailable diagnostics cannot authorize a test run.
+
+Set `clean_reuse: true` on a package when both the original and the
 current checkout must be clean to accept reusable evidence.
 
 An integration-only package can declare `fast: false`, a `fast_skip_reason`,
@@ -364,6 +386,10 @@ The plan reads declared groups and prerequisites without starting a browser or p
 
 Playwright case reports retain the browser, project and actual attempts. Declared prerequisites are recorded separately. Available traces and screenshots are linked in the private report. A serial group requires the whole project scope. Ruby scenario files continue to use `ace-test-e2e`.
 
+The reporter contract was checked with Playwright 1.62.1. ACE uses the
+native suite mode to keep serial cases together. If the installed version
+does not expose a recognized mode, select the whole project scope.
+
 ## Protected Full
 
 `ace-test full --plan` lists the groups in `protected_full.groups` under
@@ -381,6 +407,11 @@ protected_full:
       target: e2e
       module: checkout-chromium
 ```
+
+Keep generated evidence outside Git status. Ignore `.ace-local/` and any
+custom report directory inside the checkout. The controller checks the clean
+revision again at each checkpoint. The suite's `test_options.report_dir`
+takes precedence over the runner's `defaults.report_dir`.
 
 In the pinned worker, the project controller invokes `bundle exec ace-test full`
 with the installed toolchain. The controller provides the pinned repository,
@@ -425,6 +456,11 @@ must finish to attest a pass. These cases are diagnostic and carry no
 independent replay permission.
 
 ## Execution verdicts
+
+Ruby whole-file selectors require readable `.rb` files. Use the owning JavaScript
+package for JavaScript files. The legacy `system` and `all-with-e2e` targets are
+refused. Choose a declared target or inspect `ace-test full --plan`.
+Node timeouts and cancellations leave execution incomplete and return `2`.
 
 The command and suite use the same exit codes. A completed passing selection returns `0`. A confirmed
 assertion failure or test error returns `1`. Invalid arguments, empty selections and unverifiable

@@ -98,7 +98,7 @@ end
 
 begin
   parser.parse!(ARGV)
-  raise OptionParser::InvalidArgument, ARGV.join(" ") unless ARGV.empty?
+  report_error("ERROR Unexpected argument #{ARGV.first.inspect}. Use --target TARGET or --help.") unless ARGV.empty?
 rescue OptionParser::ParseError => e
   report_error("ERROR #{e.message}")
 end
@@ -115,7 +115,7 @@ rescue Ace::Support::Config::Error, Psych::Exception => e
 end
 
 unless config.is_a?(Hash) && config["test_suite"].is_a?(Hash)
-  report_error("Error: Invalid or missing test suite configuration: #{options[:config] || '.ace/test/suite.yml'}")
+  report_error("ERROR Configure test_suite in #{options[:config] || '.ace/test/suite.yml'}")
 end
 
 # Override config with command line options if provided
@@ -156,7 +156,7 @@ end
 suite = config.fetch("test_suite")
 explicit_progress = options[:verbose] || options[:progress] || options[:format] == "progress"
 suite["compact"] = options[:quiet] || !explicit_progress
-suite["output_format"] = options[:quiet] ? "compact" : options[:format]
+suite["output_format"] = options[:format] == "json" ? "json" : (options[:quiet] ? "compact" : options[:format])
 unless options[:save_reports].nil?
   suite["test_options"] ||= {}
   suite["test_options"]["save_reports"] = options[:save_reports]
@@ -171,5 +171,6 @@ rescue Ace::TestRunner::Suite::Error => e
 rescue Interrupt
   report_error("Test suite execution interrupted", 130)
 rescue => e
+  warn e.backtrace if options[:verbose] && !options[:quiet]
   report_error("ERROR #{e.message}")
 end

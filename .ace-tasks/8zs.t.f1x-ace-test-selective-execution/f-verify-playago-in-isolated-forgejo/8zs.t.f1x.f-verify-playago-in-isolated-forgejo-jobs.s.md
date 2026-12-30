@@ -317,3 +317,43 @@ registrations and 364 expected skips after applying the two platform
 rules. Four altered summaries failed comparison. No application tests
 ran during collection. The operator must still exercise the manual job
 and compare all stages against a Mac run at the same published inputs.
+
+## Reviewed application and pilot changes
+
+Independent review of [PlayaGo #731](https://github.com/cs3b/st-playago-travel/pull/731)
+identified a missing frontend scope for an explicit workspace-wide request.
+The corrected head `292d79d442490ff5cedba4069bb1836fb2a6fbaa` passed the
+16 focused checks, two Admin cases and three Design cases. The 24 global
+plan entries retained their file sets and one coverage operation. The
+reviewer accepted the delta.
+
+[PlayaGo #732](https://github.com/cs3b/st-playago-travel/pull/732) includes
+that change and two corrections to source verification. The controller
+checks the sealed paths, modes and blob contents of both repositories.
+It observes tracked writes through delivery and worker validation of
+the receipt, then checks the sources before confirming the result.
+The worker exports only the snapshot already validated in memory.
+The final review of `9b3d17c5664d0e2df6ff473ecb0ba215771a940d`
+reported no further findings.
+
+The local manifest included 12,739 tracked entries, including 5,626
+dataseed files. Three Linux watch tests passed. The Mac run passed
+30 cases and skipped the Linux-only check. Six network-disabled Linux
+fixtures used the installed runner and the controller socket. A pass
+and an assertion returned 0 and 1. Restored writes in the application,
+in dataseed and during receipt delivery each returned 2. A lost
+confirmation also returned 2. None of those four attempts exported a
+result.
+
+The updated local arm64 image
+`sha256:f32e54dc2e05f69ec82ccc5ee7e0c9785a23159163f3b374bd5a2e181c7efb3a`
+matched all six Python modules. Bubblewrap still refused the host probe
+before source admission. The operator comparison remains open. The
+earlier application gates cover their original revisions only.
+
+Both drafts target main. A direct merge of the topic branches conflicts
+in `scripts/ace-test-scopes.ts` and `.ace/test-runner/config.yml`.
+Applying the 24-path pilot delta to the reviewed #731 tree in an isolated
+Git index reproduced the exact #732 tree
+`34d468a307bae684e8b143d52f788c3eb2cc431d`. Recheck those identities
+before integration.

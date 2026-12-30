@@ -210,17 +210,8 @@ try {
   }
   // Collect only admitted Vitest modules. No test body starts before all
   // runtime owners and required native cases in this package are validated.
-  for (const [index, item] of prepared.entries()) {
+  for (const item of prepared) {
     active = item.group;
-    if (request.collected_inventory) {
-      const observed = request.collected_inventory[index];
-      if (!Array.isArray(observed) || !observed.length || active.lines || active.native_cases || request.preflight) {
-        throw new Error("Cannot use the project fixture's separate Vitest collection");
-      }
-      item.selection = { specs: item.specs };
-      item.inventory = observed;
-      continue;
-    }
     item.cases = readNative(await item.context.collectTests(item.specs), active);
     if (active.expected_cases != null && item.cases.length !== active.expected_cases) {
       throw new Error(`Expected ${active.expected_cases} Vitest cases, collected ${item.cases.length}`);
@@ -230,7 +221,6 @@ try {
   }
   if (request.preflight) {
     result.selected_count = prepared.reduce((count, item) => count + item.selection.selected.length, 0);
-    result.collected_inventory = prepared.map((item) => item.inventory);
   }
   for (const [index, { context, group, inventory, selection, allowedSkips }] of (request.preflight ? [] : prepared).entries()) {
     active = group;

@@ -128,12 +128,18 @@ module Ace
           @groups
         end
 
-        def verify_local_installation!
-          node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).any? do |directory|
-            path = File.join(directory, "node")
-            File.file?(path) && File.executable?(path)
+        def node_executable(env, directory)
+          env.fetch("PATH", "").split(File::PATH_SEPARATOR).each do |item|
+            next if item.empty?
+
+            path = File.expand_path(File.join(item, "node"), directory)
+            return path if File.file?(path) && File.executable?(path)
           end
-          raise Error, "Missing Node runtime for #{entry.fetch('name')}. Select the project's pinned toolchain." unless node
+          raise Error, "Missing Node runtime for #{entry.fetch("name")}. Select the project's pinned toolchain."
+        end
+
+        def verify_local_installation!
+          node_executable(ENV, root)
           {"vitest" => ["vitest", "Vitest"], "playwright" => ["@playwright/test", "Playwright"]}.each do |engine, (dependency, label)|
             next unless groups.any? { |group| group.fetch(:engine) == engine }
 

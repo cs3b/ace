@@ -2,6 +2,7 @@
 
 require "json"
 require "pathname"
+require "tempfile"
 require "fileutils"
 require_relative "../formatters/compact_output"
 
@@ -24,7 +25,7 @@ module Ace
             write_notice(entry) unless entry[:path]
           end
           data = {execution_id: summary.fetch(:execution_id), target: summary.fetch(:target), issues: entries}
-          File.open(File.join(@directory, "issues.json"), "wx") { |file| file.write(JSON.pretty_generate(data)) }
+          publish(File.join(@directory, "issues.json")) { |file| file.write(JSON.pretty_generate(data)) }
           entries
         end
 
@@ -67,9 +68,23 @@ module Ace
           FileUtils.mkdir_p(File.join(@directory, "issues"))
           entry[:path] = "issues/#{entry.fetch(:id)}.md"
           title = entry.fetch(:title).gsub(/[<>`]/, "")
-          File.open(File.join(@directory, entry.fetch(:path)), "wx") do |file|
+          publish(File.join(@directory, entry.fetch(:path))) do |file|
             file.puts "# #{entry.fetch(:id)} #{clean(entry.fetch(:package))}", "", title,
               "", "[Suite summary](../summary.json)"
+          end
+        end
+
+        # SIGINT can restart finalization after any notice or the index was
+        # written. Publish complete files inside this run's reserved directory.
+        def publish(path)
+          directory = File.dirname(path)
+          raise Error, "Unsafe suite issue directory" if File.symlink?(directory)
+
+          Tempfile.create(".issue-", directory) do |file|
+            yield file
+            file.flush
+            file.fsync
+            File.rename(file.path, path)
           end
         end
 

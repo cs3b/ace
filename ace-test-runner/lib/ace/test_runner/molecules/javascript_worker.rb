@@ -92,7 +92,8 @@ module Ace
           @own_group = !ENV.key?(ExecutionEvidence::CHANNEL)
           launcher = @scope.launcher
           command = [launcher, script, request, completion].compact
-          @pid = Process.spawn(@fixture.env, "node", *command,
+          node = @scope.node_executable(@fixture.env, directory)
+          @pid = Process.spawn(@fixture.env, node, *command,
             chdir: directory, in: File::NULL, out: stdout, err: stderr,
             unsetenv_others: true, pgroup: @own_group)
           status = Timeout.timeout(@timeout) { Process.wait2(@pid).last }
@@ -101,12 +102,19 @@ module Ace
         end
 
         def terminate
-          target = @own_group ? -@pid : @pid
-          Process.kill("TERM", target)
-          Timeout.timeout(@scope.launcher ? 30 : 1) { Process.wait(@pid) }
-        rescue Timeout::Error
-          Process.kill("KILL", target)
-          Process.wait(@pid)
+          pid = @pid
+          target = @own_group ? -pid : pid
+          begin
+            Process.kill("TERM", target)
+            Timeout.timeout(@scope.launcher ? 30 : 1) { Process.wait(pid) }
+          rescue Timeout::Error
+            Process.kill("KILL", target)
+            Process.wait(pid)
+          ensure
+            # Direct invocations own the whole group. With a suite the
+            # monitor performs this cleanup once the package exits.
+            Process.kill("KILL", -pid) if @own_group
+          end
         rescue Errno::ESRCH, Errno::ECHILD
           nil
         ensure

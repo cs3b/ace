@@ -45,7 +45,7 @@ See the [usage guide](docs/usage.md#hermetic-environment-contract) for the full 
 
 **Run package tests from anywhere in the monorepo** - execute [`ace-test [package]`](docs/usage.md) by name without changing directories, keeping outputs consistent across local and CI environments.
 
-**Target exactly the scope you need** - run by test targets (`ace-test atoms`, `ace-test molecules`) or direct file/line selectors (`ace-test test/file_test.rb:42`) to focus on the code you are changing.
+**Target exactly the scope you need** - run by test targets (`ace-test ace-test-runner atoms`, `ace-test ace-test-runner molecules`) or direct file/line selectors (`ace-test ace-test-runner test/fast/atoms/line_number_resolver_test.rb:17`) to focus on the code you are changing.
 
 **Keep fast-loop defaults tight** - run `ace-test <package>` for `fast` coverage by default, then opt into `feat` when you need deterministic feature checks with controlled IO.
 
@@ -54,7 +54,7 @@ See the [usage guide](docs/usage.md#hermetic-environment-contract) for the full 
 **Inspect protected qualification** - use `ace-test full --plan` to see the
 required groups. The protected controller admits execution.
 
-**Profile slow tests** - run `ace-test molecules --profile 10` to identify the slowest tests and prioritize optimization with [ace-test](../ace-test) performance audit workflows.
+**Profile slow tests** - run `ace-test ace-test-runner molecules --profile 10` to identify the slowest tests and prioritize optimization with [ace-test](../ace-test) performance audit workflows.
 
 ---
 [Getting Started](docs/getting-started.md) | [Usage Guide](docs/usage.md) | [Handbook - Skills, Agents, Templates](docs/handbook.md) | Part of [ACE](https://github.com/cs3b/ace)

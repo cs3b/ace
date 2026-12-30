@@ -116,6 +116,98 @@ class RepositoryFastCliTest < Minitest::Test
     end
   end
 
+  def test_explicit_ruby_module_with_a_javascript_sibling
+    with_repository do |root|
+      FileUtils.mkdir_p(File.join(root, "client"))
+      File.write(File.join(root, "client/package.json"), JSON.generate(name: "client", scripts: {test: "node --test"}))
+      modules = {"editing" => ["test/feat/heavy_test.rb"]}
+      File.write(File.join(root, "editor/.ace/test/runner.yml"), YAML.dump("modules" => modules))
+      code, output = cli(root, "feat", "--module", "editing")
+      assert_equal 0, code, output
+      assert_equal ["editor/heavy"], markers(root)
+      code, output = cli(root, "feat", "--module", "missing")
+      assert_equal 2, code, output
+      assert_equal ["editor/heavy"], markers(root)
+    end
+  end
+
+  def test_quiet_json_and_disabled_saving_do_not_create_plan_or_inventory_files
+    with_repository do |root|
+      %w[--list --plan].each do |flag|
+        code, output = cli(root, flag, "--no-save-reports")
+        assert_equal 0, code, output
+        assert_includes output, "saving disabled"
+        refute_includes output, "Details:"
+        code, output = cli(root, flag, "--no-save-reports", "-q", "--format", "json")
+        assert_equal 0, code, output
+        plan = JSON.parse(output)
+        assert_equal false, plan.fetch("executed")
+        assert_equal false, plan.fetch("saved")
+        refute plan.key?("report")
+        assert_operator plan.fetch("packages").size, :>, 0
+      end
+      refute File.exist?(File.join(root, ".ace-local/test/reports"))
+      assert_empty markers(root)
+      code, output = cli(root, "--plan", "--format", "json")
+      assert_equal 0, code, output
+      data = JSON.parse(output)
+      assert data.fetch("saved")
+      assert_equal data.fetch("packages"), JSON.parse(File.read(data.fetch("report"))).fetch("packages")
+    end
+  end
+
+  def test_blank_selector_is_rejected_before_dispatch
+    with_repository do |root|
+      code, output = cli(root, "--target", " ")
+      assert_equal 2, code, output
+      assert_includes output, "--target"
+      assert_empty markers(root)
+    end
+  end
+
+  def test_maintenance_commands_do_not_fall_through_to_fast
+    with_repository do |root|
+      %w[--cleanup-reports --check-rake-status].each do |command|
+        code, output = cli(root, command)
+        assert_equal 0, code, output
+        assert_empty markers(root)
+        refute_includes output, "PASS fast"
+      end
+    end
+  end
+
+  def test_missing_option_argument_is_a_usage_error_and_never_a_failed_test
+    with_repository do |root|
+      code, output = cli(root, "--format")
+      assert_equal 2, code, output
+      assert_includes output, "format"
+      assert_empty markers(root)
+      refute File.exist?(File.join(root, ".ace-local/test/reports"))
+    end
+  end
+
+  def test_invalid_deadline_never_starts_workers
+    with_repository do |root|
+      %w[0 4invalid].each do |timeout|
+        code, output = cli(root, "--timeout", timeout)
+        assert_equal 2, code, output
+        assert_includes output, "positive --timeout"
+        assert_empty markers(root)
+      end
+    end
+  end
+
+  def test_explicit_timeout_limits_the_suite_package_worker
+    with_repository do |root|
+      File.write(File.join(root, "editor/test/fast/primary_test.rb"), "sleep 10\n")
+      code, output = cli(root, "--timeout", "1")
+      assert_equal 2, code, output
+      file = Dir.glob(File.join(root, ".ace-local/test/reports/suite/*/summary.json")).fetch(0)
+      results = JSON.parse(File.read(file)).fetch("results")
+      assert results.any? { |result| result["error"].to_s.match?(/Timed out after 1/) }, results.inspect
+    end
+  end
+
   def test_package_file_selection_and_heavy_opt_in
     with_repository do |root|
       code, output = cli(root, "renderer")

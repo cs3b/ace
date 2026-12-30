@@ -40,7 +40,7 @@ module Ace
 
         def reserve(execution_id = SecureRandom.uuid)
           ensure_base_directory
-          directory = File.join(File.expand_path(@base_dir), execution_id)
+          directory = File.join(File.realpath(@base_dir), execution_id)
           Dir.mkdir(directory, 0o700)
           directory
         end
@@ -300,6 +300,13 @@ module Ace
           return nil unless File.exist?(summary_file)
 
           summary = JSON.parse(File.read(summary_file), symbolize_names: true)
+          return unless summary.is_a?(Hash) && summary[:timestamp].is_a?(String)
+          if summary.key?(:execution_id)
+            return unless summary[:execution_id] == File.basename(dir)
+          else
+            # Legacy reports have descriptive directory names and no run ID.
+            return unless %i[success total passed failed].all? { |key| summary.key?(key) }
+          end
 
           {
             path: dir,
@@ -320,7 +327,12 @@ module Ace
           return [] unless Dir.exist?(@base_dir)
 
           base = File.realpath(@base_dir)
-          Dir.glob("**/summary.json", base: base).filter_map do |relative|
+          # Direct, package and scoped npm paths. Never interpret a copied
+          # artifact nested inside an existing run as another report.
+          Dir.glob(["*/summary.json", "*/*/summary.json", "*/*/*/summary.json"], base: base).filter_map do |relative|
+            components = relative.split("/")
+            next if (1..components.size - 2).any? { |i| File.exist?(File.join(base, *components.take(i), "summary.json")) }
+
             path = File.join(base, relative)
             directory = File.dirname(path)
             next if File.symlink?(path) || File.realpath(directory) != directory

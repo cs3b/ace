@@ -100,6 +100,31 @@ module Ace
           end
         end
 
+        def test_worker_exit_cleans_a_descendant_that_ignores_term_before_reusing_the_slot
+          Dir.mktmpdir do |tmpdir|
+            package = package_config(tmpdir, "ace-early-exit")
+            marker = File.join(tmpdir, "descendant")
+            leader = <<~RUBY
+              pid = spawn(RbConfig.ruby, "-e", "trap('TERM', 'IGNORE'); File.write(ARGV.first, Process.pid); sleep 10",
+                ARGV.first, out: File::NULL, err: File::NULL)
+              sleep 0.01 until File.exist?(ARGV.first)
+              exit 2
+            RUBY
+            monitor = FakeProcessMonitor.new(command_map: {"ace-early-exit" => [RbConfig.ruby, "-e", leader, marker]},
+              max_parallel: 1, package_timeout: 5, termination_grace_period: 0.05)
+            monitor.start_package(package, {}) { |_package, _status, _output| }
+            wait_until(timeout: 5) do
+              monitor.check_processes
+              !monitor.running?
+            end
+            pid = Integer(File.read(marker))
+            wait_until(timeout: 2) { process_dead?(pid) }
+            assert process_dead?(pid)
+          ensure
+            monitor&.stop_all if monitor&.running?
+          end
+        end
+
         def test_timeout_kills_slow_package_and_starts_queued_package
           Dir.mktmpdir do |tmpdir|
             slow_pkg = package_config(tmpdir, "ace-slow")

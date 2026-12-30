@@ -3,6 +3,7 @@
 require "json"
 require "fileutils"
 require "shellwords"
+require "uri"
 require_relative "../atoms/line_number_resolver"
 require_relative "../formatters/compact_output"
 
@@ -64,11 +65,11 @@ module Ace
             :name, :parameter_row, :occurrence, :engine_id, :browser, :variant)
           location = identity.values_at(:file, :line).compact.join(":")
           title = [case_label(identity), location].join(" at ")
-          explicit_scope = case_data.fetch(:explicit_scope) if case_data[:engine] == "playwright"
+          explicit_scope = case_data[:explicit_scope] if case_data[:engine] == "playwright"
           explicit_scope ||= ["ace-test", "--package", @evidence.package, @target, identity.fetch(:file)] unless case_data[:engine] == "playwright"
           {kind: "case", title: tidy(title), diagnostic: tidy(case_data[:message]), cases: [identity],
            location: location, blocked_count: 0,
-           repeatable_native: case_data[:independently_selectable], attachments: Array(case_data[:attempts]).flat_map { |attempt| attempt.fetch(:attachments) },
+           repeatable_native: case_data[:independently_selectable], attachments: Array(case_data[:attempts]).flat_map { |attempt| Array(attempt[:attachments]) },
            reproduction: explicit_scope}
         end
 
@@ -81,7 +82,7 @@ module Ace
           groups.map do |group|
             files = group.fetch(:files).map { |file| Atoms::LineNumberResolver.parse_file_with_line(file).fetch(:file) }
             planned = group[:identities] || files.grep(/\.rb\z/).flat_map do |file|
-              Atoms::LineNumberResolver.known_identities(File.expand_path(file))
+              Atoms::LineNumberResolver.known_identities(File.expand_path(file, @evidence.package_path))
             end
             blocked = planned.reject do |identity|
               observed.key?(identity.values_at(:class_name, :name, :file))
@@ -139,9 +140,11 @@ module Ace
           end
           Array(entry[:attachments]).each do |attachment|
             path = attachment.fetch(:path)
-            next unless path.match?(%r{\Aartifacts/[\w./-]+\z}) && path.split("/").none? { |part| part == ".." }
+            next unless path.match?(%r{\Aartifacts/[\p{L}\p{M}\p{N}_ ./-]+\z})
+            next if path.split("/", -1).any? { |part| part.empty? || %w[. ..].include?(part) }
 
-            lines << "- [#{markdown_text(attachment.fetch(:name))}](../#{path})"
+            link = URI::DEFAULT_PARSER.escape(path)
+            lines << "- [#{markdown_text(attachment.fetch(:name))}](../#{link})"
           end
           lines.concat(["", "[Private report](../report.json) · [Private output](../raw_output.txt)", ""])
           File.open(File.join(@directory, entry.fetch(:path)), "wx") { |file| file.write(lines.join("\n")) }

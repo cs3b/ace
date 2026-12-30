@@ -26,6 +26,9 @@ module Ace
         end
 
         def issue(id)
+          if summary["exit_code"] == 0 && !summary.key?("issues_digest")
+            raise Error, "Run #{identity} passed and has no issues. Select a failed run."
+          end
           path = File.join(directory, "issues.json")
           index = read_mapping(path)
           unless summary["issues_digest"] == Digest::SHA256.file(path).hexdigest

@@ -34,7 +34,7 @@ module Ace
 
         def path_aliases(path)
           absolute = Pathname.new(path)
-          relative = absolute.relative_path_from(Pathname.new(options[:invocation_dir] || Dir.pwd))
+          relative = absolute.relative_path_from(Pathname.new(options[:invocation_dir] || Dir.pwd).expand_path)
           [relative.to_s, absolute.to_s].sort_by(&:bytesize)
         end
       end

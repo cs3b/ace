@@ -3,8 +3,8 @@ doc-type: user
 title: Ace::TestRunner Getting Started
 purpose: Tutorial for running tests with ace-test-runner
 ace-docs:
-  last-updated: 2026-03-22
-  last-checked: 2026-03-22
+  last-updated: 2026-12-29
+  last-checked: 2026-12-29
 ---
 
 # Getting Started with ace-test-runner
@@ -36,7 +36,7 @@ ace-test
 Run only the Ruby atom tests.
 
 ```bash
-ace-test atoms
+ace-test ace-test-runner atoms
 ```
 
 Select the Fast checks in one package.
@@ -65,7 +65,7 @@ Use a package name to select just that package.
 ```bash
 ace-test ace-bundle quick
 ace-test ace-search fast
-ace-test ace-nav atoms
+ace-test ace-bundle atoms
 ```
 
 In a configured JavaScript workspace, find its declared targets and
@@ -107,13 +107,13 @@ ace-test --config-path /path/to/custom/config.yml
 | --- | --- |
 | `ace-test` | Run the repository's declared Fast checks |
 | `ace-test --list` | Find packages, targets and modules |
-| `ace-test atoms` | Run atom tests |
+| `ace-test ace-test-runner atoms` | Run atom tests |
 | `ace-test ace-bundle fast` | Run package + target |
 | `ace-test ace-bundle feat` | Run package feature tests |
-| `ace-test test/atoms/foo_test.rb` | Run a specific test file |
-| `ace-test test/atoms/foo_test.rb:42` | Run test at file line |
+| `ace-test ace-test-runner test/fast/atoms/line_number_resolver_test.rb` | Run a specific test file |
+| `ace-test ace-test-runner test/fast/atoms/line_number_resolver_test.rb:17` | Run test at file line |
 | `ace-test --format json` | JSON output |
-| `ace-test --filter my_pattern` | Filter by pattern |
+| `ace-test ace-test-runner --filter nested_syntax` | Filter by pattern |
 | `ace-test --cleanup-reports` | Clean old reports |
 | `ace-test-suite` | Run monorepo suite from `.ace/test/suite.yml` |
 

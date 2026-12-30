@@ -60,7 +60,7 @@ module Ace
           end
           entries += previous_javascript_packages
           by_name(entries.map { |entry| entry.merge("path" => File.expand_path(entry.fetch("path"), @root)) })
-        rescue Psych::Exception, NoMethodError, TypeError
+        rescue Psych::Exception, NoMethodError, TypeError, KeyError, ArgumentError
           raise Error, "Cannot identify packages in the base suite configuration"
         end
 

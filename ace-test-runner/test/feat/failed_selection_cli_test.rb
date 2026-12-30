@@ -85,6 +85,21 @@ class FailedSelectionCliTest < Minitest::Test
     end
   end
 
+  def test_invalid_current_source_is_not_reported_as_a_missing_declaration
+    with_package do |root|
+      output, code = run_cli(root)
+      assert_equal 1, code, output
+      source = only_source_index(root).fetch("execution_id")
+      path = Dir.glob(File.join(root, "test/fast/*alpha*")).fetch(0)
+      File.write(path, "def broken(\n")
+      File.unlink(File.join(root, "executed"))
+      output, code = run_cli(root, "--failed", source)
+      assert_equal 2, code, output
+      assert_includes output, "Ruby syntax"
+      assert_empty markers(root)
+    end
+  end
+
   def test_moved_identity_refuses_the_whole_selection_before_any_file_loads
     with_package do |root|
       output, code = run_cli(root)
@@ -129,6 +144,10 @@ class FailedSelectionCliTest < Minitest::Test
       attempts = Dir.glob(File.join(root, ".ace-local/test/reports/suite/*/summary.json"))
         .map { |file| JSON.parse(File.read(file)) }.select { |result| result.dig("lineage", "run") == source }
       assert_equal 2, attempts.size
+      assert_equal ["same"], attempts.flat_map { |attempt| attempt.fetch("results").map { |entry| entry["package"] } }.uniq
+      output, code = run_cli(root, "--failed", attempts.first.fetch("execution_id"), "--issue", "F01")
+      assert_equal 2, code, output
+      assert_includes output, "has no issues"
     end
   end
 

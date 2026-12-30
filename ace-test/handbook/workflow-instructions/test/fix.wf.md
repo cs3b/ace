@@ -1,10 +1,13 @@
 ---
+name: test-fix
+description: Diagnose test failures and verify targeted fixes with ACE Test
+allowed-tools: Read, Edit, Write, Bash, Grep, Glob
 doc-type: workflow
 title: Fix Tests Workflow
 purpose: fix-tests workflow instruction
 ace-docs:
-  last-updated: 2026-02-24
-  last-checked: 2026-03-21
+  last-updated: 2026-12-29
+  last-checked: 2026-12-29
 ---
 
 # Fix Tests Workflow

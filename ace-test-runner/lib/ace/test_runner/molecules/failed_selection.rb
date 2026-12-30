@@ -126,7 +126,7 @@ module Ace
               raise Error, "Cannot repeat #{name}: its original file is outside the package"
             end
 
-            inventory = (inventories[file] ||= Atoms::LineNumberResolver.known_identities(file))
+            inventory = (inventories[file] ||= Atoms::LineNumberResolver.known_identities(file, strict: true))
             matches = inventory.select do |identity|
               identity[:class_name] == failure["class_name"] && identity[:name] == failure["name"]
             end

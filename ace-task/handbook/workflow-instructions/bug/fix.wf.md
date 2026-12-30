@@ -1,5 +1,5 @@
 ---
-name: bug/fix
+name: bug-fix
 description: Execute bug fix plan, apply changes, create tests, and verify resolution
 allowed-tools: Read, Edit, Write, Bash, Grep, Glob
 argument-hint: ''
@@ -7,7 +7,7 @@ estimate: 1-2h
 doc-type: workflow
 purpose: fix-bug workflow instruction
 ace-docs:
-  last-updated: '2026-03-21'
+  last-updated: '2026-12-29'
 ---
 
 # Fix Bug Workflow Instruction
@@ -199,7 +199,7 @@ git checkout -b fix/[bug-description]
 
 - [ ] New tests pass
 - [ ] Related tests pass
-- [ ] Full test suite passes
+- [ ] Affected Fast checks pass and remaining obligations are recorded
 - [ ] Bug no longer reproduces manually
 - [ ] No new warnings or errors introduced
 
@@ -425,7 +425,7 @@ The fix is complete when:
 
 - [ ] **Fix Applied**: All planned changes implemented
 - [ ] **Tests Created**: Regression tests added and passing
-- [ ] **Tests Passing**: Full test suite passes without regressions
+- [ ] **Tests Passing**: Affected Fast checks and required explicit targets passed. Record any deferred checks.
 - [ ] **Bug Resolved**: Original bug no longer reproduces
 - [ ] **Documentation Updated**: Fix documented with verification results
 
@@ -453,7 +453,7 @@ Present the fix summary to the user:
 ### Verification Results
 - [x] New tests passing
 - [x] Related tests passing
-- [x] Full test suite passing
+- [x] Affected Fast checks passed and remaining obligations recorded
 - [x] Bug no longer reproduces
 
 ### Ready for Review
@@ -498,7 +498,7 @@ This workflow ensures bug fixes are properly implemented, tested, and verified t
 ### Verification Results
 - [x] New tests passing
 - [x] Related tests passing
-- [x] Full test suite passing
+- [x] Affected Fast checks passed and remaining obligations recorded
 - [x] Bug no longer reproduces
 
 ### Ready for Review

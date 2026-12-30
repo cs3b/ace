@@ -64,7 +64,7 @@ module Ace
 
           # Output format options
           option :format, type: :string, aliases: %w[-f], desc: "Output format: compact (default), progress, progress-file, json"
-          option :report_dir, type: :string, aliases: %w[-d], desc: "Report root directory (default: .ace-local/test/reports)"
+          option :report_dir, type: :string, desc: "Report root directory (default: .ace-local/test/reports)"
           option :save_reports, type: :boolean, desc: "Save detailed reports (default: enabled)"
 
           # Test execution options
@@ -124,6 +124,16 @@ module Ace
               return 0
             end
 
+            %i[package target module filter failed issue resume base].each do |key|
+              if options[key].is_a?(String) && options[key].strip.empty?
+                raise ArgumentError, "Value for --#{key} must not be empty"
+              end
+            end
+
+            if options[:timeout] && !options[:timeout].to_s.match?(/\A[1-9]\d*\z/)
+              raise ArgumentError, "Use a positive --timeout in seconds"
+            end
+
             if options[:seed] && !options[:seed].match?(/\A\d+\z/)
               raise ArgumentError, "Minitest seed must be a nonnegative integer"
             end
@@ -137,7 +147,7 @@ module Ace
 
             # Build test options with defaults
             test_options = build_test_options(options).merge(explicit_options: options.keys)
-            if options[:quiet] || !(options[:format] || options[:verbose] || options[:profile])
+            if !options[:format] && (options[:quiet] || !(options[:verbose] || options[:profile]))
               test_options[:format] = "compact"
             end
             test_options[:verbose] = false if options[:quiet]
@@ -220,17 +230,20 @@ module Ace
           def handle_special_modes(args, options)
             # Handle cleanup reports mode
             if options[:cleanup_reports]
-              return handle_cleanup_reports(options)
+              handle_cleanup_reports(options)
+              return 0
             end
 
             # Handle rake integration modes
             if options[:set_default_rake] || options[:unset_default_rake] || options[:check_rake_status]
-              return handle_rake_integration(options)
+              handle_rake_integration(options)
+              return 0
             end
 
             # Handle deprecation fixing mode
             if options[:fix_deprecations]
-              return handle_fix_deprecations
+              handle_fix_deprecations
+              return 0
             end
 
             nil # Continue to normal test execution

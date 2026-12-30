@@ -23,9 +23,6 @@ module Ace
           if @options[:list] && @options[:plan]
             raise Error, "Choose either --list or --plan"
           end
-          if @options[:module] == ""
-            raise Error, "Test module name must not be empty"
-          end
 
           if @options[:base] && !@options[:affected]
             raise Error, "--base requires --affected"
@@ -88,9 +85,11 @@ module Ace
           if declarations.map { |group| group.fetch("id") }.uniq.size != declarations.size
             raise Error, "Protected Full groups require unique IDs"
           end
+          suite = @repository.suite_config&.fetch("test_suite") || {}
           if !@options[:plan]
-            controller = Molecules::ProtectedFull.new(@repository, declarations)
-            raise Error, "Protected Full has no declared groups" if declarations.empty?
+            report_root = protected_report_root(suite, config)
+            raise Error, "Protected Full has no declared groups. Configure protected_full.groups." if declarations.empty?
+            controller = Molecules::ProtectedFull.new(@repository, declarations, report_root: report_root)
           end
 
           packages, entries = full_plan(declarations, preflight: !@options[:plan])
@@ -106,11 +105,20 @@ module Ace
           end
 
           controller.begin_run
-          suite = (@repository.suite_config&.fetch("test_suite") || {}).merge(
+          suite = suite.merge(
+            "test_options" => (suite["test_options"] || {}).merge("report_dir" => report_root),
             "protected" => controller, "max_parallel" => 1, "environment" => controller.environment)
           run_suite(suite, packages, "full", lineage: {kind: "protected", job: controller.job_id})
         ensure
           controller&.close
+        end
+
+        # Checkpoints and the suite must use the same normalized storage root.
+        def protected_report_root(suite, config)
+          path = suite.dig("test_options", "report_dir") || config.dig(:defaults, :report_dir) || ".ace-local/test/reports"
+          raise Error, "Invalid protected report directory" unless path.is_a?(String) && !path.strip.empty?
+
+          File.expand_path(path, @repository.root)
         end
 
         def full_plan(declarations, preflight:)
@@ -228,10 +236,10 @@ module Ace
             begin
               describe(@options.merge(request))
             rescue Error => e
-              raise if request[:native_cases]
+              raise if request[:native_cases] || request[:target] == request[:original_target]
 
               original = request.fetch(:original_target)
-              raise Error, "#{e.message}. Repeat the original #{original.inspect} target explicitly when required."
+              raise Error, "#{e.message}. Repeat the original #{original.inspect} target explicitly."
             end
           end
           source = selection.source
@@ -274,13 +282,24 @@ module Ace
               options = @options.merge(request)
               JavaScriptTestRun.new(javascript_scope(javascript, options), @repository, options).preflight(suite_environment: policy)
             end
-            {"name" => javascript ? javascript.fetch("name") : File.basename(path), "path" => path,
+            owner = javascript ? javascript.fetch("name") : replay_owner(source, request, path)
+            {"name" => owner, "path" => path,
              "javascript" => !javascript.nil?, "native_cases" => request[:native_cases],
              "selectors" => request.fetch(:files), "seed" => request[:seed],
              "lineage" => lineage.merge(entry_id: request[:source_entry], package_run: request[:source_package_run])}
           end
 
           run_suite(suite, packages, requests.first.fetch(:target), lineage: lineage)
+        end
+
+        def replay_owner(source, request, path)
+          prior = source.summary.fetch("results").find { |entry| entry["entry_id"] == request[:source_entry] }
+          owners = @repository.packages.select { |entry| entry.fetch("path") == path }.map { |entry| entry.fetch("name") }.uniq
+          return prior["package"] if prior && owners.include?(prior["package"])
+          return File.basename(path) if owners.empty?
+          raise Error, "Ambiguous suite owner for #{path}. Select the current package explicitly." unless owners.one?
+
+          owners.first
         end
 
         def informational?
@@ -336,9 +355,9 @@ module Ace
           run_suite(@repository.suite_config&.fetch("test_suite") || {}, packages, "fast")
         end
 
-        def verify_javascript_installations(packages)
+        def verify_javascript_installations(packages, target = "fast")
           packages.select { |package| package["javascript"] }.each do |package|
-            scope = javascript_scope(package, @options.merge(package_dir: package.fetch("path"), target: "fast"))
+            scope = javascript_scope(package, @options.merge(package_dir: package.fetch("path"), target: target))
             scope.select!
             scope.verify_local_installation!
           end
@@ -351,24 +370,31 @@ module Ace
         def run_named_module
           name = @options.fetch(:module).to_sym
           target = @options.fetch(:target)
-          packages = @repository.javascript.packages.select do |entry|
-            policy = entry["policy"] || {}
-            policy.fetch(:modules, {}).key?(name) && policy.fetch(:targets, {}).key?(target.to_sym)
+          packages = @repository.packages.select do |entry|
+            if entry["javascript"]
+              policy = entry["policy"] || {}
+              policy.fetch(:modules, {}).key?(name) && policy.fetch(:targets, {}).key?(target.to_sym)
+            else
+              inventory = describe(@options.merge(package_dir: entry.fetch("path"), list: true, module: nil, target: nil), entry)
+              inventory.fetch(:modules).include?(name) && inventory.fetch(:targets).map(&:to_s).include?(target)
+            end
           end
-          raise Error, "Unknown JavaScript module #{name} in target #{target.inspect}" if packages.empty?
+          # A standalone Ruby root can coexist with nested npm workspaces.
+          if packages.empty? && !@repository.suite_config && !@repository.javascript.find(@repository.root) &&
+              File.directory?(File.join(@repository.root, "test"))
+            packages << {"name" => File.basename(@repository.root), "path" => @repository.root}
+          end
+          raise Error, "Unknown module #{name} in target #{target.inspect}" if packages.empty?
 
           entries = packages.map { |package| describe(@options.merge(package_dir: package.fetch("path")), package) }
-          return write_plan(entries, []) if @options[:plan] || @options[:list]
+          return write_plan(entries, []) if informational?
           if packages.one?
             @options[:package_dir] = packages.first.fetch("path")
-            return run_javascript
+            @options[:repository_root] = @repository.root
+            return packages.first["javascript"] ? run_javascript : nil
           end
 
-          packages.each do |package|
-            scope = javascript_scope(package, @options.merge(package_dir: package.fetch("path")))
-            scope.select!
-            scope.verify_local_installation!
-          end
+          verify_javascript_installations(packages, target)
           run_suite(@repository.suite_config&.fetch("test_suite") || {}, packages, target)
         end
 
@@ -399,6 +425,17 @@ module Ace
           unless [parallel, limit].all? { |count| count.is_a?(Integer) && count.positive? }
             raise Error, "Suite worker limits must be positive integers"
           end
+          if @options[:explicit_options].include?(:timeout)
+            seconds = @options[:timeout]
+            if suite["timeout"] && !(suite["timeout"].is_a?(Numeric) && suite["timeout"].positive?)
+              raise Error, "Suite timeout must be a positive number of seconds"
+            end
+
+            # A local request may tighten the configured package deadline.
+            suite = suite.merge("timeout" => [seconds, suite["timeout"]].compact.min)
+          end
+          # --parallel permits concurrent packages only within declared limits.
+          parallel = 1 if @options[:parallel] == false
           suite = suite.merge("packages" => packages, "max_parallel" => [parallel, limit].min,
             "compact" => quiet_output, "output_format" => @options[:format], "lineage" => lineage,
             "known_packages" => @repository.packages,
@@ -433,17 +470,26 @@ module Ace
         end
 
         def write_plan(entries, excluded, details: {})
-          base = File.expand_path(@options[:report_dir] || ".ace-local/test/reports", @repository.root)
-          directory = Molecules::ReportStorage.new(base_dir: File.join(base, "plans")).reserve
-          path = File.join(directory, "selection.json")
           limit = @repository.suite_config&.dig("test_suite", "max_parallel") || 1
           worker_limit = @repository.suite_config&.dig("test_suite", "max_workers") || limit
+          limit = 1 if @options[:parallel] == false
           data = {executed: false, repository: @repository.root, packages: entries,
             max_parallel: @options[:package_dir] ? 1 : [limit, worker_limit].min, max_workers: worker_limit,
             excluded: excluded}.merge(details)
-          File.open(path, "wx") { |file| file.write(JSON.pretty_generate(data)) }
+          if @options.fetch(:save_reports, true)
+            base = File.expand_path(@options[:report_dir] || ".ace-local/test/reports", @repository.root)
+            directory = Molecules::ReportStorage.new(base_dir: File.join(base, "plans")).reserve
+            path = File.join(directory, "selection.json")
+            File.open(path, "wx", 0o600) { |file| file.write(JSON.pretty_generate(data)) }
+          end
+          if @options[:format] == "json"
+            puts JSON.generate(data.merge(saved: !path.nil?, report: path).compact)
+            return 0
+          end
+
           exclusions = details.key?(:base) ? "excluded paths" : "Fast exclusions"
           heading = "#{@options[:list] ? "Inventory" : "Plan"} #{entries.size} packages, #{excluded.size} #{exclusions}"
+          heading += " | report saving disabled" unless path
           require_relative "../formatters/compact_output"
           $stdout.write(Formatters::CompactOutput.message(heading, report: path, success: true))
           0

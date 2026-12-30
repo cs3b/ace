@@ -176,7 +176,9 @@ module Ace
 
         def toolchain
           @toolchain ||= begin
-            runner = Gem.loaded_specs.fetch("ace-test-runner").full_gem_path
+            # Source checkouts can load via require_relative without activating
+            # this gem. Fingerprint the actual implementation in either mode.
+            runner = File.realpath("../../../..", __dir__)
             implementation = Dir.glob(File.join(runner, "{exe,lib}/**/*")).select { |file| File.file?(file) }
             [
               RUBY_DESCRIPTION, RbConfig.ruby, Ace::Support::Cli::Toolchain.installed?,

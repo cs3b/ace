@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "digest"
+require "fileutils"
 require "time"
 require_relative "../atoms/environment_sanitizer"
 require_relative "../models/environment_policy"

@@ -123,6 +123,21 @@ class AffectedSelectionCliTest < Minitest::Test
     end
   end
 
+  def test_missing_base_javascript_root_returns_a_scoped_error
+    with_repository do |root|
+      path = File.join(root, ".ace/test/runner.yml")
+      File.write(path, YAML.dump({"javascript" => {"packages" => {"broken" => {}}}}))
+      git(root, "add", ".ace/test/runner.yml")
+      git(root, "-c", "user.name=ACE Fixture", "-c", "user.email=ace-fixture@example.invalid",
+        "commit", "--no-gpg-sign", "--quiet", "-m", "malformed base")
+      File.unlink(path)
+      output, code = cli(root, "--affected", "--base", git(root, "rev-parse", "HEAD").strip, "--plan")
+      assert_equal 2, code, output
+      assert_includes output, "Cannot identify packages in the base suite configuration"
+      refute File.exist?(File.join(root, "executed"))
+    end
+  end
+
   def test_dynamic_dependencies_require_an_explicit_wider_check
     with_repository do |root, base|
       spec = File.join(root, "ui/ui.gemspec")

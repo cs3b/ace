@@ -107,8 +107,10 @@ module Ace
         end
 
         def add_candidate(path, manifest)
-          engines = %w[dependencies devDependencies].flat_map { |kind| manifest.fetch(kind, {}).keys } & ENGINE_DEPENDENCIES
-          scripts = manifest.fetch("scripts", {})
+          engines = %w[dependencies devDependencies].flat_map do |kind|
+            manifest_map(path, manifest, kind).keys
+          end & ENGINE_DEPENDENCIES
+          scripts = manifest_map(path, manifest, "scripts")
           if scripts.values.any? { |command| command.is_a?(String) && command.match?(/\Anode\s+--test(?:\s|\z)/) }
             engines << "node"
           end
@@ -118,6 +120,14 @@ module Ace
           raise Error, "Missing package name in #{File.join(path, 'package.json')}" unless name.is_a?(String) && !name.empty?
 
           @packages << {"name" => name, "path" => path, "javascript" => true, "detected_engines" => engines}
+        end
+
+        def manifest_map(path, manifest, key)
+          value = manifest[key]
+          return {} if value.nil?
+          return value if value.is_a?(Hash)
+
+          raise Error, "Expected an object for #{key} in #{File.join(path, "package.json")}"
         end
 
         def read_manifest(path)

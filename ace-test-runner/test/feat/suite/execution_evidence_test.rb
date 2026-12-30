@@ -155,7 +155,7 @@ class SuiteExecutionEvidenceTest < Minitest::Test
         assert_equal failure ? 4 : 3, final.dig(:results, :tests)
         assert_equal 9, final.dig(:results, :assertions)
         assert_equal child_id, final.dig(:results, :execution_id)
-        child_dir = save_reports ? File.join(root, "reports", child_id) : nil
+        child_dir = save_reports ? File.realpath(File.join(root, "reports", child_id)) : nil
         assert_equal child_dir, final.dig(:results, :report_dir)
         aggregate = Runner::Suite::ResultAggregator.new([package], runtime_results: {"suite-entry" => final})
         captured = aggregate.aggregate

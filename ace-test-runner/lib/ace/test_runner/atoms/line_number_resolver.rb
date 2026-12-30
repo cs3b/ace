@@ -47,9 +47,12 @@ module Ace
           raise SelectionError, "Cannot read test selector #{selector}: #{error.class}"
         end
 
-        def known_identities(file)
+        def known_identities(file, strict: false)
           parsed = Prism.parse(File.read(file))
-          return [] unless parsed.success?
+          unless parsed.success?
+            raise SelectionError, "Cannot repeat tests from #{file}. Fix its Ruby syntax first." if strict
+            return []
+          end
 
           declarations = []
           scopes = Hash.new(0)
@@ -58,6 +61,7 @@ module Ace
             {class_name: entry[:class_name], name: entry[:name], file: file, line: entry[:method_line]}
           end
         rescue SystemCallError
+          raise if strict
           []
         end
 
