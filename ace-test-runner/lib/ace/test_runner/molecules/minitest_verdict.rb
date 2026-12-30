@@ -34,6 +34,9 @@ module Ace
         end
 
         def incomplete_reason(observation, status, expected_exit, options)
+          if status.respond_to?(:termsig) && status.termsig
+            return "Minitest terminated by SIG#{Signal.signame(status.termsig) || status.termsig}"
+          end
           return "No completed Minitest observation" unless observation[:complete]
           return "Minitest exit #{status.exitstatus.inspect} disagrees with observed cases" unless status.exitstatus == expected_exit
 
@@ -54,14 +57,21 @@ module Ace
           end
         end
 
-        def failures(cases)
+        def interrupt(result)
+          result.merge(success: false, exit_code: 130,
+            stderr: [result[:stderr], "Test execution interrupted"].compact.reject(&:empty?).join("\n"),
+            incomplete_groups: result.fetch(:incomplete_groups) +
+              [{kind: "interrupt", files: result.fetch(:pending_files), reason: "Test execution interrupted"}])
+        end
+
+        def failures(cases, root: Dir.pwd)
           cases.filter_map do |entry|
             next unless %w[failed error].include?(entry.fetch(:status))
 
             file, line = entry.values_at(:file, :line)
             trace = entry.fetch(:backtrace, [])
             location = trace.filter_map { |frame| /\A(.+\.rb):(\d+)/.match(frame) }.find do |frame|
-              frame[1] == file || (frame[1].start_with?(Dir.pwd + "/") && !frame[1].include?("/.ace-local/"))
+              frame[1] == file || (frame[1].start_with?(root + "/") && !frame[1].include?("/.ace-local/"))
             end
             if location
               file, line = location[1], location[2].to_i

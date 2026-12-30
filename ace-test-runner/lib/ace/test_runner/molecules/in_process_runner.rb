@@ -24,6 +24,16 @@ module Ace
         end
         private_constant :ExecutionTimeout
 
+        # Minitest may skip its normal shutdown on an exception. Only cancel
+        # workers created by this invocation, never an enclosing executor.
+        class GroupExecutor < Minitest::Parallel::Executor
+          def cancel
+            Array(@pool).each(&:kill).each(&:join)
+          end
+        end
+
+        private_constant :GroupExecutor
+
         def initialize(timeout: nil, launch_env:)
           @timeout = timeout
           @launch_env = launch_env  # Hermetic fixture environment applied for the test run
@@ -86,29 +96,9 @@ module Ace
             # would otherwise be re-run in subsequent groups
             Minitest::Runnable.runnables.clear
 
-            # Setup Minitest::Reporters BEFORE loading test files
-            # For in-process mode, we need to handle reporter state carefully
-            # because Minitest::Reporters.use! only works properly on first call
+            # Minitest.run installs a fresh reporter for each invocation.
             require "minitest/reporters"
-
-            # Create a fresh reporter for this group
-            reporter = Minitest::Reporters::DefaultReporter.new(io: $stdout)
-
-            # If this isn't the first group, we need to replace the existing reporter
-            if Minitest.reporter && Minitest.reporter.reporters
-              $stdout.flush
-              Minitest.reporter.reporters.clear
-              Minitest.reporter.reporters << reporter
-              # Reset reporter state for the new group
-              reporter.start_time = nil
-              # NOTE: Known limitation - progress dots don't show for subsequent groups
-              # in in-process mode. This appears to be a Minitest::Reporters limitation
-              # where some internal state prevents proper output after the first run.
-              # Test counts and results are still accurate.
-            else
-              # First group - use the standard setup
-              Minitest::Reporters.use! reporter
-            end
+            Minitest::Reporters.use! Minitest::Reporters::DefaultReporter.new(io: $stdout)
 
             # Load the test files
             files_to_load.uniq.each do |file|
@@ -287,7 +277,8 @@ module Ace
           # report for this invocation.
           interrupted = false
           previous_executor = Minitest.parallel_executor
-          Minitest.parallel_executor = Minitest::Parallel::Executor.new(1)
+          executor = GroupExecutor.new(1)
+          Minitest.parallel_executor = executor
           previous_handler = Signal.trap("INT") do
             interrupted = true
             raise Interrupt
@@ -299,6 +290,7 @@ module Ace
           ensure
             Signal.trap("INT", previous_handler)
             Minitest.parallel_executor = previous_executor
+            executor.cancel
           end
         end
       end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../formatters/base_formatter"
+require_relative "../formatters/compact_output"
 require_relative "../molecules/config_loader"
 require_relative "../molecules/ruby_scope"
 require_relative "../atoms/report_directory_resolver"
@@ -52,6 +53,7 @@ module Ace
 
           run_with_package_context
         rescue Interrupt
+          raise if @publishing
           raise unless @resume_context && @running_files && !File.exist?(@execution_evidence.path)
 
           record_interruption
@@ -70,7 +72,11 @@ module Ace
             description = {target: scope.target, targets: scope.resolver.available_targets, modules: config.modules.keys}
             unless list
               selected = scope.files
-              raise Error, "No test files found for target #{scope.target.inspect} in #{Dir.pwd}" if selected.empty?
+              if selected.empty?
+                raise Error, "No test files found for target #{scope.target.inspect} in #{Dir.pwd}" unless @options[:plan]
+
+                description[:reason] = "No files for target #{scope.target}"
+              end
               Molecules::SelectionResolver.resolve(selected)
               description[:files] = selected
               description[:cost] = (scope.target == "fast") ? "fast" : "explicit"
@@ -161,22 +167,7 @@ module Ace
           validate_resume_context
           test_files = execution_result.fetch(:files, test_files)
 
-          analyze_failures
-
-          # Generate and save report
-          report = build_report(test_files)
-
-          # Save reports if configured
-          if @configuration.save_reports
-            report_path = save_reports(report)
-            # Pass report path to formatter before outputting
-            @formatter.report_path = report_path if @formatter.respond_to?(:report_path=)
-          end
-
-          # Publish completion only after all optional report files are written.
-          @execution_evidence.publish(@result, files: report.files_tested, report_dir: @execution_report_dir)
-
-          finish_output
+          publish_result(test_files)
 
           # Display profile results if requested
           if @configuration.format != "compact" && @configuration.profile && @parsed_result[:test_times] && !@parsed_result[:test_times].empty?
@@ -298,20 +289,7 @@ module Ace
           cleanup_fixture
           validate_resume_context
 
-          analyze_failures
-
-          # Generate and save report
-          report = build_report(all_files)
-
-          if @configuration.save_reports
-            report_path = save_reports(report)
-            @formatter.report_path = report_path if @formatter.respond_to?(:report_path=)
-          end
-
-          # Publish completion only after all optional report files are written.
-          @execution_evidence.publish(@result, files: report.files_tested, report_dir: @execution_report_dir)
-
-          finish_output
+          publish_result(all_files)
 
           # Display profile results if requested
           if @configuration.format != "compact" && @configuration.profile && @parsed_result[:test_times] && !@parsed_result[:test_times].empty?
@@ -483,8 +461,17 @@ module Ace
         end
 
         def analyze_failures
+          output = Formatters::CompactOutput
+          secrets = output.secrets_for(@environment_policy)
           @result.failures_detail = @failure_analyzer.analyze_all(
-            Molecules::MinitestVerdict.failures(@result.cases), stderr: @result.stderr)
+            Molecules::MinitestVerdict.failures(@result.cases, root: @package_dir || Dir.pwd),
+            stderr: output.redact(@result.stderr, secrets)
+          )
+          @result.failures_detail.each do |failure|
+            failure.code_context&.fetch(:lines)&.each_value do |line|
+              line[:content] = output.redact(line[:content], secrets)
+            end
+          end
         end
 
         def cleanup_fixture
@@ -515,7 +502,8 @@ module Ace
             deprecations: parsed_result[:deprecations],
             raw_output: execution_result[:stdout],
             stderr: stderr.reject(&:empty?).join("\n"),
-            execution_success: !all_skipped && execution_result.fetch(:exit_code) != 2
+            interrupted: execution_result.fetch(:exit_code) == 130,
+            execution_success: !all_skipped && [0, 1].include?(execution_result.fetch(:exit_code))
           )
         end
 
@@ -604,7 +592,7 @@ module Ace
 
           require_relative "../molecules/repository_scope"
           require_relative "../molecules/input_snapshot"
-          repository = Molecules::RepositoryScope.new(@options[:repository_root] || Dir.pwd)
+          repository = Molecules::RepositoryScope.new(@options[:repository_root] || Dir.pwd, config_path: @options[:config_path])
           path = File.realpath(Dir.pwd)
           package = repository.packages.find { |entry| entry["path"] == path } || {"name" => File.basename(path), "path" => path}
           group = package.slice("name", "path").merge("entry_id" => @execution_evidence.entry_id)
@@ -637,20 +625,41 @@ module Ace
         end
 
         def record_interruption
-          if @execution_report_dir && File.exist?(File.join(@execution_report_dir, "report.json"))
-            raise Interrupt
-          end
-
-          @result = Models::TestResult.new(execution_success: false, interrupted: true,
-            pending_files: @running_files, stderr: "Test execution interrupted",
-            incomplete_groups: [{kind: "interrupt", files: @running_files, reason: "Test execution interrupted"}])
+          @result ||= Models::TestResult.new(pending_files: @running_files)
+          @result.execution_success = false
+          @result.interrupted = true
+          @result.stderr = [@result.stderr, "Test execution interrupted"].reject(&:empty?).join("\n")
+          @result.incomplete_groups << {kind: "interrupt", files: @result.pending_files, reason: "Test execution interrupted"}
           cleanup_fixture
-          report = build_report(@running_files)
           reserve_execution_report unless @execution_report_dir
-          @formatter.report_path = save_reports(report) if @configuration.save_reports
+          publish_result(@running_files)
+          130
+        end
+
+        def publish_result(files)
+          # Never re-enter an interrupted writer. Cards and immutable completion
+          # files must only be published once for a given execution identity.
+          @publishing = true
+          redact_case_diagnostics
+          analyze_failures
+          report = build_report(files)
+          if @configuration.save_reports
+            report_path = save_reports(report)
+            @formatter.report_path = report_path if @formatter.respond_to?(:report_path=)
+          end
           @execution_evidence.publish(@result, files: report.files_tested, report_dir: @execution_report_dir)
           finish_output
-          130
+        end
+
+        def redact_case_diagnostics
+          output = Formatters::CompactOutput
+          secrets = output.secrets_for(@environment_policy)
+          @result.cases.each do |entry|
+            %i[message reason].each do |key|
+              entry[key] = output.redact(entry[key], secrets) if entry[key]
+            end
+            entry[:backtrace] = entry[:backtrace].map { |line| output.redact(line, secrets) } if entry[:backtrace]
+          end
         end
 
         def build_report(files)

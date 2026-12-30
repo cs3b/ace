@@ -466,7 +466,14 @@ The command and suite use the same exit codes. A completed passing selection ret
 assertion failure or test error returns `1`. Invalid arguments, empty selections and unverifiable
 execution return `2`. An interrupted invocation returns `130`. With fail-fast, any groups that did not
 start appear as pending in the report. An invalid argument or empty preflight selection creates no
-execution report.
+execution report. A valid Ruby `--plan` can list a package with zero matching files
+and still show deferred work. This does not authorize an empty execution.
+
+A Ruby interruption during execution saves completed group results and identifies
+unfinished files when report saving is enabled. An interruption during publication
+can leave a partial directory. Only use runs with completion evidence for recovery.
+Case messages and backtraces redact credential assignments and configured secrets.
+Keep reports private. Raw logs can contain the original diagnostics.
 
 The runner records cases from Minitest independently of terminal output. It treats a skipped case as
 unexpected unless the project configuration explicitly permits the exact class and method on the

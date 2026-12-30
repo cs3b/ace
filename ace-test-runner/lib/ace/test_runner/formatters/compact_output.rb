@@ -28,6 +28,18 @@ module Ace
           parts.join(", ")
         end
 
+        def secrets_for(environment)
+          environment.overrides.filter_map do |key, value|
+            value if environment.credential_like?(key) && !value.empty?
+          end.sort_by { |value| -value.size }
+        end
+
+        def redact(value, secrets)
+          text = value.to_s.encode("UTF-8", invalid: :replace, undef: :replace)
+          secrets.reduce(text) { |message, secret| message.gsub(secret, "[redacted]") }
+            .gsub(SECRET_VALUE, '\1[redacted]')
+        end
+
         def clean(text)
           text.to_s.encode("UTF-8", invalid: :replace, undef: :replace)
             .gsub(ANSI_CONTROL, "").gsub(/[[:cntrl:]]/, " ")

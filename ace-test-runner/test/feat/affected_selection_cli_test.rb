@@ -73,6 +73,22 @@ class AffectedSelectionCliTest < Minitest::Test
     JSON.parse(File.read(files.first))
   end
 
+  def test_empty_affected_fast_plan_keeps_deferred_work_and_refuses_execution
+    with_repository do |root, _base|
+      File.delete(File.join(root, "other/test/fast/other_test.rb"))
+      output, code = cli(root, "--affected", "--plan")
+      assert_equal 0, code, output
+      entry = saved_plan(root).fetch("packages").fetch(0)
+      assert_equal "other", entry.fetch("package")
+      assert_empty entry.fetch("files")
+      assert_equal "no Fast files", entry.fetch("execution")
+      assert_includes entry.fetch("deferred").map { |group| group.fetch("target") }, "feat"
+      output, code = cli(root, "--affected")
+      assert_equal 2, code, output
+      refute File.exist?(File.join(root, "executed"))
+    end
+  end
+
   def test_impacts_direct_and_transitive_consumers_on_both_sides_of_the_diff
     with_repository do |root, base|
       git(root, "mv", "core/lib/value.rb", "core/lib/moved.rb")

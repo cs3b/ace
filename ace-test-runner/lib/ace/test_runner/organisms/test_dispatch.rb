@@ -191,7 +191,7 @@ module Ace
             entries.each do |description|
               receipt = reusable[description.fetch(:path)]
               description[:resume_available] = receipt if receipt
-              description[:execution] = "fresh Fast"
+              description[:execution] = (description[:files] == []) ? "no Fast files" : "fresh Fast"
             end
             return write_plan(entries, impact.excluded, details: details)
           end

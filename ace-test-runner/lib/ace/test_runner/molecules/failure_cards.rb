@@ -16,9 +16,7 @@ module Ace
           @directory = directory
           @evidence = evidence
           @target = target
-          @secrets = environment.overrides.filter_map do |key, value|
-            value if environment.credential_like?(key) && !value.empty?
-          end.sort_by { |value| -value.size }
+          @secrets = Formatters::CompactOutput.secrets_for(environment)
         end
 
         def save(result)
@@ -159,7 +157,7 @@ module Ace
         end
 
         def tidy(value)
-          message = @secrets.reduce(value.to_s) { |text, secret| text.gsub(secret, "[redacted]") }
+          message = Formatters::CompactOutput.redact(value, @secrets)
           Formatters::CompactOutput.truncate(Formatters::CompactOutput.clean(message), 512)
         end
 

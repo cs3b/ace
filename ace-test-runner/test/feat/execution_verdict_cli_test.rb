@@ -222,6 +222,16 @@ class ExecutionVerdictCliTest < Minitest::Test
     end
   end
 
+  def test_case_diagnostics_are_redacted_before_publishing_the_digest
+    body = passing.sub("assert true", 'flunk "token=controlled-fixture"')
+    with_package("failure/secret_test.rb" => body) do |root|
+      output, status, _, report = run_cli(root, "all", "--subprocess")
+      assert_equal 1, status.exitstatus, output
+      assert_includes report.dig("result", "cases", 0, "message"), "token=[redacted]"
+      refute_includes report.fetch("result").to_json, "controlled-fixture"
+    end
+  end
+
   def test_child_signal_is_failure_without_completed_errors
     with_package("failure/signal_test.rb" => "Process.kill('TERM', Process.pid)\n") do |root|
       summary = assert_failed(root, "all", "--subprocess")
@@ -264,7 +274,8 @@ class ExecutionVerdictCliTest < Minitest::Test
 
   def test_operator_interrupt_exits_130_without_new_success_artifact
     %w[--direct --subprocess].each do |mode|
-      with_package("failure/slow_test.rb" => <<~RUBY) do |root|
+      with_package("first/ok_test.rb" => passing, "last/later_test.rb" => passing("marker"),
+        "failure/slow_test.rb" => <<~RUBY) do |root|
         require "minitest/autorun"
         class InterruptProbe < Minitest::Test
           def test_sleep
@@ -294,6 +305,11 @@ class ExecutionVerdictCliTest < Minitest::Test
         interrupted = JSON.parse(File.read(summaries.first))
         assert_equal 130, interrupted.fetch("exit_code")
         assert_equal false, interrupted.fetch("success")
+        assert_equal 1, interrupted.fetch("passed")
+        details = JSON.parse(File.read(File.join(File.dirname(summaries.first), "report.json"))).fetch("result")
+        assert_equal %w[slow_test.rb later_test.rb], details.fetch("pending_files").map { |file| File.basename(file) }
+        assert_equal ["test_pass"], details.fetch("cases").map { |entry| entry.fetch("name") }
+        refute File.exist?(File.join(root, "marker"))
         assert_equal original, File.binread(stale)
       end
     end

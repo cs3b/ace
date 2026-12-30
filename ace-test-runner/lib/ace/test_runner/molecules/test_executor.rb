@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require "open3"
+require "tempfile"
+require_relative "execution_evidence"
 require "timeout"
 require "ostruct"
 require "tmpdir"
@@ -49,13 +50,7 @@ module Ace
           command = command.sub(/^MT_NO_AUTORUN=1\s+/, "") if command.is_a?(String)
 
           begin
-            if @timeout
-              Timeout.timeout(@timeout) do
-                stdout, stderr, status = Open3.capture3(env, *Array(command), unsetenv_others: true)
-              end
-            else
-              stdout, stderr, status = Open3.capture3(env, *Array(command), unsetenv_others: true)
-            end
+            stdout, stderr, status = capture(env, command)
           rescue Timeout::Error
             stderr = "Test execution timed out after #{@timeout} seconds"
             timed_out = true
@@ -135,9 +130,44 @@ module Ace
           end
 
           merge_file_results(results, files)
+        rescue Interrupt
+          raise if results.nil? || results.empty?
+
+          MinitestVerdict.interrupt(merge_file_results(results, files))
         end
 
         private
+
+        # Open3.capture3 joins the child before a surrounding timeout can
+        # terminate it. Own the wait and reap the child on every aborted wait.
+        def capture(env, command)
+          own_group = !ENV.key?(ExecutionEvidence::CHANNEL)
+          Tempfile.create("ace-test-out") do |out|
+            Tempfile.create("ace-test-err") do |err|
+              pid = Process.spawn(env, *Array(command), unsetenv_others: true, pgroup: own_group,
+                in: File::NULL, out: out, err: err)
+              begin
+                status = Timeout.timeout(@timeout) { Process.wait2(pid).last }
+              ensure
+                stop_child(pid, own_group) unless status
+              end
+              out.rewind
+              err.rewind
+              [out.read, err.read, status]
+            end
+          end
+        end
+
+        def stop_child(pid, own_group)
+          begin
+            Process.kill("KILL", own_group ? -pid : pid)
+          rescue Errno::ESRCH
+            # The process may already be exiting. Still collect its status.
+          end
+          Process.wait(pid)
+        rescue Errno::ECHILD
+          nil
+        end
 
         def empty_result
           {
