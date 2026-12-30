@@ -2,12 +2,15 @@
 // Vitest 4 and @playwright/test. No downloads or browsers are required.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import AcePlaywrightReporter from "../../lib/ace/test_runner/javascript/playwright_reporter.mjs";
 
 const repository = process.cwd();
-const root = mkdtempSync(join(repository, "ace-adapters-"));
+const scratchRoot = join(repository, ".ace-local", "test");
+mkdirSync(scratchRoot, { recursive: true });
+const root = mkdtempSync(join(scratchRoot, "ace-adapters-"));
 function fixture(name, text) {
   const file = join(root, name);
   writeFileSync(file, text, { flag: "wx" });
@@ -32,6 +35,13 @@ function execute(engine, group, expected = 0) {
 }
 
 try {
+  for (const [mode, serial, unknown] of [["parallel", false, false], ["serial", true, false], ["changed", true, true], [undefined, true, true]]) {
+    const reporter = new AcePlaywrightReporter();
+    const parent = { _parallelMode: mode, project: () => ({ name: "unit", use: {} }) };
+    reporter.onBegin({ rootDir: root }, { allTests: () => [{ parent, location: {} }], suites: [] });
+    const [test] = reporter.observation.inventory;
+    assert.deepEqual([test.serial, test.unknown_mode], [serial, unknown]);
+  }
   fixture("package.json", '{"name":"probe","type":"module"}');
   for (const engine of ["node", "vitest"]) {
     const file = fixture(engine + ".test.mjs", [

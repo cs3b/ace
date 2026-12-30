@@ -8,6 +8,8 @@ module Ace
     module Molecules
       # Handles storage of test reports to filesystem
       class ReportStorage
+        RUN_ID = /\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/
+
         def initialize(base_dir: ".ace-local/test/reports")
           @base_dir = base_dir
         end
@@ -30,7 +32,7 @@ module Ace
           end
           candidates = report_directories.select do |path|
             name = File.basename(path)
-            name.match?(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/) && name.start_with?(reference)
+            name.match?(RUN_ID) && name.start_with?(reference)
           end
           raise Error, "Saved run #{reference} was not found or has been removed" if candidates.empty?
           raise Error, "Saved run prefix #{reference} is ambiguous" unless candidates.one?
@@ -195,7 +197,7 @@ module Ace
           cutoff_time = Time.now - (max_age_days * 24 * 60 * 60)
           deleted = []
 
-          # In centralized mode, base_dir contains package subfolders; in legacy mode it may contain reports directly.
+          # Apply retention separately to the direct, package and suite scopes.
           reports_by_scope = report_directories
             .map { |d| report_info(d) }
             .compact
@@ -301,12 +303,8 @@ module Ace
 
           summary = JSON.parse(File.read(summary_file), symbolize_names: true)
           return unless summary.is_a?(Hash) && summary[:timestamp].is_a?(String)
-          if summary.key?(:execution_id)
-            return unless summary[:execution_id] == File.basename(dir)
-          else
-            # Legacy reports have descriptive directory names and no run ID.
-            return unless %i[success total passed failed].all? { |key| summary.key?(key) }
-          end
+          id = File.basename(dir)
+          return unless id.match?(RUN_ID) && summary[:execution_id] == id
 
           {
             path: dir,

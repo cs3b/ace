@@ -4,18 +4,19 @@ function description(test) {
   const project = test.parent.project();
   const path = [];
   let serial = false;
+  let unknownMode = false;
   for (let parent = test.parent; parent; parent = parent.parent) {
     if (parent.type === "describe") path.unshift(parent.title);
     // Playwright exposes serial mode only on its native suite. A reporter
     // schema change must not silently turn a serial group into single cases.
-    if (!["none", "default", "parallel", "serial"].includes(parent._parallelMode) ||
-        parent._parallelMode === "serial") serial = true;
+    if (!["none", "default", "parallel", "serial"].includes(parent._parallelMode)) unknownMode = true;
+    if (parent._parallelMode === "serial") serial = true;
   }
   return {
     engine_id: test.id, project: project.name, browser: project.use.browserName ?? project.use.defaultBrowserType ?? "chromium",
     file: test.location.file, line: test.location.line, column: test.location.column,
     suite_path: path, name: test.title, variant: test.repeatEachIndex ?? 0,
-    expected: test.expectedStatus, retries: test.retries, serial,
+    expected: test.expectedStatus, retries: test.retries, serial: serial || unknownMode, unknown_mode: unknownMode,
   };
 }
 

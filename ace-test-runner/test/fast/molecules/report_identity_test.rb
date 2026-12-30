@@ -25,9 +25,16 @@ class ReportIdentityTest < Minitest::Test
       assert_raises(Ace::TestRunner::Error) { store.resolve_run(File.basename(nested)) }
       foreign = File.join(root, "unrelated")
       FileUtils.mkdir_p(foreign)
-      File.write(File.join(foreign, "summary.json"), JSON.generate(timestamp: "2020-01-01T00:00:00Z"))
+      old = {timestamp: "2020-01-01T00:00:00Z", success: true, total: 1, passed: 1, failed: 0}
+      File.write(File.join(foreign, "summary.json"), JSON.generate(old.merge(execution_id: "unrelated")))
+      unidentified = store.reserve
+      File.write(File.join(unidentified, "summary.json"), JSON.generate(old))
+      mismatch = store.reserve
+      File.write(File.join(mismatch, "summary.json"), JSON.generate(old.merge(execution_id: id)))
       assert_empty store.cleanup_old_reports(keep: 0, max_age_days: 1)
       assert File.exist?(foreign)
+      assert File.exist?(unidentified)
+      assert File.exist?(mismatch)
       assert File.exist?(nested)
     end
   end

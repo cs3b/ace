@@ -92,7 +92,8 @@ function qualify(primary, group) {
     const action = group.explicit_scope
       ? `Run ${group.explicit_scope.map((part) => JSON.stringify(part)).join(" ")} explicitly.`
       : `Declare a module for ${group.project} and run that project scope explicitly.`;
-    throw new SelectionError(`Playwright selection requires an indivisible group. ${action}`);
+    const reason = selected.some((test) => test.unknown_mode) ? "Unrecognized Playwright suite mode. " : "";
+    throw new SelectionError(`${reason}Playwright selection requires an indivisible group. ${action}`);
   }
   return selected;
 }
