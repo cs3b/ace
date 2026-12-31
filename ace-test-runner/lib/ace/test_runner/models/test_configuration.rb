@@ -9,7 +9,7 @@ module Ace
           :verbose, :filter, :fix_deprecations, :patterns,
           :timeout, :parallel, :color, :per_file, :targets,
           :target, :config_path, :failure_limits, :profile,
-          :execution, :files, :run_in_single_batch, :environment
+          :execution, :files, :run_in_single_batch, :environment, :allowed_skips, :module_name, :modules
 
         def initialize(attributes = {})
           @format = attributes[:format] || "progress"  # Default to per-test progress
@@ -33,15 +33,18 @@ module Ace
           @files = attributes[:files]  # Specific files to test (overrides target/patterns)
           @run_in_single_batch = attributes[:run_in_single_batch] || false
           @environment = attributes[:environment] || {}  # Hermetic fixture environment configuration
+          @allowed_skips = attributes[:allowed_skips] || {}
+          @modules = attributes[:modules] || {}
+          @module_name = attributes[:module_name]
         end
 
         def valid_format?
-          %w[json progress progress-file].include?(format)
+          %w[compact json progress progress-file].include?(format)
         end
 
         def validate!
           unless valid_format?
-            raise ArgumentError, "Unknown format '#{format}'. Valid formats: progress, progress-file, json"
+            raise ArgumentError, "Unknown format '#{format}'. Valid formats: compact, progress, progress-file, json"
           end
 
           if save_reports && !writable_directory?(report_dir)

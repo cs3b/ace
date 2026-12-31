@@ -16,9 +16,13 @@ module Ace
 
           {
             total_tests: results.sum { |r| r[:total] || 0 },
+            fresh_tests: results.reject { |result| result[:reused] }.sum { |result| result[:total] || 0 },
+            reused_tests: results.select { |result| result[:reused] }.sum { |result| result[:total] || 0 },
             total_passed: results.sum { |r| r[:passed] || 0 },
             total_failed: results.sum { |r| (r[:failed] || 0) + (r[:errors] || 0) },
             total_skipped: results.sum { |r| r[:skipped] || 0 },
+            operations: results.sum { |result| result.fetch(:operations, 0) },
+            operation_failures: results.sum { |result| result.fetch(:operation_failures, 0) },
             total_assertions: results.sum { |result| result[:assertions] || 0 },
             assertions_failed: 0,
             total_duration: results.map { |r| r[:duration] || 0 }.max,
@@ -33,8 +37,9 @@ module Ace
           @packages.map do |package|
             runtime_result(package) || {
               package: package["name"], path: package["path"], entry_id: package["entry_id"],
-              report_dir: nil, success: false, error: "No verified execution completion evidence",
-              total: 0, passed: 0, failed: 0, errors: 1, assertions: 0
+              report_dir: nil, success: false, state: package["started"] ? "running" : "pending",
+              error: "No verified execution completion evidence",
+              total: 0, passed: 0, failed: 0, errors: 0, assertions: 0, exit_code: 2
             }
           end
         end
@@ -72,12 +77,20 @@ module Ace
             execution_id: results[:execution_id],
             entry_id: package["entry_id"],
             success: status[:success],
+            reused: status[:reused] == true,
+            state: status[:reused] ? "reused" : (status[:interrupted] ? "interrupted" : "completed"),
+            resume_reason: package["resume_reason"],
+            proof_entry_id: status[:proof_entry_id] || package["entry_id"],
+            exit_code: results[:exit_code],
+            pending_files: results[:pending_files] || [],
             error: results[:error],
             total: total,
             passed: results[:passed] || 0,
             failed: failures,
             errors: errors,
             skipped: skipped,
+            operations: results.fetch(:operations, 0),
+            operation_failures: results.fetch(:operation_failures, 0),
             duration: results[:duration] || status[:elapsed] || 0,
             assertions: results[:assertions] || 0
           }

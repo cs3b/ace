@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../test_helper"
+require "minitest/mock"
 require "ace/bundle/atoms/preset_validator"
 require "ace/bundle/molecules/preset_manager"
 
@@ -63,8 +64,12 @@ class PresetValidatorTest < AceTestCase
   end
 
   def test_validate_presets_identifies_valid_and_missing
-    # This test requires actual preset files, so it's more of an integration test
-    # For now, we'll skip it unless we set up fixture presets
-    skip "Requires fixture preset setup"
+    @preset_manager.stub(:preset_exists?, ->(name) { name == "base" }) do
+      result = Ace::Bundle::Atoms::PresetValidator.validate_presets(%w[base missing], @preset_manager)
+
+      assert_equal({success: false, valid: ["base"], missing: ["missing"]}, result)
+      assert_equal({success: true, valid: ["base"], missing: []},
+        Ace::Bundle::Atoms::PresetValidator.validate_presets(["base"], @preset_manager))
+    end
   end
 end

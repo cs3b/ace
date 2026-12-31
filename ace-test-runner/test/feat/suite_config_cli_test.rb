@@ -45,14 +45,27 @@ class SuiteConfigCliTest < Minitest::Test
     JSON.parse(line.delete_prefix("SELECTED="))
   end
 
+  def test_unexpected_selector_points_to_the_explicit_option
+    with_config do |root|
+      output, status = run_cli(root, "feat")
+      assert_equal 2, status.exitstatus
+      assert_includes output, "Unexpected argument"
+      assert_includes output, "feat"
+      assert_includes output, "--target"
+      refute_includes output, "SELECTED="
+    end
+  end
+
   def test_explicit_relative_and_absolute_files_replace_the_cascade
     with_config do |root|
       path = File.join(root, "chosen.yml")
       File.write(path, YAML.dump(config("chosen")))
+      expected = config("chosen")
+      expected.fetch("test_suite").merge!("compact" => true, "output_format" => nil)
       ["chosen.yml", path].each do |argument|
         output, status = run_cli(root, "--config", argument)
         assert status.success?, output
-        assert_equal config("chosen"), selected(output)
+        assert_equal expected, selected(output)
       end
     end
   end

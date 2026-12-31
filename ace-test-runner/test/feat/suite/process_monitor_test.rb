@@ -9,6 +9,10 @@ module Ace
   module TestRunner
     module Suite
       class ProcessMonitorTest < Minitest::Test
+        def test_refuses_a_worker_limit_that_would_never_dispatch
+          assert_raises(ArgumentError) { ProcessMonitor.new(0) }
+        end
+
         def test_build_command_forces_single_batch_for_suite_execution
           skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
 
@@ -28,26 +32,58 @@ module Ace
 
           assert_includes command, "--run-in-single-batch"
           assert_equal [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby,
-            monitor.send(:ace_test_executable), "--run-in-single-batch", "--format", "progress",
+            monitor.send(:ace_test_executable), "--package", "/tmp/ace-sample", "--run-in-single-batch", "--format", "progress",
             "--no-save-reports", "--fail-fast", "--no-color", "--report-dir", "/tmp/reports/sample"], command
         end
 
-        def test_installed_suite_worker_command_uses_installed_launcher_without_bundler_bootstrap
+        def test_installed_suite_worker_command_preserves_selected_specifications
           skip checkout_monitor_definition_notice unless checkout_monitor_definition_live?
 
           monitor = ProcessMonitor.new
           package = {"name" => "ace-sample", "path" => "/tmp/ace-sample"}
-          launcher = File.join(Gem.dir, "bin", "ace-test")
-
           command = nil
           Ace::Support::Cli::Toolchain.stub(:installed?, true) do
-            Ace::Support::Cli::Toolchain.stub(:executable, launcher) do
+            Ace::Support::Cli::Toolchain.stub(:verify_loaded!, nil) do
               command = monitor.send(:build_command, package, {"format" => "progress"})
             end
           end
 
-          assert_equal [RbConfig.ruby, launcher, "--run-in-single-batch", "--format", "progress"], command
-          refute_includes command, "-rbundler/setup"
+          assert_equal [RbConfig.ruby, "-e", ProcessMonitor::INSTALLED_WORKER_BOOTSTRAP, "--"], command.first(4)
+          count = Integer(command.fetch(4))
+          specifications = command.slice(5, count)
+          assert_empty Gem.loaded_specs.values.map(&:loaded_from) - specifications
+          default_specs = Gem::Specification.default_stubs.reject { |spec| Gem.loaded_specs.key?(spec.name) }
+          assert_empty default_specs.map(&:loaded_from) - specifications
+          assert_equal ["--package", "/tmp/ace-sample",
+            "--run-in-single-batch", "--format", "progress"], command.drop(5 + count)
+        end
+
+        def test_installed_worker_pins_dependencies_before_activating_their_consumers
+          Dir.mktmpdir do |root|
+            selected = File.join(root, "selected")
+            ambient = File.join(root, "ambient")
+            dependency = write_spec(selected, "worker-support")
+            other = write_spec(ambient, "worker-support")
+            runner = write_spec(selected, "ace-test-runner", dependency: "worker-support")
+            bin = File.join(selected, "gems", "ace-test-runner-1.0", "bin", "ace-test")
+            FileUtils.mkdir_p(File.dirname(bin))
+            File.write(bin, 'puts Gem.loaded_specs.fetch("worker-support").loaded_from')
+            File.chmod(0o755, bin)
+
+            env = {"GEM_HOME" => ambient, "GEM_PATH" => ambient, "HOME" => root}
+            bootstrap = ProcessMonitor::INSTALLED_WORKER_BOOTSTRAP
+            args = ["--", "2", runner, dependency]
+            output, error, status = Open3.capture3(env, RbConfig.ruby, "-e", bootstrap, *args, unsetenv_others: true)
+            assert status.success?, error
+            assert_equal dependency, output.strip
+
+            # A different specification already activated by Ruby cannot be replaced safely.
+            preload = "Gem::Specification.load(#{other.inspect}).activate\n"
+            output, error, status = Open3.capture3(env, RbConfig.ruby, "-e", preload + bootstrap, *args, unsetenv_others: true)
+            refute status.success?
+            assert_empty output
+            assert_includes error, "Installed ACE worker gem selection changed"
+          end
         end
 
         class FakeProcessMonitor < ProcessMonitor
@@ -61,6 +97,31 @@ module Ace
 
           def build_command(package, _options)
             @command_map.fetch(package["name"])
+          end
+        end
+
+        def test_worker_exit_cleans_a_descendant_that_ignores_term_before_reusing_the_slot
+          Dir.mktmpdir do |tmpdir|
+            package = package_config(tmpdir, "ace-early-exit")
+            marker = File.join(tmpdir, "descendant")
+            leader = <<~RUBY
+              pid = spawn(RbConfig.ruby, "-e", "trap('TERM', 'IGNORE'); File.write(ARGV.first, Process.pid); sleep 10",
+                ARGV.first, out: File::NULL, err: File::NULL)
+              sleep 0.01 until File.exist?(ARGV.first)
+              exit 2
+            RUBY
+            monitor = FakeProcessMonitor.new(command_map: {"ace-early-exit" => [RbConfig.ruby, "-e", leader, marker]},
+              max_parallel: 1, package_timeout: 5, termination_grace_period: 0.05)
+            monitor.start_package(package, {}) { |_package, _status, _output| }
+            wait_until(timeout: 5) do
+              monitor.check_processes
+              !monitor.running?
+            end
+            pid = Integer(File.read(marker))
+            wait_until(timeout: 2) { process_dead?(pid) }
+            assert process_dead?(pid)
+          ensure
+            monitor&.stop_all if monitor&.running?
           end
         end
 
@@ -195,12 +256,26 @@ module Ace
             refute_nil final_status
             refute final_status[:success]
             assert_equal 0, final_status.dig(:results, :tests)
-            assert_equal 1, final_status.dig(:results, :errors)
-            assert_match(/boom|status 1/, final_status.dig(:results, :error))
+            assert_equal 0, final_status.dig(:results, :errors)
+            assert_equal 2, final_status[:verdict]
+            assert_match(/completion evidence/, final_status.dig(:results, :error))
+            assert_match(/boom/, final_status.dig(:results, :error))
           end
         end
 
         private
+
+        def write_spec(home, name, dependency: nil)
+          spec = Gem::Specification.new do |gem|
+            gem.name = name
+            gem.version = "1.0"
+            gem.add_runtime_dependency(dependency, "= 1.0") if dependency
+          end
+          path = File.join(home, "specifications", spec.spec_name)
+          FileUtils.mkdir_p(File.dirname(path))
+          File.write(path, spec.to_ruby)
+          path
+        end
 
         # Ruby feature matching keeps the first-loaded definition live: on an
         # installed runtime in direct mode the booted published runner wins and

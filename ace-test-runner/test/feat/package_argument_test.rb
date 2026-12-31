@@ -325,7 +325,7 @@ class PackageArgumentTest < Minitest::Test
 
   # Run ace-test with real subprocess (slow, for end-to-end validation)
   def run_ace_test(*args)
-    cmd = ["bundle", "exec", "ruby", File.join(@project_root, "ace-test-runner/exe/ace-test")] + args
+    cmd = ["bundle", "exec", "ruby", File.join(@project_root, "ace-test-runner/exe/ace-test"), "--format", "progress"] + args
     stdout, stderr, status = Open3.capture3(*cmd)
     [stdout + stderr, status]
   end

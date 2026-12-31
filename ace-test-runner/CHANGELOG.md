@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Select JavaScript workspaces, Vitest cases, Node tests and Playwright projects alongside Ruby packages.
+- Recheck affected packages, rerun verified failures by issue and resume incomplete work from saved evidence.
+- Inspect protected Full obligations without starting a controller job.
+
+### Changed
+
+- Bare `ace-test` runs the declared repository Fast checks. Pass a package for a narrower run.
+- Print a compact verdict and save per-issue diagnostics. Suite output supports `--quiet`, `--format` and `--no-save-reports`.
+- Return 1 for confirmed test failures, 2 for incomplete or invalid requests and 130 for interruption.
+
+### Fixed
+
+- Accept links to directories covered by the selected Git inputs during protected runs. Changing a link or its destination invalidates saved results.
+
 ## [0.28.5] - 2026-12-20
 
 ### Changed

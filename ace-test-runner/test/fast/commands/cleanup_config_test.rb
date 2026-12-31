@@ -3,6 +3,7 @@
 require_relative "../../test_helper"
 require "ace/test_runner/cli"
 require "json"
+require "securerandom"
 
 class CleanupConfigTest < Minitest::Test
   include TestHelper
@@ -23,11 +24,13 @@ class CleanupConfigTest < Minitest::Test
 
       # Create fake report directories with proper summary.json files
       old_timestamp = (Time.now - (40 * 24 * 60 * 60)).iso8601
-      3.times do |i|
-        report_path = File.join(custom_report_dir, "report#{i}")
+      3.times do
+        id = SecureRandom.uuid
+        report_path = File.join(custom_report_dir, id)
         FileUtils.mkdir_p(report_path)
         # Create summary.json with old timestamp (required by cleanup logic)
         File.write(File.join(report_path, "summary.json"), JSON.generate({
+          execution_id: id,
           timestamp: old_timestamp,
           success: true,
           passed: 1,
@@ -78,7 +81,9 @@ class CleanupConfigTest < Minitest::Test
 
       # Create report with summary.json in both directories
       old_timestamp = (Time.now - (40 * 24 * 60 * 60)).iso8601
+      id = SecureRandom.uuid
       summary_content = JSON.generate({
+        execution_id: id,
         timestamp: old_timestamp,
         success: true,
         passed: 1,
@@ -86,11 +91,11 @@ class CleanupConfigTest < Minitest::Test
         total: 1
       })
 
-      FileUtils.mkdir_p(File.join(config_report_dir, "old_report"))
-      File.write(File.join(config_report_dir, "old_report", "summary.json"), summary_content)
+      FileUtils.mkdir_p(File.join(config_report_dir, id))
+      File.write(File.join(config_report_dir, id, "summary.json"), summary_content)
 
-      FileUtils.mkdir_p(File.join(cli_report_dir, "old_report"))
-      File.write(File.join(cli_report_dir, "old_report", "summary.json"), summary_content)
+      FileUtils.mkdir_p(File.join(cli_report_dir, id))
+      File.write(File.join(cli_report_dir, id, "summary.json"), summary_content)
 
       # Run cleanup WITH --report-dir CLI option
       command = Ace::TestRunner::CLI::Commands::Test.new

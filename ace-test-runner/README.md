@@ -18,13 +18,17 @@
 
 ![ace-test-runner demo](docs/demo/ace-test-runner-getting-started.gif)
 
-`ace-test-runner` wraps [Minitest](https://github.com/minitest/minitest) with smart target resolution, cross-package execution, and persistent reports so both developers and coding agents can run focused checks quickly, diagnose failures with context, and retain searchable execution history. It handles the execution side of testing; use [ace-test](../ace-test) for planning, review, and suite improvement workflows.
+`ace-test-runner` runs the declared Fast checks from the repository root or a
+nested directory. It supports Minitest, Vitest 4, Node tests and explicitly
+selected Playwright projects. Saved reports preserve case identities for
+diagnosis, exact reruns and recovery. Use the workflow package for test
+planning, review and suite improvement. [ace-test](../ace-test)
 
 ## How It Works
 
-1. Resolve the target package and test scope from a package name, target (`atoms`, `molecules`, `organisms`, `models`, `fast`, `feat`, `all`, `quick`), or direct `file:line` selector.
-2. Execute the matching tests with failure-oriented output and optional profiling of the slowest cases.
-3. Persist structured run reports for historical debugging and searchable triage across runs.
+1. Use `ace-test --list` to discover packages, targets and modules.
+2. Select a package and target, then narrow the scope to a module or file as needed.
+3. Use the printed report path to inspect issues and rerun supported exact cases.
 
 ## Hermetic by Default
 
@@ -41,15 +45,16 @@ See the [usage guide](docs/usage.md#hermetic-environment-contract) for the full 
 
 **Run package tests from anywhere in the monorepo** - execute [`ace-test [package]`](docs/usage.md) by name without changing directories, keeping outputs consistent across local and CI environments.
 
-**Target exactly the scope you need** - run by test targets (`ace-test atoms`, `ace-test molecules`) or direct file/line selectors (`ace-test test/file_test.rb:42`) to focus on the code you are changing.
+**Target exactly the scope you need** - run by test targets (`ace-test ace-test-runner atoms`, `ace-test ace-test-runner molecules`) or direct file/line selectors (`ace-test ace-test-runner test/fast/atoms/line_number_resolver_test.rb:17`) to focus on the code you are changing.
 
 **Keep fast-loop defaults tight** - run `ace-test <package>` for `fast` coverage by default, then opt into `feat` when you need deterministic feature checks with controlled IO.
 
 **Speed up triage on broken builds** - use failure-oriented output and persisted reports to locate regressions and continue diagnosis without rerunning broad suites.
 
-**Validate the full monorepo before shipping** - run `ace-test-suite` for cross-package execution orchestration, and use `ace-test-e2e <package>` when you need scenario E2E coverage.
+**Inspect protected qualification** - use `ace-test full --plan` to see the
+required groups. The protected controller admits execution.
 
-**Profile slow tests** - run `ace-test molecules --profile 10` to identify the slowest tests and prioritize optimization with [ace-test](../ace-test) performance audit workflows.
+**Profile slow tests** - run `ace-test ace-test-runner molecules --profile 10` to identify the slowest tests and prioritize optimization with [ace-test](../ace-test) performance audit workflows.
 
 ---
 [Getting Started](docs/getting-started.md) | [Usage Guide](docs/usage.md) | [Handbook - Skills, Agents, Templates](docs/handbook.md) | Part of [ACE](https://github.com/cs3b/ace)

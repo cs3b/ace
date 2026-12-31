@@ -1,20 +1,49 @@
 # frozen_string_literal: true
 
 require "securerandom"
+require "digest"
 
 module Ace
   module TestRunner
     module Molecules
       # Handles storage of test reports to filesystem
       class ReportStorage
+        RUN_ID = /\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/
+
         def initialize(base_dir: ".ace-local/test/reports")
           @base_dir = base_dir
         end
 
+        def saved_summaries
+          report_directories.filter_map do |directory|
+            path = File.join(directory, "summary.json")
+            next if File.symlink?(path)
+
+            data = JSON.parse(File.read(path))
+            data if data.is_a?(Hash) && data["execution_id"] == File.basename(directory)
+          rescue JSON::ParserError, SystemCallError
+            nil
+          end
+        end
+
+        def resolve_run(reference)
+          unless reference.is_a?(String) && reference.match?(/\A[0-9a-f][0-9a-f-]{3,35}\z/)
+            raise Error, "Specify a saved run ID or an unambiguous prefix of at least four characters"
+          end
+          candidates = report_directories.select do |path|
+            name = File.basename(path)
+            name.match?(RUN_ID) && name.start_with?(reference)
+          end
+          raise Error, "Saved run #{reference} was not found or has been removed" if candidates.empty?
+          raise Error, "Saved run prefix #{reference} is ambiguous" unless candidates.one?
+
+          File.expand_path(candidates.first)
+        end
+
         def reserve(execution_id = SecureRandom.uuid)
           ensure_base_directory
-          directory = File.join(File.expand_path(@base_dir), execution_id)
-          Dir.mkdir(directory)
+          directory = File.join(File.realpath(@base_dir), execution_id)
+          Dir.mkdir(directory, 0o700)
           directory
         end
 
@@ -27,7 +56,7 @@ module Ace
           case format
           when :json
             save_json_report(report, report_dir)
-            save_summary(report.result, report_dir)
+            save_summary(report.result, report_dir, metadata: report.metadata)
           when :markdown
             save_markdown_report(report, report_dir)
           when :all
@@ -56,7 +85,7 @@ module Ace
           stderr_file
         end
 
-        def save_summary(result, report_dir)
+        def save_summary(result, report_dir, metadata: {})
           ensure_directory(report_dir)
           summary_file = File.join(report_dir, "summary.json")
 
@@ -68,12 +97,22 @@ module Ace
             errors: result.errors,
             skipped: result.skipped,
             total: result.total_tests,
+            operations: result.operations.size,
+            operation_failures: result.operation_failures,
             pass_rate: result.pass_rate,
             duration: result.duration,
             success: result.success?,
-            timestamp: Time.now.iso8601
+            exit_code: result.exit_code,
+            timestamp: Time.now.utc.iso8601(6)
           }
 
+          summary_data[:resume] = metadata[:resume] if metadata[:resume]
+          summary_data[:lineage] = metadata[:lineage] if metadata[:lineage]
+          index = File.join(report_dir, "issues.json")
+          if File.file?(index)
+            summary_data[:issues] = "issues.json"
+            summary_data[:issues_digest] = Digest::SHA256.file(index).hexdigest
+          end
           File.open(summary_file, "wx") { |file| file.write(JSON.pretty_generate(summary_data)) }
           summary_file
         end
@@ -89,17 +128,14 @@ module Ace
           failures_file
         end
 
-        def save_individual_failure_reports(failures, report_dir, formatter, max_display: nil)
+        def save_individual_failure_reports(failures, report_dir, formatter)
           return [] if failures.empty?
 
           failures_dir = File.join(report_dir, "failures")
           ensure_directory(failures_dir)
 
-          # Limit number of individual .md files to max_display if specified
-          failures_to_save = max_display ? failures.take(max_display) : failures
-
           report_files = []
-          failures_to_save.each_with_index do |failure, index|
+          failures.each_with_index do |failure, index|
             filename = generate_failure_filename(failure, index + 1)
             filepath = File.join(failures_dir, filename)
 
@@ -161,7 +197,7 @@ module Ace
           cutoff_time = Time.now - (max_age_days * 24 * 60 * 60)
           deleted = []
 
-          # In centralized mode, base_dir contains package subfolders; in legacy mode it may contain reports directly.
+          # Apply retention separately to the direct, package and suite scopes.
           reports_by_scope = report_directories
             .map { |d| report_info(d) }
             .compact
@@ -249,7 +285,7 @@ module Ace
           files = [
             save_json_report(report, report_dir),
             save_markdown_report(report, report_dir),
-            save_summary(report.result, report_dir)
+            save_summary(report.result, report_dir, metadata: report.metadata)
           ]
 
           if report.result.has_failures?
@@ -266,6 +302,9 @@ module Ace
           return nil unless File.exist?(summary_file)
 
           summary = JSON.parse(File.read(summary_file), symbolize_names: true)
+          return unless summary.is_a?(Hash) && summary[:timestamp].is_a?(String)
+          id = File.basename(dir)
+          return unless id.match?(RUN_ID) && summary[:execution_id] == id
 
           {
             path: dir,
@@ -283,23 +322,23 @@ module Ace
         end
 
         def report_directories
-          top_level = Dir.glob(File.join(@base_dir, "*"))
-            .select { |d| File.directory?(d) && !File.symlink?(d) }
+          return [] unless Dir.exist?(@base_dir)
 
-          dirs = []
-          top_level.each do |entry|
-            if File.exist?(File.join(entry, "summary.json"))
-              dirs << entry
-              next
-            end
+          base = File.realpath(@base_dir)
+          # Direct, package and scoped npm paths. Never interpret a copied
+          # artifact nested inside an existing run as another report.
+          Dir.glob(["*/summary.json", "*/*/summary.json", "*/*/*/summary.json"], base: base).filter_map do |relative|
+            components = relative.split("/")
+            next if (1..components.size - 2).any? { |i| File.exist?(File.join(base, *components.take(i), "summary.json")) }
 
-            nested = Dir.glob(File.join(entry, "*"))
-              .select { |d| File.directory?(d) && !File.symlink?(d) }
-              .select { |d| File.exist?(File.join(d, "summary.json")) }
-            dirs.concat(nested)
+            path = File.join(base, relative)
+            directory = File.dirname(path)
+            next if File.symlink?(path) || File.realpath(directory) != directory
+
+            directory
+          rescue SystemCallError
+            nil
           end
-
-          dirs
         end
       end
     end

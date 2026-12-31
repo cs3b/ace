@@ -19,8 +19,9 @@ begin
   $stderr.flush
   exit!(exit_code.respond_to?(:to_i) ? exit_code.to_i : 0)
 rescue Ace::Support::Cli::Error => e
-  warn e.message
+  require_relative "../lib/ace/test_runner/formatters/compact_output"
+  $stderr.write(Ace::TestRunner::Formatters::CompactOutput.message("ERROR #{e.message}"))
   $stdout.flush
   $stderr.flush
-  exit!(e.exit_code)
+  exit!(e.exit_code == 1 ? 2 : e.exit_code)
 end

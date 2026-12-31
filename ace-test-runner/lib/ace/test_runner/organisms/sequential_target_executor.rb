@@ -17,10 +17,10 @@ module Ace
           all_files = []
           target_results = []
 
-          targets.each do |target|
+          targets = targets.reject { |target| target.fetch(:files).empty? }
+          targets.each_with_index do |target, index|
             target_name = target[:name]
             files = target[:files]
-            next if files.empty?
 
             # Notify formatter of target start
             if @formatter&.respond_to?(:on_target_start)
@@ -42,6 +42,7 @@ module Ace
               @result_parser.parse_output(result[:stdout])
             end
 
+            parsed[:summary] = Molecules::MinitestVerdict.summary(result.fetch(:cases))
             duration = Time.now - start_time
             success = result[:success]
 
@@ -54,6 +55,12 @@ module Ace
               files: files
             }
             target_results << target_result
+            all_results << result
+            all_files.concat(result.fetch(:files, files))
+            if result[:exit_code] == 130
+              remaining = targets.drop(index + 1).flat_map { |later| later.fetch(:files) }
+              return build_aggregated_result(target_results, all_files, all_results, pending: remaining)
+            end
 
             # Notify formatter of target completion
             if @formatter&.respond_to?(:on_target_complete)
@@ -65,18 +72,20 @@ module Ace
               )
             end
 
-            # Collect all results and files
-            all_results << result
-            all_files.concat(files)
-
             # Stop if target failed and fail_fast is enabled
             if fail_fast && !success
-              return build_aggregated_result(target_results, all_files, all_results, stopped: target_name)
+              pending = targets.drop(index + 1).flat_map { |target| target.fetch(:files) }
+              return build_aggregated_result(target_results, all_files, all_results, stopped: target_name,
+                pending: pending)
             end
           end
 
           # All targets completed successfully (or fail_fast not enabled)
           build_aggregated_result(target_results, all_files, all_results)
+        rescue Interrupt
+          pending = targets.drop(all_results.size).flat_map { |target| target.fetch(:files) }
+          partial = build_aggregated_result(target_results, all_files, all_results, pending: pending)
+          Molecules::MinitestVerdict.interrupt(partial)
         end
 
         private
@@ -119,7 +128,7 @@ module Ace
           aggregated
         end
 
-        def build_aggregated_result(target_results, all_files, all_results, stopped: nil)
+        def build_aggregated_result(target_results, all_files, all_results, stopped: nil, pending: [])
           # Aggregate all parsed results
           total_summary = {
             runs: 0,
@@ -174,6 +183,10 @@ module Ace
               test_times: all_test_times
             },
             files: all_files.uniq,
+            cases: all_results.flat_map { |result| result.fetch(:cases) },
+            incomplete_groups: all_results.flat_map { |result| result.fetch(:incomplete_groups, []) },
+            exit_code: all_results.map { |result| result.fetch(:exit_code) }.max || 2,
+            pending_files: all_results.flat_map { |result| result.fetch(:pending_files, []) } + pending,
             stopped_at_target: stopped
           }
         end

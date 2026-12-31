@@ -3,8 +3,8 @@ doc-type: user
 title: Ace::TestRunner Getting Started
 purpose: Tutorial for running tests with ace-test-runner
 ace-docs:
-  last-updated: 2026-03-22
-  last-checked: 2026-03-22
+  last-updated: 2026-12-29
+  last-checked: 2026-12-29
 ---
 
 # Getting Started with ace-test-runner
@@ -27,25 +27,25 @@ If the command resolves and prints help, your setup is ready.
 
 ## Running your first tests
 
-Run the default fast scope in the current package:
+Run the repository's declared Fast checks from its root or a nested directory.
 
 ```bash
 ace-test
 ```
 
-Run only atom tests:
+Run only the Ruby atom tests.
 
 ```bash
-ace-test atoms
+ace-test ace-test-runner atoms
 ```
 
-Run fast tests in `ace-test-runner` from repo root:
+Select the Fast checks in one package.
 
 ```bash
 ace-test ace-test-runner fast
 ```
 
-## Test Groups
+## Ruby test groups
 
 | Group | Meaning |
 | --- | --- |
@@ -60,32 +60,42 @@ ace-test ace-test-runner fast
 
 ## Cross-package execution
 
-Target any package directly from the monorepo root:
+Use a package name to select just that package.
 
 ```bash
 ace-test ace-bundle quick
 ace-test ace-search fast
-ace-test ace-nav atoms
+ace-test ace-bundle atoms
 ```
+
+In a configured JavaScript workspace, find its declared targets and
+preview a scoped run.
+
+```bash
+ace-test @demo/editor --list
+ace-test @demo/editor frontend --plan
+ace-test @demo/editor fast src/unit/editor.test.ts
+```
+
+The first two commands print paths to the inventory and plan. The file
+run prints a compact verdict and report path. If a target is missing,
+inspect the package's inventory for its declared targets.
 
 ## Reading test reports
 
-Run reports are stored in `.ace-local/test/reports` by default and linked by package.
-
-```bash
-ls .ace-local/test/reports
-tree .ace-local/test/reports/test-runner
-```
+Open the exact report path printed by the command. Reports normally live in
+`.ace-local/test/reports`. Use the run ID and issue ID from the same
+report with `ace-test --failed RUN --issue F01`. Include the original
+target when the failing case came from an explicit scope.
 
 ## Configuration basics
 
-`ace-test` reads cascade config and command-line overrides in this order:
+`ace-test` layers the gem defaults, user configuration, project
+configuration and explicit overrides. Declare project targets in
+`.ace/test-runner/config.yml`. The cascade also reads
+`.ace/test/runner.yml`.
 
-- `~/.ace/test/runner.yml`
-- `.ace/test/runner.yml`
-- `ace-test-runner/.ace-defaults/test-runner/config.yml`
-
-Use an explicit path when needed:
+Use an explicit path to add an override.
 
 ```bash
 ace-test --config-path /path/to/custom/config.yml
@@ -95,14 +105,15 @@ ace-test --config-path /path/to/custom/config.yml
 
 | Command | Purpose |
 | --- | --- |
-| `ace-test` | Run the default `fast` scope in current package |
-| `ace-test atoms` | Run atom tests |
+| `ace-test` | Run the repository's declared Fast checks |
+| `ace-test --list` | Find packages, targets and modules |
+| `ace-test ace-test-runner atoms` | Run atom tests |
 | `ace-test ace-bundle fast` | Run package + target |
 | `ace-test ace-bundle feat` | Run package feature tests |
-| `ace-test test/atoms/foo_test.rb` | Run a specific test file |
-| `ace-test test/atoms/foo_test.rb:42` | Run test at file line |
+| `ace-test ace-test-runner test/fast/atoms/line_number_resolver_test.rb` | Run a specific test file |
+| `ace-test ace-test-runner test/fast/atoms/line_number_resolver_test.rb:17` | Run test at file line |
 | `ace-test --format json` | JSON output |
-| `ace-test --filter my_pattern` | Filter by pattern |
+| `ace-test ace-test-runner --filter nested_syntax` | Filter by pattern |
 | `ace-test --cleanup-reports` | Clean old reports |
 | `ace-test-suite` | Run monorepo suite from `.ace/test/suite.yml` |
 

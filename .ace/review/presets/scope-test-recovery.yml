@@ -1,0 +1,16 @@
+{
+  "presets": [
+    "test-correctness"
+  ],
+  "description": "ACE Test suite dispatch, installed workers, affected inputs, protected checkpoints and resume",
+  "file_patterns": {
+    "include": [
+      "ace-test-runner/**/suite/**",
+      "ace-test-runner/**/{protected_full,resume_selection,execution_evidence,input_snapshot,fixture_environment}.rb",
+      "ace-test-runner/**/{affected_diagnostics,git_changes,package_impact,package_inputs,report_storage,saved_run,test_dispatch}.rb",
+      "ace-test-runner/test/feat/{affected_selection_cli,resume_selection_cli,installed_runtime_subprocess,hermetic_environment,fixture_dependency_resolution}_test.rb",
+      "ace-test-runner/docs/usage.md",
+      ".ace-tasks/**/contract.md"
+    ]
+  }
+}

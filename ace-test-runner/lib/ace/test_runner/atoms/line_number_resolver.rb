@@ -10,7 +10,7 @@ module Ace
         module_function
 
         def parse_file_with_line(selector)
-          if (match = /\A(.+\.rb):(.+)\z/.match(selector))
+          if (match = /\A(.+\.(?:rb|[cm]?[jt]sx?)):(.+)\z/.match(selector))
             unless match[2].match?(/\A[1-9]\d*\z/)
               raise SelectionError, "Invalid test selector: #{selector}"
             end
@@ -45,6 +45,24 @@ module Ace
           selected.reject { |key, _| key == :supported }.merge(file: File.expand_path(file_path)).freeze
         rescue Errno::ENOENT, Errno::EACCES, Errno::EISDIR => error
           raise SelectionError, "Cannot read test selector #{selector}: #{error.class}"
+        end
+
+        def known_identities(file, strict: false)
+          parsed = Prism.parse(File.read(file))
+          unless parsed.success?
+            raise SelectionError, "Cannot repeat tests from #{file}. Fix its Ruby syntax first." if strict
+            return []
+          end
+
+          declarations = []
+          scopes = Hash.new(0)
+          collect(parsed.value, [], false, true, declarations, scopes)
+          declarations.select { |entry| entry[:supported] && scopes[entry[:class_name]] == 1 }.map do |entry|
+            {class_name: entry[:class_name], name: entry[:name], file: file, line: entry[:method_line]}
+          end
+        rescue SystemCallError
+          raise if strict
+          []
         end
 
         def collect(node, namespace, in_class, supported, declarations, scopes)

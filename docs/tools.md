@@ -2,8 +2,8 @@
 doc-type: reference
 purpose: Quick CLI tool reference for ace-* commands. Used by agents to discover available tools and correct invocation patterns.
 ace-docs:
-  last-updated: '2026-10-17'
-  last-checked: '2026-10-17'
+  last-updated: '2026-12-29'
+  last-checked: '2026-12-29'
 ---
 
 # ACE CLI Tools Reference
@@ -77,7 +77,7 @@ checkpoint changes sequencing, not the user's required end state or quality gate
 | Skill / slash command | Chat | `/as-` | `/as-task-work 121` |
 | CLI tool | Terminal | `ace-` | `ace-task show 121` |
 
-Examples: `/as-task-work 148`, `/as-git-commit`, `/as-review-pr 90`, `ace-task show 148`, `ace-git-commit --staged`, `ace-review --preset pr`, `ace-test atoms`.
+Examples: `/as-task-work 148`, `/as-git-commit`, `/as-review-pr 90`, `ace-task show 148`, `ace-git-commit --staged`, `ace-review --preset pr`, `ace-test ace-test-runner atoms`.
 
 ### Bundle shortcuts
 
@@ -143,11 +143,13 @@ If manual execution starts and a matching skill is identified later: stop manual
 
 Always use `ace-test` instead of `bundle exec rake test` or raw `bundle exec ruby` for package tests:
 
-- `ace-test` -- run all tests in current package
-- `ace-test test/file_test.rb` -- run a single test file
-- `ace-test atoms` -- run a test group
-- `ace-test molecules --profile 10` -- profile slowest tests
-- `ace-test-suite` -- validate the entire monorepo before commits
+- `ace-test` runs the declared repository-wide Fast check.
+- `ace-test <package>` runs only that package's Fast checks.
+- `ace-test <package> feat test/file_test.rb` explicitly selects a Feat file.
+- `ace-test --failed RUN --issue F01` repeats the assigned failure from a saved run.
+- `ace-test --affected --plan` lists dependencies and deferred checks. Use `--affected` to run the eligible checks.
+- `ace-test --resume RUN` completes pending groups and reports verified reuse.
+- `ace-test-suite --target all` runs explicitly commissioned monorepo verification.
 
 ## Task Management
 
@@ -221,10 +223,10 @@ Always use `ace-test` instead of `bundle exec rake test` or raw `bundle exec rub
 
 | Tool | Purpose |
 |------|---------|
-| `ace-test` | Run all tests in current package |
-| `ace-test atoms` | Run atom tests only |
+| `ace-test` | Run repository-wide Fast |
+| `ace-test ace-test-runner atoms` | Run atom tests only |
 | `ace-test ace-bundle` | Run tests in specific package |
-| `ace-test-suite` | Run all tests across monorepo |
+| `ace-test-suite --target all` | Run explicitly commissioned monorepo verification |
 
 ### Workflow-First Guidance
 

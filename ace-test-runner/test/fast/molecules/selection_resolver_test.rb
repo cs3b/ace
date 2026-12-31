@@ -54,12 +54,12 @@ class ExactSelectionResolverTest < Minitest::Test
   end
 
   def test_whole_file_selection_preserves_input_without_freezing_caller
-    files = [+"example.rb"]
+    files = [+__FILE__]
     plan = Resolver.resolve(files)
     refute plan.qualified?
     assert_equal files, plan.files
     files.first.replace("changed.rb")
-    assert_equal ["example.rb"], plan.files
+    assert_equal [__FILE__], plan.files
   end
 
   def test_cli_rejects_malformed_line_suffix_before_package_resolution

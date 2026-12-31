@@ -69,12 +69,13 @@ class SuiteExecutionEvidenceTest < Minitest::Test
     Dir.mktmpdir do |root|
       evidence = Evidence.new(package_path: root)
       assert_raises(Runner::Error) { evidence.read(pid: Process.pid, save_reports: false) }
-      evidence.publish(Runner::Models::TestResult.new, files: [])
+      evidence.publish(Runner::Models::TestResult.new(passed: 1), files: ["test/a_test.rb"])
+      assert_equal 0, evidence.read(pid: Process.pid, save_reports: false).fetch(:exit_code)
       original = JSON.parse(File.read(evidence.path))
       [{"completed" => false}, {"execution_id" => "unrelated"}, {"entry_id" => "unrelated"},
         {"package" => "unrelated"}, {"pid" => Process.pid + 1}, {"package_path" => "/unrelated"},
         {"selected_files" => nil}, {"total" => "0"}, {"assertions" => nil}, {"success" => nil},
-        {"duration" => -1}, {"report_dir" => "/fabricated"}].each do |change|
+        {"duration" => -1}, {"exit_code" => 2}, {"report_dir" => "/fabricated"}].each do |change|
         File.write(evidence.path, JSON.generate(original.merge(change)))
         assert_raises(Runner::Error, change.inspect) { evidence.read(pid: Process.pid, save_reports: false) }
       end
@@ -106,7 +107,7 @@ class SuiteExecutionEvidenceTest < Minitest::Test
     end
   end
 
-  def fixture_command(root, failure: false, saved: true, exit_code: 0, barrier: false)
+  def fixture_command(root, failure: false, saved: true, exit_code: failure ? 1 : 0, barrier: false)
     body = <<~RUBY
       require #{File.join(ROOT, "ace-test-runner/lib/ace/test_runner").inspect}
       evidence = Ace::TestRunner::Molecules::ExecutionEvidence.for_invocation(Dir.pwd)
@@ -119,7 +120,8 @@ class SuiteExecutionEvidenceTest < Minitest::Test
         storage.save_report(report, format: :all, report_dir: directory)
       end
       evidence.publish(result, files: ['test/a_test.rb'], report_dir: directory)
-      File.write(#{File.join(root, 'ready').inspect}, evidence.identity)
+      File.write(#{File.join(root, 'ready.tmp').inspect}, evidence.identity)
+      File.rename(#{File.join(root, 'ready.tmp').inspect}, #{File.join(root, 'ready').inspect})
       if #{barrier}
         sleep 0.01 until File.exist?(#{File.join(root, 'release').inspect})
       end
@@ -153,7 +155,7 @@ class SuiteExecutionEvidenceTest < Minitest::Test
         assert_equal failure ? 4 : 3, final.dig(:results, :tests)
         assert_equal 9, final.dig(:results, :assertions)
         assert_equal child_id, final.dig(:results, :execution_id)
-        child_dir = save_reports ? File.join(root, "reports", child_id) : nil
+        child_dir = save_reports ? File.realpath(File.join(root, "reports", child_id)) : nil
         assert_equal child_dir, final.dig(:results, :report_dir)
         aggregate = Runner::Suite::ResultAggregator.new([package], runtime_results: {"suite-entry" => final})
         captured = aggregate.aggregate
@@ -232,7 +234,7 @@ class SuiteExecutionEvidenceTest < Minitest::Test
           orchestrator = Runner::Suite::Orchestrator.new(config)
           code = nil
           output, = capture_io { code = orchestrator.run }
-          assert_equal 0, code, output
+          assert_equal zero ? 2 : 0, code, output
           assert_equal 2, orchestrator.results.size
           summaries = orchestrator.results.values.map { |status| status[:results] }
           assert_equal 2, summaries.map { |result| result[:execution_id] }.uniq.length
@@ -240,8 +242,13 @@ class SuiteExecutionEvidenceTest < Minitest::Test
           assert summaries.all? { |result| result[:assertions] == (zero ? 0 : 2) }, output
           assert_equal stale_summary, File.read(File.join(stale_directory, "summary.json"))
           completion_paths = summaries.map { |result| result[:completion_path] }
-          assert completion_paths.all? { |path| File.file?(path) }
-          if save_reports
+          if zero
+            assert summaries.all? { |result| result[:report_dir].nil? && result[:exit_code] == 2 }
+            refute completion_paths.any? { |path| File.exist?(path) }
+          else
+            assert completion_paths.all? { |path| File.file?(path) }
+          end
+          if save_reports && !zero
             assert_equal 2, summaries.map { |result| result[:report_dir] }.uniq.length
             summaries.each do |result|
               assert File.file?(File.join(result[:report_dir], "summary.json"))
@@ -249,8 +256,15 @@ class SuiteExecutionEvidenceTest < Minitest::Test
             end
           else
             assert summaries.all? { |result| result[:report_dir].nil? }
-            assert_equal [stale_directory], Dir.children(File.join(root, "reports")).reject { |name| name == "latest" }
-              .map { |name| File.realpath(File.join(root, "reports", name)) }
+            child_directories = Dir.children(File.join(root, "reports")).reject { |name| %w[latest suite].include?(name) }
+            assert_equal [stale_directory], child_directories.map { |name| File.realpath(File.join(root, "reports", name)) }
+            suite_summaries = Dir.glob(File.join(root, "reports/suite/*/summary.json"))
+            if save_reports
+              assert_equal 1, suite_summaries.size
+              assert_equal 2, JSON.parse(File.read(suite_summaries.first)).fetch("exit_code")
+            else
+              assert_empty suite_summaries
+            end
             assert_includes output, "no saved report"
           end
           # Both displays retain distinct state and counts for identical labels.
@@ -326,7 +340,7 @@ class SuiteExecutionEvidenceTest < Minitest::Test
           "report_dir" => File.join(root, "reports")}) { |_pkg, status, _out| final = status if status[:completed] }
         wait_for { monitor.check_processes; !monitor.running? }
         refute final[:success]
-        assert_equal 1, final[:exit_code]
+        assert_equal 2, final[:exit_code]
         assert_equal 0, final.dig(:results, :tests)
         assert_equal 0, final.dig(:results, :errors)
         completion = JSON.parse(File.read(final.dig(:results, :completion_path)))

@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
-require "stringio"
+require "tempfile"
 require "timeout"
 require "ostruct"
 require "minitest"
+require_relative "minitest_observation"
+require_relative "minitest_verdict"
+require_relative "test_executor"
 
 module Ace
   module TestRunner
@@ -21,6 +24,16 @@ module Ace
         end
         private_constant :ExecutionTimeout
 
+        # Minitest may skip its normal shutdown on an exception. Only cancel
+        # workers created by this invocation, never an enclosing executor.
+        class GroupExecutor < Minitest::Parallel::Executor
+          def cancel
+            Array(@pool).each(&:kill).each(&:join)
+          end
+        end
+
+        private_constant :GroupExecutor
+
         def initialize(timeout: nil, launch_env:)
           @timeout = timeout
           @launch_env = launch_env  # Hermetic fixture environment applied for the test run
@@ -30,20 +43,29 @@ module Ace
         def execute_tests(files, options = {})
           return empty_result if files.empty?
 
-          start_time = Time.now
+          Tempfile.create("ace-test-stdout") do |stdout_io|
+            Tempfile.create("ace-test-stderr") do |stderr_io|
+              execute_captured(files, options, stdout_io, stderr_io)
+            end
+          end
+        end
 
-          # Capture stdout/stderr
+        def execute_captured(files, options, stdout_io, stderr_io)
+          start_time = Time.now
+          observation = MinitestObservation.new
           original_stdout = $stdout
           original_stderr = $stderr
-          stdout_io = StringIO.new
-          stderr_io = StringIO.new
+          stdout_fd = STDOUT.dup
+          stderr_fd = STDERR.dup
 
           # Store original verbose setting
           original_verbose = $VERBOSE
 
           begin
-            $stdout = stdout_io
-            $stderr = stderr_io
+            STDOUT.reopen(stdout_io)
+            STDERR.reopen(stderr_io)
+            $stdout = STDOUT
+            $stderr = STDERR
             $VERBOSE = nil if options[:suppress_warnings]
 
             # Apply the hermetic fixture environment for the duration of the run:
@@ -74,29 +96,9 @@ module Ace
             # would otherwise be re-run in subsequent groups
             Minitest::Runnable.runnables.clear
 
-            # Setup Minitest::Reporters BEFORE loading test files
-            # For in-process mode, we need to handle reporter state carefully
-            # because Minitest::Reporters.use! only works properly on first call
+            # Minitest.run installs a fresh reporter for each invocation.
             require "minitest/reporters"
-
-            # Create a fresh reporter for this group
-            reporter = Minitest::Reporters::DefaultReporter.new(io: $stdout)
-
-            # If this isn't the first group, we need to replace the existing reporter
-            if Minitest.reporter && Minitest.reporter.reporters
-              $stdout.flush
-              Minitest.reporter.reporters.clear
-              Minitest.reporter.reporters << reporter
-              # Reset reporter state for the new group
-              reporter.start_time = nil
-              # NOTE: Known limitation - progress dots don't show for subsequent groups
-              # in in-process mode. This appears to be a Minitest::Reporters limitation
-              # where some internal state prevents proper output after the first run.
-              # Test counts and results are still accurate.
-            else
-              # First group - use the standard setup
-              Minitest::Reporters.use! reporter
-            end
+            Minitest::Reporters.use! Minitest::Reporters::DefaultReporter.new(io: $stdout)
 
             # Load the test files
             files_to_load.uniq.each do |file|
@@ -118,9 +120,11 @@ module Ace
             # Suppress Minitest's own output by using null reporter
             execution = lambda do
               if @timeout
-                Timeout.timeout(@timeout, ExecutionTimeout) { run_minitest_silent(options) }
+                Timeout.timeout(@timeout, ExecutionTimeout) do
+                  MinitestObservation.capture(observation) { run_minitest_silent(options) }
+                end
               else
-                run_minitest_silent(options)
+                MinitestObservation.capture(observation) { run_minitest_silent(options) }
               end
             end
             exit_code = if selection.qualified?
@@ -139,12 +143,16 @@ module Ace
             stderr_io.puts "Test run aborted due to load error"
             success = false
             exit_code = 1
-          rescue => e
+          rescue SystemExit, StandardError => e
             stderr_io.puts "Error running tests: #{e.message}"
             stderr_io.puts e.backtrace.join("\n") if options[:verbose]
             success = false
-            exit_code = 1
+            exit_code = 2
           ensure
+            STDOUT.reopen(stdout_fd)
+            STDERR.reopen(stderr_fd)
+            stdout_fd.close
+            stderr_fd.close
             $stdout = original_stdout
             $stderr = original_stderr
             $VERBOSE = original_verbose
@@ -155,10 +163,12 @@ module Ace
           end
 
           end_time = Time.now
+          stdout_io.rewind
+          stderr_io.rewind
 
-          {
-            stdout: stdout_io.string,
-            stderr: stderr_io.string,
+          result = {
+            stdout: stdout_io.read,
+            stderr: stderr_io.read,
             status: OpenStruct.new(success?: success, exitstatus: if exit_code.is_a?(Integer)
                                                                     exit_code
                                                                   else
@@ -170,14 +180,21 @@ module Ace
             duration: end_time - start_time,
             success: success
           }
+          result[:timed_out] = exit_code == 124
+          MinitestVerdict.apply(result, observation.snapshot, options, files: files)
         end
+
+        private :execute_captured
 
         def execute_single_file(file, options = {})
           execute_tests([file], options)
         end
 
         def execute_with_progress(files, options = {}, &block)
-          # For in-process execution, we run all tests together for best performance
+          if !files.empty? && (options[:per_file] || options[:fail_fast])
+            return TestExecutor.execute_per_file(files, options, runner: self, &block)
+          end
+
           result = execute_tests(files, options)
 
           # Send stdout event for per-test progress parsing
@@ -259,6 +276,9 @@ module Ace
           # operator SIGINT as interruption so the owner never writes a completed
           # report for this invocation.
           interrupted = false
+          previous_executor = Minitest.parallel_executor
+          executor = GroupExecutor.new(1)
+          Minitest.parallel_executor = executor
           previous_handler = Signal.trap("INT") do
             interrupted = true
             raise Interrupt
@@ -269,6 +289,8 @@ module Ace
             result
           ensure
             Signal.trap("INT", previous_handler)
+            Minitest.parallel_executor = previous_executor
+            executor.cancel
           end
         end
       end

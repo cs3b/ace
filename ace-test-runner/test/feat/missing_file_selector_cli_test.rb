@@ -20,14 +20,26 @@ class MissingFileSelectorCliTest < Minitest::Test
       RUBY_SOURCE
       File.write(File.join(package, "Gemfile"), "eval_gemfile #{File.join(ROOT, 'Gemfile').inspect}\n")
       report_dir = File.join(package, "reports")
-      output, error, status = Open3.capture3({"BUNDLE_GEMFILE" => File.join(ROOT, "Gemfile")},
-        RbConfig.ruby, File.join(ROOT, "bin/ace-test"), package, "fast", "test/fast/atoms/typo_test.rb",
-        "--report-dir", report_dir, chdir: ROOT)
-      refute status.success?, output + error
-      assert_match(/File not found: test\/fast\/atoms\/typo_test\.rb/, output + error)
-      refute_match(/Running tests|Running \d+\/\d+ test files/, output + error)
-      refute File.exist?(File.join(package, "executed")), "No suite test may execute"
-      refute File.exist?(report_dir), "Orchestrator must not create a run report"
+      valid = "test/fast/atoms/probe_test.rb"
+      ["test/fast/atoms/typo_test.rb", "test/fast/atoms/probe_test.ts", "#{valid}:999"].each do |invalid|
+        [[valid, invalid], [invalid, valid]].each do |selectors|
+          output, error, status = Open3.capture3({"BUNDLE_GEMFILE" => File.join(ROOT, "Gemfile")},
+            RbConfig.ruby, File.join(ROOT, "bin/ace-test"), package, "fast", *selectors,
+            "--report-dir", report_dir, chdir: ROOT)
+          assert_equal 2, status.exitstatus, output + error
+          assert_includes error, invalid
+          refute File.exist?(File.join(package, "executed")), "No suite test may execute"
+          refute File.exist?(report_dir), "Orchestrator must not create a run report"
+        end
+      end
+
+      [["--config-path", File.join(package, "missing.yml")], ["--target", "not-a-target"]].each do |flags|
+        output, error, status = Open3.capture3({"BUNDLE_GEMFILE" => File.join(ROOT, "Gemfile")},
+          RbConfig.ruby, File.join(ROOT, "bin/ace-test"), package, valid, *flags, "--report-dir", report_dir, chdir: ROOT)
+        assert_equal 2, status.exitstatus, output + error
+        refute File.exist?(File.join(package, "executed"))
+        refute File.exist?(report_dir)
+      end
     end
   end
 end

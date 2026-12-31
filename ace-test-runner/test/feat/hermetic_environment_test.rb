@@ -80,7 +80,7 @@ class HermeticEnvironmentTest < Minitest::Test
 
       stdout, stderr, status = Open3.capture3(
         env.merge("BUNDLE_GEMFILE" => File.expand_path("../Gemfile", @package_root)),
-        RbConfig.ruby, "-rbundler/setup", "-I", @runner_lib, File.join(@runner_exe_dir, "ace-test-suite"),
+        RbConfig.ruby, "-rbundler/setup", "-I", @runner_lib, File.join(@runner_exe_dir, "ace-test-suite"), "--format", "progress",
         chdir: root, unsetenv_others: true
       )
       output = stdout + stderr
@@ -140,7 +140,7 @@ class HermeticEnvironmentTest < Minitest::Test
   # environment (no bundler context of the invoking process).
   def spawn_ace_test(env, probe, *args)
     stdout, stderr, status = Open3.capture3(
-      env, RbConfig.ruby, "-I", @runner_lib, File.join(@runner_exe_dir, "ace-test"), probe, *args
+      env, RbConfig.ruby, "-I", @runner_lib, File.join(@runner_exe_dir, "ace-test"), probe, "--format", "progress", *args
     )
     [stdout + stderr, status]
   end

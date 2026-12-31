@@ -34,15 +34,21 @@ class ExplicitFileExecutionTest < Minitest::Test
       "GEM_PATH" => Gem.path.join(File::PATH_SEPARATOR)
     }
 
+    # A source bundle exposes path gems via Bundler rather than the plain GEM
+    # surface. Supply their library directories explicitly in the fixture.
+    load_paths = unless Ace::Support::Cli::Toolchain.installed?
+      Gem.loaded_specs.values.filter_map do |spec|
+        spec.full_require_paths if spec.name.start_with?("ace-")
+      end.flatten
+    end
+    library_args = Array(load_paths).uniq.flat_map { |path| ["-I", path] }
     _stdout, stderr, status = Open3.capture3(
-      child_env, RbConfig.ruby, "-e", wiring_probe_script(observed_path),
+      child_env, RbConfig.ruby, *library_args, "-e", wiring_probe_script(observed_path),
       chdir: Dir.tmpdir, unsetenv_others: true
     )
     assert status.success?, "wiring probe child failed:\n#{stderr}"
 
     wiring = JSON.parse(File.read(observed_path))
-    skip "wiring probe needs the orchestrator closure resolvable on the plain GEM surface" unless wiring.fetch("resolvable")
-
     assert_equal false, wiring.fetch("installed"),
       "installed-mode children must not wrap the interpreter in bundler"
     assert_equal true, wiring.fetch("development"),
@@ -53,7 +59,11 @@ class ExplicitFileExecutionTest < Minitest::Test
 
   def test_public_line_selection_and_atomic_refusal_in_both_modes
     Dir.mktmpdir("public-selection") do |directory|
-      file = File.join(directory, "selected_test.rb")
+      test_directory = File.join(directory, "test/fast")
+      FileUtils.mkdir_p(test_directory)
+      File.write(File.join(directory, "Gemfile"), "eval_gemfile #{File.join(File.expand_path('../../..', __dir__), 'Gemfile').inspect}\n")
+      configure_fixture_bundle(directory)
+      file = File.join(test_directory, "selected_test.rb")
       marker = File.join(directory, "executed")
       loaded = File.join(directory, "loaded")
       File.write(file, <<~SOURCE)
@@ -66,15 +76,15 @@ class ExplicitFileExecutionTest < Minitest::Test
       SOURCE
       executable = File.expand_path("../../../bin/ace-test", __dir__)
       %w[--direct --subprocess].each do |mode|
-        output, error, status = Open3.capture3(RbConfig.ruby, executable, mode, "#{file}:4", "#{file}:4", "--no-save")
+        output, error, status = Open3.capture3(RbConfig.ruby, executable, "--package", directory, mode, "#{file}:4", "#{file}:4", "--no-save")
         assert status.success?, "#{mode}: #{output}\n#{error}"
         assert_equal ["one"], File.readlines(marker, chomp: true)
         File.unlink(marker)
         File.unlink(loaded)
-        other = File.join(directory, "duplicate_test.rb")
+        other = File.join(test_directory, "duplicate_test.rb")
         File.write(other, File.read(file))
         [["#{file}:4", "#{other}:4"], ["#{file}:4", "#{file}:2"], [file, "#{file}:4"], ["#{file}:0"]].each do |selectors|
-          output, error, status = Open3.capture3(RbConfig.ruby, executable, mode, *selectors, "--no-save")
+          output, error, status = Open3.capture3(RbConfig.ruby, executable, "--package", directory, mode, *selectors, "--no-save")
           refute status.success?, "#{mode}: #{output}\n#{error}"
           refute File.exist?(marker)
           refute File.exist?(loaded)
@@ -198,8 +208,7 @@ class ExplicitFileExecutionTest < Minitest::Test
       "Expected find_test_files to return only the explicit files"
   end
 
-  def test_precedence_files_over_target
-    # When both files and target are provided, files should take precedence
+  def test_explicit_file_cannot_override_a_target
     options = {
       files: ["test/fast/atoms/test_detector_test.rb"],
       target: "smoke",
@@ -212,10 +221,8 @@ class ExplicitFileExecutionTest < Minitest::Test
     refute orchestrator.send(:should_execute_sequentially?),
       "Expected should_execute_sequentially? to return false when both files and target are provided"
 
-    # And find_test_files should return only the explicit files
-    files = orchestrator.send(:find_test_files)
-    assert_equal ["test/fast/atoms/test_detector_test.rb"], files,
-      "Expected find_test_files to return only explicit files, ignoring target"
+    error = assert_raises(Ace::TestRunner::Error) { orchestrator.send(:find_test_files) }
+    assert_match(/outside target "smoke"/, error.message)
   end
 
   private
@@ -228,18 +235,11 @@ class ExplicitFileExecutionTest < Minitest::Test
     <<~RUBY
       require "json"
       require "minitest/mock"
-      begin
-        require "ace/support/cli/toolchain"
-        $LOAD_PATH.unshift(#{File.join(checkout_root, "lib").inspect})
-        require "ace/test_runner/organisms/test_orchestrator"
-      rescue LoadError
-        # Bundler path-gem environments (CI) keep the ace gems off the plain
-        # GEM surface; report that instead of dying so the parent can skip.
-        File.write(#{observed_path.inspect}, JSON.generate({"resolvable" => false}))
-        exit 0
-      end
+      require "ace/support/cli/toolchain"
+      $LOAD_PATH.unshift(#{File.join(checkout_root, "lib").inspect})
+      require "ace/test_runner/organisms/test_orchestrator"
 
-      wiring = {"resolvable" => true}
+      wiring = {}
       Ace::Support::Cli::Toolchain.stub(:installed?, true) do
         wiring["installed"] = Ace::TestRunner::Organisms::TestOrchestrator.allocate
           .send(:test_command_builder).instance_variable_get(:@bundler)

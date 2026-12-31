@@ -1,0 +1,15 @@
+{
+  "presets": [
+    "test-correctness"
+  ],
+  "description": "ACE Test JavaScript engines, case identity, native reports and selective replay",
+  "file_patterns": {
+    "include": [
+      "ace-test-runner/**/javascript/**",
+      "ace-test-runner/**/javascript_*.rb",
+      "ace-test-runner/**/{failed_selection,failure_cards,protected_full,selection_resolver,test_dispatch,test_result}.rb",
+      "ace-test-runner/docs/usage.md",
+      ".ace-tasks/**/contract.md"
+    ]
+  }
+}

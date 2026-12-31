@@ -1183,7 +1183,7 @@ class AssignmentExecutorTest < AceAssignTestCase
             refute_includes work_step.instructions, "Assignment-specific context:\n- Task context:"
             assert_includes verify_step.instructions, "Action:"
             assert_includes verify_step.instructions, "Identify modified packages"
-            assert_includes verify_step.instructions, "ace-test all --profile 6"
+            assert_includes verify_step.instructions, "ace-test <package> all --profile 6"
             assert_includes verify_step.instructions, "do not run the monorepo suite here"
             assert_includes review_step.instructions, "review uncommitted changes and find issues"
             assert_includes review_step.instructions, "Allowed native review clients: claude, codex."

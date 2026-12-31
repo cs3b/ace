@@ -5,6 +5,12 @@ require "optparse"
 require "ace/core"
 require "ace/test_runner"
 require "ace/test_runner/suite"
+require "ace/test_runner/formatters/compact_output"
+
+def report_error(message, code = 2)
+  $stderr.write(Ace::TestRunner::Formatters::CompactOutput.message(message))
+  exit code
+end
 
 options = {
   config: nil,
@@ -54,6 +60,18 @@ parser = OptionParser.new do |opts|
     options[:progress] = true
   end
 
+  opts.on("--quiet", "Use the compact verdict") do
+    options[:quiet] = true
+  end
+
+  opts.on("--format FORMAT", %w[compact json progress], "Output format (compact, json, progress)") do |format|
+    options[:format] = format
+  end
+
+  opts.on("--no-save-reports", "Skip saving reports") do
+    options[:save_reports] = false
+  end
+
   opts.on("--no-color", "Disable colored output") do
     options[:no_color] = true
   end
@@ -80,11 +98,9 @@ end
 
 begin
   parser.parse!(ARGV)
-rescue OptionParser::InvalidArgument => e
-  puts "Error: #{e.message}"
-  puts
-  puts parser
-  exit 1
+  report_error("ERROR Unexpected argument #{ARGV.first.inspect}. Use --target TARGET or --help.") unless ARGV.empty?
+rescue OptionParser::ParseError => e
+  report_error("ERROR #{e.message}")
 end
 
 # Explicit files replace the cascade; omitting --config keeps namespace discovery.
@@ -95,33 +111,11 @@ begin
     Ace::Core.get("test", file: "suite")
   end
 rescue Ace::Support::Config::Error, Psych::Exception => e
-  puts "Error: Configuration file #{options[:config] || '.ace/test/suite.yml'}: #{e.message}"
-  exit 1
+  report_error("ERROR Configuration file #{options[:config] || '.ace/test/suite.yml'}: #{e.message}")
 end
 
 unless config.is_a?(Hash) && config["test_suite"].is_a?(Hash)
-  puts "Error: Invalid or missing test suite configuration: #{options[:config] || '.ace/test/suite.yml'}"
-  puts
-  puts "Create a test suite configuration at .ace/test/suite.yml in your project root"
-  puts
-  puts "Example configuration:"
-  puts <<~YAML
-    test_suite:
-      max_parallel: 10
-      packages:
-        - name: ace-support-core
-          path: ./ace-support-core
-          group: foundation
-          priority: 1
-        - name: ace-test-runner
-          path: ./ace-test-runner
-          group: foundation
-          priority: 1
-      test_options:
-        format: compact
-        save_reports: true
-  YAML
-  exit 1
+  report_error("ERROR Configure test_suite in #{options[:config] || '.ace/test/suite.yml'}")
 end
 
 # Override config with command line options if provided
@@ -136,8 +130,7 @@ end
 if options[:group]
   config["test_suite"]["packages"].select! { |p| p["group"] == options[:group] }
   if config["test_suite"]["packages"].empty?
-    puts "Error: No packages found in group '#{options[:group]}'"
-    exit 1
+    report_error("ERROR No packages found in group '#{options[:group]}'")
   end
 end
 
@@ -160,18 +153,24 @@ if options[:progress]
   config["test_suite"]["progress"] = true
 end
 
+suite = config.fetch("test_suite")
+explicit_progress = options[:verbose] || options[:progress] || options[:format] == "progress"
+suite["compact"] = options[:quiet] || !explicit_progress
+suite["output_format"] = options[:format] == "json" ? "json" : (options[:quiet] ? "compact" : options[:format])
+unless options[:save_reports].nil?
+  suite["test_options"] ||= {}
+  suite["test_options"]["save_reports"] = options[:save_reports]
+end
+
 # Run the test suite with the config
 begin
   exit_code = Ace::TestRunner::Suite.run(config)
   exit exit_code
 rescue Ace::TestRunner::Suite::Error => e
-  puts "Error: #{e.message}"
-  exit 1
+  report_error("ERROR #{e.message}")
 rescue Interrupt
-  puts "\n\nTest suite execution interrupted"
-  exit 130
+  report_error("Test suite execution interrupted", 130)
 rescue => e
-  puts "Unexpected error: #{e.message}"
-  puts e.backtrace if options[:verbose]
-  exit 1
+  warn e.backtrace if options[:verbose] && !options[:quiet]
+  report_error("ERROR #{e.message}")
 end

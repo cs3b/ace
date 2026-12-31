@@ -1,10 +1,13 @@
 ---
+name: test-fix
+description: Diagnose test failures and verify targeted fixes with ACE Test
+allowed-tools: Read, Edit, Write, Bash, Grep, Glob
 doc-type: workflow
 title: Fix Tests Workflow
 purpose: fix-tests workflow instruction
 ace-docs:
-  last-updated: 2026-02-24
-  last-checked: 2026-03-21
+  last-updated: 2026-12-29
+  last-checked: 2026-12-29
 ---
 
 # Fix Tests Workflow
@@ -81,15 +84,22 @@ Use the output section from `test/analyze-failures`:
 ## Verification Sequence
 
 ```bash
-# targeted failure
-# Run project-specific test command path/to/failing_test
+# Repeat the issue assigned to you.
+ace-test --failed RUN --issue F01
 
-# related tests
-# Run project-specific test command --related path/to/failing_test
+# Plan the combined change and verify its affected Fast scopes.
+ace-test --affected --plan
+ace-test --affected
 
-# full suite final check
-# Run project-specific test command
+# Finish the original groups after an interrupted run.
+ace-test --resume RUN
 ```
+
+For an explicitly expensive original scope, repeat its target with
+`--failed` or `--resume`. Read the concrete summary path. Open the assigned
+issue card and its private evidence only as needed. A passing diagnostic
+must still leave unrelated obligations visible in the affected plan.
+Run broader targets when the assignment or release policy requires them.
 
 ## Required Output
 
@@ -117,4 +127,4 @@ If unresolved:
 - Verification commands and outcomes are documented
 - No speculative fixes outside analyzed scope
 - No user clarification was required for fix targeting/scope in normal flow
-- Full test suite passes (or unresolved blockers are explicitly documented)
+- The requested affected checks pass and any deferred obligations are recorded

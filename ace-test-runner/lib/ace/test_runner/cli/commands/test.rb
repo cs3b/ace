@@ -15,77 +15,81 @@ module Ace
           include Ace::Support::Cli::Base
 
           desc <<~DESC.strip
-            Run tests with flexible package, target, and file selection
+            Run the repository's declared Fast checks by default.
 
             SYNTAX:
               ace-test [PACKAGE] [TARGET] [options] [files...]
 
-            PACKAGE (optional):
-              ace-*         Run tests in specified package (e.g., ace-bundle, ace-nav)
-              ./path        Run tests in package at relative path
-              /path         Run tests in package at absolute path
+            SELECTION:
+              PACKAGE can be a package name (ace-bundle, @demo/editor) or a path.
+              Specify PACKAGE to run only its Fast checks.
+              File paths narrow the chosen target and are relative to the package.
+              Use --list to find packages, targets and modules.
+              Use --plan to inspect a selection without running tests.
 
             TARGETS:
-              atoms       Run atom tests only
-              molecules   Run molecule tests only
-              organisms   Run organism tests only
-              models      Run model tests only
-              fast        Run the default isolated fast loop
-              feat        Run deterministic feature tests with controlled IO
-              all         Run fast then feat
-              quick       Run quick tests (atoms + molecules)
+              fast        Default isolated checks
+              feat        Explicit deterministic feature checks
+              e2e         Explicit browser checks when declared
+              all         The project's explicit deterministic package scope
+              full        Complete checks under a protected controller
+              Ruby targets also include atoms, molecules, organisms, models and quick.
+              Projects may declare additional targets. Choose them explicitly.
 
             CONFIGURATION:
-              Global config:  ~/.ace/test-runner/config.yml
-              Project config: .ace/test-runner/config.yml
-              Example:        ace-test-runner/.ace-defaults/test-runner/config.yml
-
-              Can also use .ace/test-runner.yml for project-level config
+              Project configuration: .ace/test-runner/config.yml
+              The cascade also reads .ace/test/runner.yml.
+              Use --config-path to add an explicit override.
 
             OUTPUT:
-              By default, shows progress bar with summary
-              Use --format json for structured output
-              Reports saved to .ace-local/test/reports/<package>/ by default
-              Exit codes: 0 (pass), 1 (fail), 2 (error)
-
-            TEST HIERARCHY:
-              ATOM Architecture Test Layers:
-              - atoms       -> Pure functions (no side effects)
-              - molecules   -> Composed operations (controlled side effects)
-              - organisms   -> Business logic with stubbed boundaries
-              - models      -> Data structures (no behavior)
-              - fast        -> Default isolated package test loop
-              - feat        -> Deterministic feature coverage
+              The default output is a compact verdict and report path.
+              Use --format progress or --format json for details.
+              Exit codes: 0 (pass or informational), 1 (confirmed failure),
+                          2 (invalid or incomplete), 130 (interrupted).
           DESC
 
           # Examples shown in help output
           example [
-            "                                    # All tests in current package",
-            "atoms                               # Atom tests only",
-            "ace-bundle molecules                # Package + target",
-            "test/foo_test.rb                    # Specific test file",
-            "--format progress                   # Run with progress output",
-            "--profile 10                        # Profile slowest tests",
-            "--fail-fast                         # Stop on first failure"
+            "                                    # Repository Fast",
+            "ace-bundle molecules                # One Ruby package and target",
+            "@demo/editor --list                 # Discover workspace targets",
+            "@demo/editor frontend --plan        # Preview an explicit target",
+            "@demo/editor fast src/unit/editor.test.ts # Run one Fast file",
+            "--failed RUN --issue F01            # Repeat an exact Fast issue",
+            "frontend --failed RUN --issue F01   # Repeat an explicit target",
+            "--affected --plan                   # Inspect changed obligations",
+            "--resume RUN                        # Finish a saved request",
+            "full --plan                         # Inspect protected obligations"
           ]
 
           # Output format options
-          option :format, type: :string, aliases: %w[-f], desc: "Output format: progress (default), progress-file, json"
-          option :report_dir, type: :string, aliases: %w[-d], desc: "Report root directory (default: .ace-local/test/reports)"
-          option :save_reports, type: :boolean, desc: "Skip saving detailed reports"
+          option :format, type: :string, aliases: %w[-f], desc: "Output format: compact (default), progress, progress-file, json"
+          option :report_dir, type: :string, desc: "Report root directory (default: .ace-local/test/reports)"
+          option :save_reports, type: :boolean, desc: "Save detailed reports (default: enabled)"
 
           # Test execution options
           option :fail_fast, type: :boolean, desc: "Stop execution on first failure"
           option :fix_deprecations, type: :boolean, desc: "Auto-fix deprecated test patterns"
           option :filter, type: :string, desc: "Run only tests matching pattern"
-          option :target, type: :string, aliases: %w[-g], desc: "Run specific test target (fast, feat, all)"
+          option :target, type: :string, aliases: %w[-g], desc: "Select an explicit target from --list"
           option :color, type: :boolean, desc: "Enable/disable colored output (default: enabled)"
-          option :config_path, type: :string, aliases: %w[-c], desc: "Configuration file path (default: .ace/test-runner.yml)"
+          option :config_path, type: :string, aliases: %w[-c], desc: "Load an explicit configuration override"
 
           # Type conversion options (ace-support-cli returns strings, need to convert to integers)
           option :timeout, type: :string, desc: "Timeout for test execution in seconds"
-          option :max_display, type: :string, desc: "Maximum failures to display (default: 7)"
+          option :max_display, type: :string, desc: "Limit displayed issues (up to three in compact output)"
           option :profile, type: :string, desc: "Show N slowest tests (default: 10)"
+
+          option :package, type: :string, desc: "Run only the named package or repository-relative package path"
+          option :module, type: :string, desc: "Narrow to a declared functional module"
+          option :list, type: :boolean, desc: "Inventory packages, targets and modules without executing tests"
+          option :plan, type: :boolean, desc: "Describe the admitted selection without executing tests"
+          option :failed, type: :string, desc: "Repeat only failed cases in the saved run"
+          option :issue, type: :string, desc: "Repeat only the selected issue from --failed"
+          option :seed, type: :string, desc: "Use a specific Minitest seed"
+          option :resume, type: :string, desc: "Complete pending groups from a verified saved run"
+          option :affected, type: :boolean, desc: "Run affected Fast packages using local sources"
+          option :base, type: :string, desc: "Compare --affected against a specific local commit"
 
           # Execution mode options
           option :parallel, type: :boolean, desc: "Run tests in parallel (experimental)"
@@ -113,54 +117,84 @@ module Ace
           option :debug, type: :boolean, aliases: %w[-d], desc: "Show debug output"
 
           def call(args: [], **options)
+            require_relative "../../molecules/repository_scope"
+            require_relative "../../organisms/test_dispatch"
             if options[:version]
               puts "ace-test #{Ace::TestRunner::VERSION}"
               return 0
             end
 
+            %i[package target module filter failed issue resume base].each do |key|
+              if options[key].is_a?(String) && options[key].strip.empty?
+                raise ArgumentError, "Value for --#{key} must not be empty"
+              end
+            end
+
+            if options[:timeout] && !options[:timeout].to_s.match?(/\A[1-9]\d*\z/)
+              raise ArgumentError, "Use a positive --timeout in seconds"
+            end
+
+            if options[:seed] && !options[:seed].match?(/\A\d+\z/)
+              raise ArgumentError, "Minitest seed must be a nonnegative integer"
+            end
+
             # Type-convert numeric options (ace-support-cli returns strings, Thor converted to integers)
             # This maintains parity with the Thor implementation
-            numeric_options = %i[timeout max_display profile cleanup_keep cleanup_age]
+            numeric_options = %i[timeout max_display profile cleanup_keep cleanup_age seed]
             numeric_options.each do |key|
               options[key] = options[key].to_i if options[key]
             end
 
-            if options[:target] && args.none? { |arg| !arg.start_with?("-") && !File.exist?(arg) }
-              args = [options[:target]] + args
+            # Build test options with defaults
+            test_options = build_test_options(options).merge(explicit_options: options.keys)
+            if !options[:format] && (options[:quiet] || !(options[:verbose] || options[:profile]))
+              test_options[:format] = "compact"
+            end
+            test_options[:verbose] = false if options[:quiet]
+            %i[config_path report_dir].each do |key|
+              test_options[key] = File.expand_path(test_options[key]) if test_options[key]
             end
 
-            # Build test options with defaults
-            test_options = build_test_options(options)
-
             # Display config summary
-            display_config_summary(test_options)
+            display_config_summary(test_options) if %w[progress progress-file].include?(test_options[:format])
 
             # Handle special modes first
             result = handle_special_modes(args, test_options)
             return result if result
 
-            # Parse CLI arguments using CliArgumentParser
-            begin
-              arg_parser = Molecules::CliArgumentParser.new(args)
-              parsed_args = arg_parser.parse
-              test_options.merge!(parsed_args)
-            rescue ArgumentError => e
-              raise Ace::Support::Cli::Error.new(e.message)
+            Molecules::ExecutionEvidence.watch_parent
+
+            if (unknown = args.find { |argument| argument.start_with?("-") })
+              raise ArgumentError, "Unknown test option: #{unknown}"
             end
+            repository = Molecules::RepositoryScope.new(config_path: test_options[:config_path])
+            arg_parser = Molecules::CliArgumentParser.new(args, package_resolver: repository.resolver, package: options[:package])
+            parsed_args = arg_parser.parse
+            if options[:target]
+              if parsed_args[:target] && parsed_args[:target] != options[:target]
+                raise ArgumentError, "Conflicting test targets: #{parsed_args[:target]} and #{options[:target]}"
+              end
+              parsed_args[:target] = options[:target]
+            end
+            test_options.merge!(parsed_args)
+
+            dispatch = Organisms::TestDispatch.new(repository, test_options)
+            dispatched = dispatch.call
+            return dispatched unless dispatched.nil?
 
             # Label the execution mode: package tests are always deterministic
             # (hermetic fixture environment). Live integration runs only through
             # the E2E entrypoints with explicit target configuration.
-            display_deterministic_mode(test_options)
+            display_deterministic_mode(test_options) if %w[progress progress-file].include?(test_options[:format])
 
             # Run tests with special exit! handling for Minitest compatibility
             run_tests_with_exit_handling(test_options)
-          rescue Ace::TestRunner::Error => e
-            raise Ace::Support::Cli::Error.new(e.message)
+          rescue Ace::TestRunner::Error, ArgumentError => e
+            raise Ace::Support::Cli::Error.new(e.message, exit_code: 2)
           rescue Interrupt
             raise Ace::Support::Cli::Error.new("Test execution interrupted", exit_code: 130)
           rescue => e
-            raise Ace::Support::Cli::Error.new("Unexpected error: #{e.message}")
+            raise Ace::Support::Cli::Error.new("Unexpected error: #{e.message}", exit_code: 2)
           end
 
           private
@@ -196,17 +230,20 @@ module Ace
           def handle_special_modes(args, options)
             # Handle cleanup reports mode
             if options[:cleanup_reports]
-              return handle_cleanup_reports(options)
+              handle_cleanup_reports(options)
+              return 0
             end
 
             # Handle rake integration modes
             if options[:set_default_rake] || options[:unset_default_rake] || options[:check_rake_status]
-              return handle_rake_integration(options)
+              handle_rake_integration(options)
+              return 0
             end
 
             # Handle deprecation fixing mode
             if options[:fix_deprecations]
-              return handle_fix_deprecations
+              handle_fix_deprecations
+              return 0
             end
 
             nil # Continue to normal test execution

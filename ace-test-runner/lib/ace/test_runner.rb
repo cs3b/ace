@@ -4,9 +4,7 @@ require "ace/core"
 # Don't require ace/test_support here - it loads minitest/autorun which causes double runs
 # Test files will require it themselves
 
-# Only require minitest when actually running tests
-# require "minitest" is done by test files or CommandBuilder
-# require "minitest/reporters" is done when needed
+# Observation loads minitest without autorun. Test execution loads minitest/reporters.
 require "open3"
 require "json"
 require "yaml"

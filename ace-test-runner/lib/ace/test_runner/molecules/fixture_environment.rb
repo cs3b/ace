@@ -46,7 +46,7 @@ module Ace
         def cleanup
           return unless @root
 
-          FileUtils.rm_rf(@root)
+          FileUtils.remove_entry(@root) if File.exist?(@root)
           @root = nil
           @env = nil
         end

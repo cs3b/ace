@@ -7,6 +7,9 @@ module Ace
         class << self
           def load_formatter(format)
             case format
+            when "compact"
+              require_relative "../formatters/compact_formatter"
+              Formatters::CompactFormatter
             when "json"
               require_relative "../formatters/json_formatter"
               Formatters::JsonFormatter

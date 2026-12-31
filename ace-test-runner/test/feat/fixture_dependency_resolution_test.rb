@@ -36,7 +36,7 @@ class FixtureDependencyResolutionTest < Minitest::Test
 
   def test_project_test_children_resolve_own_dependencies_absent_from_the_operational_release
     Dir.mktmpdir("t286-dep-evidence") do |root|
-      dep_home = build_fixture_dependency_home(root)
+      dep_home = build_fixture_dependency_home(File.realpath(root))
 
       # The dependency must be absent from the surface this runtime selected:
       # it exists only in the fixture-owned dependency home.

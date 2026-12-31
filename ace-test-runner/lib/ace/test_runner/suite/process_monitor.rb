@@ -10,16 +10,46 @@ module Ace
   module TestRunner
     module Suite
       class ProcessMonitor
-        attr_reader :processes, :max_parallel
+        INSTALLED_WORKER_BOOTSTRAP = <<~'RUBY'
+          specifications = ARGV.shift(Integer(ARGV.shift)).map do |path|
+            Gem::Specification.load(path) || abort("Installed ACE worker gem specification is unavailable")
+          end
+          # Activating a dependent first lets RubyGems pick another installation
+          # of the same version (for example pp loading an ambient prettyprint).
+          pending = specifications.to_h { |spec| [spec.name, spec] }
+          activate = lambda do |name|
+            spec = pending.delete(name)
+            next unless spec
+
+            spec.runtime_dependencies.each { |dependency| activate.call(dependency.name) }
+            spec.activate
+          end
+          specifications.each { |spec| activate.call(spec.name) }
+          unless specifications.all? { |spec| Gem.loaded_specs[spec.name]&.loaded_from == spec.loaded_from }
+            abort("Installed ACE worker gem selection changed")
+          end
+          runner = Gem.loaded_specs.fetch("ace-test-runner")
+          executable = File.join(runner.full_gem_path, runner.bindir, "ace-test")
+          unless File.executable?(executable) && File.realpath(executable).start_with?("#{File.realpath(runner.full_gem_path)}/")
+            abort("Installed ACE worker executable is unavailable or outside its gem")
+          end
+          load executable
+        RUBY
+
+        attr_reader :processes, :max_parallel, :peak_parallel
 
         def initialize(max_parallel = 10, package_timeout: nil, termination_grace_period: 1.0, clock: nil,
           environment_policy: Models::EnvironmentPolicy.new)
+          unless max_parallel.is_a?(Integer) && max_parallel.positive?
+            raise ArgumentError, "Suite worker limit must be a positive integer"
+          end
           @max_parallel = max_parallel
           @package_timeout = package_timeout
           @termination_grace_period = termination_grace_period
           @environment_policy = environment_policy
           @clock = clock || -> { Time.now }
           @processes = {}
+          @peak_parallel = 0
           @queue = []
           @completed = []
         end
@@ -34,7 +64,8 @@ module Ace
 
           package["entry_id"] ||= SecureRandom.uuid
           evidence = Molecules::ExecutionEvidence.new(package_path: package["path"],
-            package: package["name"], entry_id: package["entry_id"])
+            package: package["name"], entry_id: package["entry_id"], lineage: package["lineage"],
+            native_cases: package["native_cases"], parent_pid: Process.pid)
 
           # Build command
           cmd = build_command(package, test_options)
@@ -57,7 +88,8 @@ module Ace
           fixture_environment.env[Models::EnvironmentPolicy::SUITE_CHANNEL_KEY] =
             @environment_policy.channel_payload
 
-          fixture_environment.env[Molecules::ExecutionEvidence::CHANNEL] = evidence.channel
+          fixture_environment.env[Molecules::ExecutionEvidence::CHANNEL] =
+            evidence.channel(supervisor_fixture: fixture_environment.root)
 
           start_time = now
           stdin, stdout, stderr, thread = Open3.popen3(
@@ -88,6 +120,8 @@ module Ace
             terminated_by: nil,
             terminate_at: nil
           }
+
+          @peak_parallel = [@peak_parallel, @processes.size].max
 
           # Initial callback
           callback.call(package, {status: :running, start_time: start_time}, nil) if callback
@@ -120,12 +154,19 @@ module Ace
             # Check if process completed
             unless thread.alive?
               elapsed = now - process_info[:start_time]
-              exit_status = thread.value.exitstatus
+              status = thread.value
+              exit_status = status.exitstatus
+              process_info[:terminated_by] = :interrupt if status.termsig == Signal.list.fetch("INT") || exit_status == 130
 
+              reap_descendants(process_info)
               collect_remaining_output(process_info)
-              results = build_results(process_info, elapsed, exit_status)
               close_streams(process_info)
-              process_info[:fixture_environment]&.cleanup
+              begin
+                process_info[:fixture_environment]&.cleanup
+              rescue SystemCallError => e
+                process_info[:cleanup_error] = "Fixture cleanup failed: #{e.message}"
+              end
+              results = build_results(process_info, elapsed, exit_status)
 
               # Final callback
               if callback
@@ -137,6 +178,7 @@ module Ace
                   completed: true,
                   success: success_status,
                   exit_code: exit_status,
+                  verdict: results.fetch(:exit_code),
                   elapsed: elapsed,
                   timed_out: process_info[:timeout_triggered],
                   interrupted: process_info[:terminated_by] == :interrupt,
@@ -162,6 +204,10 @@ module Ace
 
         def running?
           !@processes.empty? || !@queue.empty?
+        end
+
+        def discard_queue
+          @queue.clear
         end
 
         def stop_all(reason: :interrupt)
@@ -210,28 +256,21 @@ module Ace
         private
 
         def build_command(package, options)
-          # On an installed toolchain the suite worker is operational ACE, not
-          # a test process: launch the installed RubyGems launcher with the
-          # runtime surface the fixture environment restores (GEM_HOME/GEM_PATH/
-          # PATH). A bundler bootstrap cannot work hermetically - bundler setup
-          # would re-activate the checkout lockfile's pinned bundler version,
-          # which the sanitized child gem surface does not carry.
-          # Development mode keeps Bundler's exec entry point so switching the
-          # locked Bundler version does not drop Ruby preload setup and fail
-          # before tests start.
+          # Installed workers activate the parent's gem selection from the
+          # installed specifications. The worker's fixture strips the ambient
+          # Bundler bootstrap and RubyGems launchers can select newer versions.
           cmd_parts = if Ace::Support::Cli::Toolchain.installed?
-            [RbConfig.ruby, Ace::Support::Cli::Toolchain.executable("ace-test")]
+            installed_worker_command
           else
             [RbConfig.ruby, Gem.bin_path("bundler", "bundle"), "exec", RbConfig.ruby, ace_test_executable]
           end
 
           # Suite package execution intentionally bypasses grouped mode so each
           # package runs its full target scope as one batch under suite orchestration.
-          cmd_parts << "--run-in-single-batch"
+          cmd_parts << "--package" << package.fetch("path")
+          cmd_parts << (options.fetch("run_in_single_batch", true) ? "--run-in-single-batch" : "--run-in-sequence")
 
-          # Add format (use progress if compact is specified since ace-test doesn't have compact format)
-          format = options["format"] || "progress"
-          format = "progress" if format == "compact"  # Handle legacy compact format
+          format = options.fetch("format", "progress")
           cmd_parts << "--format" << format
 
           # Add other options
@@ -244,10 +283,29 @@ module Ace
             cmd_parts << "--report-dir" << pkg_report_dir
           end
 
+          seed = package["seed"] || options["seed"]
+          cmd_parts.concat(["--seed", seed.to_s]) if seed
+          %w[module filter config_path profile max_display].each do |key|
+            cmd_parts.concat(["--#{key.tr('_', '-')}", options[key].to_s]) if options[key]
+          end
+          %w[direct subprocess per_file verbose].each do |key|
+            cmd_parts << "--#{key.tr('_', '-')}" if options[key]
+          end
+
           target = options["target"]
-          cmd_parts << target if target && !target.to_s.empty?
+          cmd_parts << "--target" << target if target && !target.to_s.empty?
+          cmd_parts.concat(Array(package["selectors"]))
 
           cmd_parts
+        end
+
+        def installed_worker_command
+          Ace::Support::Cli::Toolchain.verify_loaded!
+          # Bundler can load a default library without registering its gem.
+          # Preserve the shipped defaults as well as explicitly selected gems.
+          specifications = Gem::Specification.default_stubs.to_h { |spec| [spec.name, spec.loaded_from] }
+            .merge(Gem.loaded_specs.transform_values(&:loaded_from)).values
+          [RbConfig.ruby, "-e", INSTALLED_WORKER_BOOTSTRAP, "--", specifications.size.to_s, *specifications]
         end
 
         def ace_test_executable
@@ -272,6 +330,25 @@ module Ace
             terminate_process_group(process_info, signal: "KILL", reason: :timeout)
             process_info[:terminate_at] = nil
           end
+        end
+
+        # A package leader may exit before a timed-out child or its engine
+        # workers. Close the owned group before reading inherited pipes to EOF.
+        def reap_descendants(process_info)
+          pgid = process_info.fetch(:pgid)
+          return unless pgid.is_a?(Integer) && pgid > 1 && pgid != Process.getpgrp
+
+          Process.kill("TERM", -pgid)
+          deadline = now + @termination_grace_period
+          while now < deadline
+            Process.kill(0, -pgid)
+            sleep 0.02
+          end
+          Process.kill("KILL", -pgid)
+        rescue Errno::ESRCH
+          nil
+        rescue Errno::EPERM
+          process_info[:cleanup_error] = "Could not terminate remaining package processes"
         end
 
         def terminate_process_group(process_info, signal:, reason:)
@@ -329,8 +406,8 @@ module Ace
           snapshot = begin
             process_info[:evidence].read(pid: process_info[:pid], save_reports: process_info[:save_reports])
           rescue Ace::TestRunner::Error => e
-            {total: 0, passed: 0, failed: 0, errors: 1, skipped: 0, assertions: 0,
-             duration: elapsed, success: false, error: e.message}
+            {total: 0, passed: 0, failed: 0, errors: 0, skipped: 0, assertions: 0,
+             duration: elapsed, success: false, exit_code: 2, error: e.message}
           end
           results = snapshot.merge(tests: snapshot[:total], failures: snapshot[:failed],
             execution_id: process_info[:evidence].identity, completion_path: process_info[:evidence].path)
@@ -338,11 +415,16 @@ module Ace
             "Timed out after #{process_info[:timeout]} seconds"
           elsif process_info[:terminated_by] == :interrupt
             "Interrupted before completion"
-          elsif exit_status != 0
+          elsif process_info[:cleanup_error]
+            process_info[:cleanup_error]
+          elsif snapshot[:completed] && exit_status != results[:exit_code]
             failure_message_for(process_info, exit_status)
+          elsif !snapshot[:completed] && !process_info[:stderr_output].to_s.strip.empty?
+            [snapshot[:error], failure_message_for(process_info, exit_status)].join("\n")
           end
           if reason
             results[:success] = false
+            results[:exit_code] = process_info[:terminated_by] == :interrupt ? 130 : 2
             results[:error] = reason
           end
           results.freeze
