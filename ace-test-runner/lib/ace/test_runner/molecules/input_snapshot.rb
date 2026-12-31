@@ -49,7 +49,10 @@ module Ace
           files << config_path if config_path
           request = options.slice(*REQUEST_KEYS).sort
           links = GitChanges.gitlinks(@root)
-          data = files.uniq.sort.map { |file| links[file] ? gitlink_digest(file, links.fetch(file)) : file_digest(file) }
+          files = files.uniq.sort
+          data = files.map do |file|
+            links[file] ? gitlink_digest(file, links.fetch(file)) : file_digest(file, paths, files)
+          end
           clean_state = GitChanges.clean?(@root) if clean_reuse_policy?(package)
           node_packages = owners.select { |owner| owner["javascript"] }
           node_toolchain = node_inputs(node_packages, environment, config_path) if node_packages.any?
@@ -164,14 +167,43 @@ module Ace
           [stat.ino, stat.dev, stat.mode, stat.size, stat.ctime.to_i, stat.ctime.nsec, stat.mtime.to_i, stat.mtime.nsec]
         end
 
-        def file_digest(file)
+        def file_digest(file, paths, files)
           path = File.expand_path(file, @root)
+          return symlink_digest(file, path, paths, files) if File.symlink?(path)
           return [file, "missing"] unless File.exist?(path)
 
           unless File.file?(path) && File.realpath(path).start_with?(@root + File::SEPARATOR)
             raise Error, "Cannot verify executable input #{file}"
           end
           [file, Digest::SHA256.file(path).hexdigest]
+        end
+
+        def symlink_digest(file, path, paths, files)
+          link = File.readlink(path)
+          prefix = @root + File::SEPARATOR
+          begin
+            target = File.realpath(path)
+          rescue Errno::ENOENT
+            raise unless File.absolute_path(link, File.dirname(path)).start_with?(prefix)
+
+            return [file, "dangling", link]
+          end
+          raise Error, "Link outside checkout: #{file}" unless target.start_with?(prefix)
+
+          relative = target.delete_prefix(prefix)
+          if File.file?(target)
+            return [file, "symlink", link, relative, Digest::SHA256.file(target).hexdigest]
+          end
+
+          # Git lists the link and its destination separately. Only accept a
+          # directory when this fingerprint already covers its source entries.
+          directory = relative + File::SEPARATOR
+          members = paths.select { |entry| entry.start_with?(directory) }
+          unless File.directory?(target) && !path.start_with?(target + File::SEPARATOR) &&
+              members.any? && (members - files).empty?
+            raise Error, "Unverified directory link: #{file}"
+          end
+          [file, "directory-link", link, relative]
         end
 
         def toolchain

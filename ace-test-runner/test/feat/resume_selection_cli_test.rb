@@ -138,7 +138,9 @@ class ResumeSelectionCliTest < Minitest::Test
     Dir.mktmpdir("ace-resume-script") do |root|
       FileUtils.mkdir_p(File.join(root, ".ace/test-runner"))
       FileUtils.mkdir_p(File.join(root, ".ace-local"))
-      File.write(File.join(root, ".gitignore"), ".ace-local/\n")
+      File.write(File.join(root, ".gitignore"), ".ace-local/\n.bundle/\nGemfile.lock\n")
+      File.write(File.join(root, "Gemfile"), "eval_gemfile #{File.join(ROOT, 'Gemfile').inspect}\n")
+      configure_fixture_bundle(root)
       File.write(File.join(root, "package.json"), JSON.generate(name: "editor", type: "module"))
       File.write(File.join(root, ".ace/test-runner/config.yml"), <<~YAML)
         version: 1
@@ -193,6 +195,13 @@ class ResumeSelectionCliTest < Minitest::Test
 
   def test_resuming_one_script_package_preserves_the_operation_without_creating_tests
     with_script_package do |root|
+      %w[one two].each do |name|
+        Dir.mkdir(File.join(root, name))
+        File.write(File.join(root, name, "asset"), "same")
+      end
+      link = File.join(root, "assets")
+      File.symlink("one", link)
+      git(root, "add", "one", "two", "assets")
       output, code = cli(root, "--package", "editor")
       assert_equal 0, code, output
       assert_includes output, "1 operation"
@@ -205,6 +214,13 @@ class ResumeSelectionCliTest < Minitest::Test
       assert_equal "x", File.read(File.join(root, ".ace-local/calls"))
       assert_includes output, "1 operation (0 fresh, 1 reused)"
       assert_equal [0, 1, 0], read_run(root).values_at("total_tests", "operations", "operation_failures")
+
+      File.unlink(link)
+      File.symlink("two", link)
+      output, code = cli(root, "--resume", source)
+      assert_equal 0, code, output
+      assert_equal "xx", File.read(File.join(root, ".ace-local/calls"))
+      assert_includes output, "1 operation (1 fresh, 0 reused)"
     end
   end
 

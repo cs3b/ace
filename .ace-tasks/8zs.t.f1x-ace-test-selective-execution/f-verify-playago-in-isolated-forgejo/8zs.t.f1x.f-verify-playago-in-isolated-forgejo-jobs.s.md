@@ -357,3 +357,41 @@ Applying the 24-path pilot delta to the reviewed #731 tree in an isolated
 Git index reproduced the exact #732 tree
 `34d468a307bae684e8b143d52f788c3eb2cc431d`. Recheck those identities
 before integration.
+
+## First operator run with the ACE bridge
+
+PlayaGo [#731](https://github.com/cs3b/st-playago-travel/pull/731) and
+[#732](https://github.com/cs3b/st-playago-travel/pull/732) landed in order
+at `3fe4f431d` and `a434c78aa`. Their pre-merge application checks passed.
+After the dependency repair in #739, a single private Forgejo job ran
+on 31 December 2026 UTC with these inputs.
+
+| Input | Value |
+| --- | --- |
+| Main | `a0d18ce100d8d1880b7f7a6200c4af06d94fc799` |
+| Mac baseline | `c26879263e7159a9ae8958a5c168b97c44f2968c` |
+| Dataseed | `dfce5b19cbb87cd9a14ff1a6c7c46481a6ac768c` |
+| Runner | `0.29.0.pre.f1x10` |
+| Attempt | `5ee1167792ee4af2ad07c1cc4d2bb506` |
+
+The Linux collector registered 7,676 cases across four phases, including
+367 expected skips. The operator verified 12,775 Git entries. The job
+waited 2 seconds and ran for 69 seconds. Installation, the browser probe
+and source admission succeeded. The application returned `incomplete`
+with exit 2 before a verified checkpoint. The controller observed a closed
+channel. No application case count or reference result can be claimed.
+The runner, VM, scratch, operator and staging copies were removed.
+The job had no release authority.
+
+A separate input check on the pinned checkout reproduced an ACE blocker.
+The old fingerprint rejected the first of five tracked links to directories
+inside the repository. The protected suite requires a fingerprint to start
+a group. The fix records the link and verifies that the current selection
+includes the destination's source entries. A Linux ARM64 fixture with the
+same paths and manifests confirmed the failure with the installed f1x10
+gem and successful fingerprinting with the local candidate. That check
+executed no application tests.
+
+The consumer still pins f1x10. Adoption of a reviewed replacement and a
+separately approved pilot with matching Mac evidence remain open. No
+comparison of completed runs is available.
